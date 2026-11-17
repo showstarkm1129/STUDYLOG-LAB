@@ -64,6 +64,10 @@ const server = http.createServer((request, response) => {
     await page.goto(`http://127.0.0.1:${port}/dashboard.html?now=2026-09-02T09:30:00`, { waitUntil: "networkidle" });
     await page.click("#open-attendance-watch-dialog");
     await page.waitForSelector("#attendance-watch-dialog[open]");
+    const notifyWhileViewing = page.locator('[data-attendance-watch="notifyWhileViewing"]');
+    assert.equal(await notifyWhileViewing.isChecked(), false, "viewing-page notifications are opt-in");
+    await notifyWhileViewing.check();
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem("studylogDashboardPreferencesV1")).attendanceWatch.notifyWhileViewing === true);
 
     const watchingText = await page.locator("#attendance-watch-body").innerText();
     assert.match(watchingText, /監視中です/, "a lesson window in progress must be reported as watching");

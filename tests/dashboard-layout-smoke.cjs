@@ -32,8 +32,10 @@ assert.deepEqual(normalized.customPages, [{
   id: "custom-study",
   name: "学習チェック",
   icon: "✓",
+  // 同じカードを1ページに複数置ける。重ならない位置に自動で配置される。
   cards: [
     { cardId: "summary", size: "medium", x: 1, y: 1 },
+    { cardId: "summary", size: "small", x: 7, y: 1 },
     { cardId: "table", size: "large", x: 1, y: 2 }
   ]
 }]);

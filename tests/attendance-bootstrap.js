@@ -108,11 +108,11 @@
     script.addEventListener("load", resolve, { once: true });
     document.head.append(script);
   });
-  await loadScript("/date-rules.js");
-  await loadScript("/attendance-rules.js");
-  await loadScript("/attendance-watch-rules.js");
-  await loadScript("/digest-rules.js");
-  await loadScript("/task-rules.js");
-  await loadScript("/auto-sync-rules.js");
+  await loadScript("/rules/date-rules.js");
+  await loadScript("/rules/attendance-rules.js");
+  await loadScript("/rules/attendance-watch-rules.js");
+  await loadScript("/rules/digest-rules.js");
+  await loadScript("/rules/task-rules.js");
+  await loadScript("/rules/auto-sync-rules.js");
   await loadScript("/content.js");
 })();

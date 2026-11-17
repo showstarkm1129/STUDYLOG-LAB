@@ -5,7 +5,7 @@ const { chromium } = require("playwright");
 
 const root = path.resolve(__dirname, "..");
 const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tokyo", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
-const slot = (period, classId, directoryId) => ({ date: today, period, classId, directoryId, courseName: `科目${classId}` });
+const slot = (period, classId, directoryId) => ({ date: today, period, classId, directoryId, courseName: `科目${classId}`, room: classId === "10183" ? "603" : "601", teacherName: classId === "10183" ? "高橋先生" : "中山先生" });
 const schedule = [slot(1, "10183", "153094"), slot(2, "10183", "153094"), slot(3, "10183", "153094"), slot(4, "10175", "153362"), slot(5, "10175", "153362")];
 let slots = schedule;
 let directories = [];
@@ -29,6 +29,8 @@ let importedSnapshot;
     });
     const shortcut = page.locator("#studylog-next-course");
     const previous = page.locator("#studylog-previous-course");
+    const roomBanner = page.locator("#studylog-course-room-banner");
+    const currentRoom = page.locator("#studylog-current-course-room");
     const openMenu = async () => {
       await page.waitForFunction(() => document.querySelector("#studylog-bridge-root")?.dataset.ready === "true");
       const toggle = page.locator("#studylog-bridge-toggle");
@@ -51,11 +53,37 @@ let importedSnapshot;
       await page.goto(`http://127.0.0.1${url}`);
       await openMenu();
     };
+    const refreshCourseUi = () => page.evaluate(() => new Promise(resolve => {
+      const observer = new MutationObserver(() => { observer.disconnect(); resolve(); });
+      observer.observe(document.querySelector('#studylog-context-body'), { childList: true });
+      window.dispatchEvent(new Event('studylog-bridge:location-change'));
+    }));
 
     await visit();
+    assert.match(await currentRoom.innerText(), /603教室/);
+    assert.match(await roomBanner.innerText(), /603教室[\s\S]*601教室[\s\S]*教室移動あり/);
+    assert.match(await currentRoom.innerText(), /603教室[\s\S]*高橋先生/);
+    assert.match(await roomBanner.locator('a').innerText(), /601教室[\s\S]*中山先生/);
+    await page.locator('[data-action="close"]').click();
+    assert.equal(await roomBanner.isVisible(), true, "rooms are visible without opening the menu");
+    assert.equal(await roomBanner.evaluate(el => el.nextElementSibling.id), "div-class-contents", "room summary is above the lesson contents");
+    if (process.env.STUDYLOG_SCREENSHOT) await page.screenshot({ path: process.env.STUDYLOG_SCREENSHOT.replace(/(\.png)?$/, "-rooms.png") });
+    await openMenu();
     assert.equal(await previous.isVisible(), false, "first block has no previous lesson");
     assert.equal(await shortcut.isVisible(), true, "shortcut is available inside the open panel");
-    assert.match(await shortcut.innerText(), /次の授業へ.*4・5限 科目10175/);
+    assert.match(await shortcut.getAttribute('aria-label'), /次の授業へ.*4・5限 科目10175/);
+    assert.doesNotMatch(await shortcut.innerText(), /次の授業へ/);
+    assert.match(await shortcut.innerText(), /4・5限\s+科目10175/);
+    assert.match(await shortcut.innerText(), /601教室[\s\S]*教室移動あり/);
+    assert.match(await shortcut.innerText(), /601教室[\s\S]*中山先生/);
+    assert.equal(await shortcut.locator('svg').getAttribute('aria-hidden'), 'true');
+    await page.addStyleTag({ content: 'a { text-align: center; } svg { width: 32px; height: 32px; fill: currentColor; stroke: none; }' });
+    assert.equal(await shortcut.evaluate(el => getComputedStyle(el).textAlign), 'left', 'portal alignment must not separate the arrow from the course details');
+    const iconStyle = await shortcut.locator('svg').evaluate(el => ({ fill: getComputedStyle(el).fill, stroke: getComputedStyle(el).stroke, width: el.getBoundingClientRect().width }));
+    assert.equal(iconStyle.fill, 'none', 'portal SVG styles must not fill the arrow');
+    assert.notEqual(iconStyle.stroke, 'none', 'portal SVG styles must not hide the arrow');
+    assert.equal(iconStyle.width, 14);
+    if (process.env.STUDYLOG_SCREENSHOT) await page.screenshot({ path: process.env.STUDYLOG_SCREENSHOT.replace(/(\.png)?$/, "-menu-desktop.png") });
     assert.equal(await shortcut.getAttribute("href"), "/lms/class/10175/153362/");
     await shortcut.click();
     await page.waitForURL("**/lms/class/10175/153362/");
@@ -63,7 +91,11 @@ let importedSnapshot;
     assert.equal(await shortcut.isVisible(), false, "last block has no next lesson");
     await openMenu();
     assert.equal(await previous.isVisible(), true, "last block can return to the previous lesson");
-    assert.match(await previous.innerText(), /前の授業へ.*1・2・3限 科目10183/);
+    assert.match(await previous.getAttribute('aria-label'), /前の授業へ.*1・2・3限 科目10183/);
+    assert.doesNotMatch(await previous.innerText(), /前の授業へ/);
+    assert.match(await previous.innerText(), /603教室[\s\S]*高橋先生/);
+    assert.match(await currentRoom.innerText(), /601教室/);
+    assert.match(await previous.innerText(), /603教室[\s\S]*教室移動あり/);
     assert.equal(await previous.getAttribute("href"), "/lms/class/10183/153094/");
     await previous.click();
     await page.waitForURL("**/lms/class/10183/153094/");
@@ -78,7 +110,12 @@ let importedSnapshot;
     assert(linkBox.x >= 0 && linkBox.x + linkBox.width <= 375, "shortcut fits mobile width");
     assert(linkBox.y >= panelBox.y && linkBox.y + linkBox.height <= panelBox.y + panelBox.height, "shortcut is inside the menu");
     assert(panelBox.y >= 18, "panel stays inside the viewport with the shortcut visible");
-    if (process.env.STUDYLOG_SCREENSHOT) await page.screenshot({ path: process.env.STUDYLOG_SCREENSHOT });
+    if (process.env.STUDYLOG_SCREENSHOT) {
+      await page.screenshot({ path: process.env.STUDYLOG_SCREENSHOT });
+      await page.locator('[data-action="close"]').click();
+      await roomBanner.screenshot({ path: process.env.STUDYLOG_SCREENSHOT.replace(/(\.png)?$/, "-banner-mobile.png") });
+      await openMenu();
+    }
 
     // DOM-driven lesson changes must clear the old destination even without a page load.
     await page.evaluate(() => {
@@ -87,12 +124,15 @@ let importedSnapshot;
     });
     await page.waitForFunction(() => document.querySelector("#studylog-next-course").hidden);
     assert.equal(await shortcut.getAttribute("href"), null);
+    assert.match(await roomBanner.locator('.studylog-course-room-current').innerText(), /601教室/);
+    assert.doesNotMatch(await roomBanner.innerText(), /603教室/, "DOM lesson changes clear the previous room");
     assert.equal(await previous.getAttribute("href"), "/lms/class/10183/153094/", "DOM changes update the previous destination");
 
     slots = [...schedule, slot(6, "10019", "160001")];
     await visit("/lms/class/10175/153362/");
     assert.equal(await previous.isVisible(), true);
     assert.equal(await shortcut.getAttribute("href"), "/lms/class/10019/160001/", "middle block offers both directions");
+    assert.match(await shortcut.innerText(), /601教室[\s\S]*同じ教室/);
     await shortcut.scrollIntoViewIfNeeded();
     const previousBox = await previous.boundingBox();
     const nextBox = await shortcut.boundingBox();
@@ -100,7 +140,22 @@ let importedSnapshot;
     assert(previousBox.x >= 0 && previousBox.x + previousBox.width <= 375);
     assert(bothPanelBox.y >= 18 && previousBox.y >= bothPanelBox.y && nextBox.y + nextBox.height <= bothPanelBox.y + bothPanelBox.height);
     assert(previousBox.y + previousBox.height <= nextBox.y, "navigation links do not overlap on mobile");
+    const bannerBox = await roomBanner.boundingBox();
+    assert(bannerBox.x >= 0 && bannerBox.x + bannerBox.width <= 375, "room summary fits mobile width");
+    assert.equal(await roomBanner.evaluate(el => el.scrollWidth <= el.clientWidth), true);
     if (process.env.STUDYLOG_SCREENSHOT) await page.screenshot({ path: process.env.STUDYLOG_SCREENSHOT });
+    slots = slots.map(item => ({ ...item, courseName: 'データベース設計とアプリケーション開発の実践演習', teacherName: '山田太郎先生・佐藤花子先生' }));
+    await visit('/lms/class/10175/153362/');
+    for (const link of [previous, shortcut]) {
+      assert.equal(await link.evaluate(el => el.scrollWidth <= el.clientWidth), true, 'long names fit the mobile menu');
+      const iconSize = await link.locator('svg').evaluate(el => ({ width: el.getBoundingClientRect().width, height: el.getBoundingClientRect().height, fontSize: parseFloat(getComputedStyle(el).fontSize) }));
+      assert.equal(iconSize.width, iconSize.fontSize, 'navigation icon occupies one full-width character');
+      assert.equal(iconSize.height, iconSize.fontSize);
+    }
+    if (process.env.STUDYLOG_SCREENSHOT) {
+      await shortcut.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: process.env.STUDYLOG_SCREENSHOT.replace(/(\.png)?$/, "-long-names.png") });
+    }
     await page.evaluate(() => {
       document.querySelector("#input-current-class-id").value = "10183";
       document.querySelector("#div-class-contents").setAttribute("directory_id", "153094");
@@ -112,10 +167,64 @@ let importedSnapshot;
     const laterDate = new Date(`${today}T12:00:00+09:00`);
     laterDate.setDate(laterDate.getDate() + 2);
     const nextDay = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tokyo", year: "numeric", month: "2-digit", day: "2-digit" }).format(laterDate);
+
+    // The room belongs to a dated lesson, never to the course as a whole.
+    slots = [...schedule, ...schedule.map(item => ({ ...item, date: nextDay, room: "902A" }))];
+    await visit();
+    assert.match(await currentRoom.innerText(), /日付を選択/);
+    assert.doesNotMatch(await roomBanner.innerText(), /603教室|902A教室/);
+    await page.locator('[data-action="close"]').click();
+    const selectedText = await roomBanner.evaluate(banner => {
+      const range = document.createRange();
+      range.selectNodeContents(banner.querySelector('.studylog-course-room-current > span'));
+      window.getSelection().removeAllRanges();
+      window.getSelection().addRange(range);
+      return window.getSelection().toString();
+    });
+    for (let refresh = 0; refresh < 3; refresh++) await refreshCourseUi();
+    assert.equal(await page.evaluate(() => window.getSelection().toString()), selectedText, 'unchanged background refreshes preserve banner text selection');
+    await page.evaluate(() => {
+      window.getSelection().removeAllRanges();
+      window.courseBannerDateControl = document.querySelector('[data-room-date]');
+      window.courseMenuDateOption = document.querySelector('#studylog-course-navigation-date option');
+      window.courseBannerDateControl.focus();
+    });
+    for (let refresh = 0; refresh < 3; refresh++) await refreshCourseUi();
+    assert.equal(await page.evaluate(() => window.courseBannerDateControl === document.querySelector('[data-room-date]') && document.activeElement === window.courseBannerDateControl), true, 'background refreshes preserve the focused date control');
+    assert.equal(await page.evaluate(() => window.courseMenuDateOption === document.querySelector('#studylog-course-navigation-date option')), true, 'background refreshes preserve menu date options');
+    await roomBanner.locator('[data-room-date]').selectOption(today);
+    await page.waitForFunction(() => document.querySelector('#studylog-course-room-banner strong')?.textContent === '603教室');
+    await roomBanner.locator('[data-room-date]').selectOption(nextDay);
+    await page.waitForFunction(() => document.querySelector('#studylog-course-room-banner strong')?.textContent === '902A教室');
+    assert.equal(await page.locator('#studylog-course-navigation-date').inputValue(), nextDay, "banner and menu share the date choice");
+    for (let refresh = 0; refresh < 3; refresh++) await refreshCourseUi();
+    assert.equal(await roomBanner.locator('[data-room-date]').inputValue(), nextDay, 'background refreshes keep the chosen date');
+    assert.match(await roomBanner.innerText(), /同じ教室/);
+    await visit(`/lms/class/10183/153094/?studylogDate=${today}`);
+    assert.match(await currentRoom.innerText(), /603教室/);
+
+    // Compare the rooms at the adjoining periods, including a room change within a block.
+    slots = schedule.map(item => ({ ...item, room: item.period === 3 ? "602" : item.room }));
+    await visit();
+    assert.match(await currentRoom.innerText(), /1・2限：603教室 \/ 3限：602教室/);
+    await visit('/lms/class/10175/153362/');
+    assert.match(await previous.innerText(), /3限：602教室[\s\S]*教室移動あり/);
+    slots = schedule.map(item => ({ ...item, room: item.period <= 3 ? "" : item.room }));
+    await visit();
+    assert.match(await currentRoom.innerText(), /教室未取得/);
+    assert.match(await shortcut.innerText(), /601教室[\s\S]*移動は未確認/);
+    assert.doesNotMatch(await shortcut.innerText(), /同じ教室|教室移動あり/);
+    slots = schedule.map(item => ({ ...item, room: item.period === 5 ? "" : "601" }));
+    await visit();
+    assert.match(await shortcut.innerText(), /4限：601教室 \/ 5限：教室未取得/);
+
     slots = [...schedule, { date: nextDay, period: 1, classId: "10019", directoryId: "160001", courseName: "科目10019" }];
     await visit("/lms/class/10175/153362/");
     assert.equal(await shortcut.getAttribute("href"), `/lms/class/10019/160001/?studylogDate=${nextDay}`);
-    assert.match(await shortcut.innerText(), new RegExp(`次の授業へ.*${Number(nextDay.slice(5, 7))}/${Number(nextDay.slice(8))}`));
+    assert.match(await shortcut.getAttribute('aria-label'), new RegExp(`次の授業へ.*${Number(nextDay.slice(5, 7))}/${Number(nextDay.slice(8))}`));
+    assert.match(await shortcut.innerText(), /教師未取得/);
+    assert.match(await roomBanner.locator('a').innerText(), /教師未取得/);
+    assert.doesNotMatch(await shortcut.innerText(), /同じ教室|教室移動あり/, "separate dates do not imply an immediate room move");
     await shortcut.click();
     await page.waitForURL(`**/lms/class/10019/160001/?studylogDate=${nextDay}`);
     await openMenu();
@@ -133,16 +242,21 @@ let importedSnapshot;
     directories = [{ classId: "10183", directoryId: "153094", lessonDate: "2020-01-01" }];
     await visit();
     assert.equal(await shortcut.isVisible(), false, "an old lesson must not use today's schedule");
+    assert.match(await currentRoom.innerText(), /教室未確認/);
+    assert.doesNotMatch(await roomBanner.innerText(), /603教室|601教室/);
     directories = [];
     slots = [];
     await visit();
     assert.equal(await shortcut.isVisible(), false, "missing timetable has no guessed destination");
     assert.equal(await previous.isVisible(), false);
+    assert.match(await roomBanner.innerText(), /時間割が未取得/);
 
     slots = [slot(1, "10183"), slot(3, "10183"), slot(4, "10175")];
     await visit();
     assert.equal(await shortcut.isVisible(), false, "separate blocks of the same course are ambiguous without a directory");
     assert.equal(await previous.isVisible(), false);
+    assert.match(await currentRoom.innerText(), /教室未確認/);
+    assert.doesNotMatch(await roomBanner.innerText(), /603教室/, "ambiguous blocks must not guess a room");
     slots = [slot(1, "10183", "153094"), slot(3, "10183", "153095"), slot(4, "10175", "153362")];
     await visit();
     assert.equal(await shortcut.getAttribute("href"), "/lms/class/10183/153095/", "a gap starts a new block even for the same course");
@@ -155,10 +269,23 @@ let importedSnapshot;
     await visit("/lms/schedule/");
     assert.equal(await shortcut.isVisible(), false, "shortcut belongs to course pages only");
     assert.equal(await previous.isVisible(), false);
+    assert.equal(await roomBanner.count(), 0, "non-course pages have no room banner");
+    await visit();
+    await page.evaluate(() => {
+      const quiz = document.createElement('div');
+      quiz.id = 'div-quiz-question';
+      document.querySelector('#div-class-contents').append(quiz);
+    });
+    await page.waitForFunction(() => !document.querySelector('#studylog-bridge-root'));
+    assert.equal(await roomBanner.count(), 0, "switching to a quiz removes the room summary");
+    await page.evaluate(() => document.querySelector('#div-quiz-question').remove());
+    await page.waitForFunction(() => document.querySelector('#studylog-bridge-root')?.dataset.ready === 'true');
+    assert.equal(await roomBanner.count(), 1, "returning to a lesson restores exactly one room summary");
     await page.goto("http://127.0.0.1/lms/class/10183/153094/?module=quiz");
     await page.waitForFunction(() => document.body.dataset.pageMode === "quiz");
     assert.equal(await shortcut.count(), 0, "quiz screens remain free of navigation controls");
     assert.equal(await previous.count(), 0);
+    assert.equal(await roomBanner.count(), 0, "quiz screens have no room banner");
 
     // Regression: a future course exists in the timetable, but its directory has no date.
     await page.clock.install({ time: new Date("2026-09-25T05:58:43Z") });

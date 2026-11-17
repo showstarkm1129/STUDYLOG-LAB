@@ -43,24 +43,108 @@
 #studylog-bridge-toggle:hover { box-shadow: 0 5px 20px rgba(20, 34, 28, .4); }
 #studylog-bridge-toggle:focus-visible { outline: 3px solid #176b4d; outline-offset: 3px; }
 
+#studylog-bridge-launchers { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+#studylog-calendar-course:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  height: 44px;
+  max-width: min(250px, calc(100vw - 90px));
+  padding: 4px 12px;
+  border: 1px solid var(--studylog-green);
+  border-radius: 10px;
+  background: var(--studylog-soft);
+  color: var(--studylog-green);
+  text-decoration: none;
+}
+#studylog-calendar-course span { font-size: 11px; }
+#studylog-calendar-course strong { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#studylog-calendar-course:hover { background: #dbece0; }
+#studylog-calendar-course:focus-visible { outline: 3px solid var(--studylog-green); outline-offset: 3px; }
+#studylog-calendar-course[aria-disabled="true"] { border-color: var(--studylog-line); color: var(--studylog-muted); background: #fff; }
+
 #studylog-bridge-root .studylog-course-shortcut:not([hidden]) {
-  display: block;
+  display: grid;
+  grid-template-columns: 1em minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
   flex-shrink: 0;
   width: 100%;
-  margin: 0 0 8px;
-  padding: 10px 14px;
+  margin: 0 0 6px;
+  padding: 8px 10px;
   border: 1px solid #176b4d;
-  border-radius: 12px;
+  border-radius: 8px;
   background: #eef5f0;
   color: #176b4d;
   font: inherit;
   font-weight: 700;
   text-decoration: none;
+  text-align: left;
   overflow-wrap: anywhere;
 }
 
 #studylog-bridge-root .studylog-course-shortcut:hover { background: #dbece0; }
 #studylog-bridge-root .studylog-course-shortcut:focus-visible { outline: 3px solid #176b4d; outline-offset: 3px; }
+
+.studylog-course-room-current { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin-bottom: 6px; }
+.studylog-course-room-current > span,
+.studylog-course-room-current > small { font-size: 12px; font-weight: 400; }
+#studylog-bridge-root .studylog-course-shortcut-icon { display: block; width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 2; }
+.studylog-course-shortcut-content { min-width: 0; }
+.studylog-course-shortcut-date,
+.studylog-course-shortcut-name { display: block; }
+.studylog-course-shortcut-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.studylog-course-shortcut-content small { font-size: 12px; font-weight: 400; }
+.studylog-course-room-current > strong,
+#studylog-bridge-root .studylog-course-shortcut-name,
+#studylog-bridge-root .studylog-course-shortcut-room { font-size: 14px; line-height: 1.4; }
+
+#studylog-course-room-banner {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  box-sizing: border-box;
+  margin: 8px 0;
+  padding: 7px 10px;
+  border: 1px solid #c3d9cc;
+  border-left: 4px solid #176b4d;
+  border-radius: 8px;
+  background: #eef5f0;
+  color: #15231d;
+  font: 13px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  overflow-wrap: anywhere;
+}
+#studylog-course-room-banner .studylog-course-room-current,
+#studylog-course-room-banner a {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: center;
+  align-items: baseline;
+  gap: 2px 10px;
+  min-width: 0;
+  margin: 0;
+}
+#studylog-course-room-banner .studylog-course-room-current { flex: 0 1 auto; }
+#studylog-course-room-banner a { flex: 1 1 220px; border-left: 1px solid #c3d9cc; padding-left: 16px; color: #176b4d; text-decoration: none; }
+#studylog-course-room-banner a > span,
+#studylog-course-room-banner .studylog-course-room-current > span { font-size: 12px; }
+#studylog-course-room-banner a > span { flex-basis: 100%; }
+#studylog-course-room-banner a > small { font-size: 12px; }
+#studylog-course-room-banner a > strong,
+#studylog-course-room-banner .studylog-course-room-current > strong { font-size: 14px; line-height: 1.4; }
+#studylog-course-room-banner a::after { content: ""; position: absolute; inset: 0; border-radius: 8px; }
+#studylog-course-room-banner:has(a):hover { background: #dbece0; }
+#studylog-course-room-banner a:focus-visible { outline: none; }
+#studylog-course-room-banner a:focus-visible::after { outline: 3px solid #176b4d; outline-offset: 2px; }
+#studylog-course-room-banner label { position: relative; z-index: 1; flex-basis: 100%; font-size: 12px; }
+#studylog-course-room-banner select,
+#studylog-course-room-banner option { color-scheme: light; color: #15231d; background: #fff; font: inherit; max-width: 100%; }
+
+.studylog-course-panel > .panel-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.studylog-course-section-toggle { margin-left: auto; padding: 3px 8px; border: 1px solid #c3d9cc; border-radius: 4px; background: #eef5f0; color: #176b4d; font: 12px/1.5 sans-serif; cursor: pointer; }
+.studylog-course-section-toggle:focus-visible { outline: 3px solid #176b4d; outline-offset: 2px; }
+.studylog-course-panel[data-collapsed="true"] > :not(.panel-heading):not(script):not(style) { display: none !important; }
 
 #studylog-course-navigation-status,
 #studylog-course-navigation-choice {
@@ -510,6 +594,10 @@ html:not([data-studylog-show-portal-schedule-memo]) .week-data a[href*="/lms/sch
   cursor: pointer;
   box-sizing: border-box;
 }
+.studylog-memo-button.studylog-memo-lesson { margin: 0 0 12px 8px; }
+.studylog-download-near-toggle + .studylog-memo-lesson { margin: 4px 0 4px 8px; }
+#div-class-contents .panel-heading .studylog-memo-lesson { margin: 3px 0 3px 8px; }
+.studylog-memo-button svg { flex-shrink: 0; }
 .studylog-memo-button svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.7; pointer-events: none; }
 .studylog-memo-button:hover { background: #eef5f0; color: #176b4d; border-color: #176b4d; }
 .studylog-memo-button:focus-visible { outline: 2px solid #176b4d; outline-offset: 2px; }
@@ -524,7 +612,7 @@ html:not([data-studylog-show-portal-schedule-memo]) .week-data a[href*="/lms/sch
   box-sizing: border-box;
 }
 .studylog-memo-course-row > a { display: block; width: 100%; min-width: 0; max-height: none !important; overflow-wrap: anywhere; }
-.studylog-memo-course-row > .studylog-memo-button { flex: 0 0 auto; gap: 6px; width: auto; min-width: 72px; max-width: 100%; height: auto; min-height: 44px; margin: 0; padding: 6px 10px; float: none; color: #176b4d; font: 12px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+.studylog-memo-course-row > .studylog-memo-button { flex: 0 0 auto; width: 22px; height: 22px; margin: 0; padding: 2px; float: none; color: #176b4d; }
 .week-data > .studylog-memo-button { width: 22px; height: 22px; margin: 0 0 0 5px; padding: 2px; }
 .studylog-memo-day-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 8px 0; color: #65716a; font: 12px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
 

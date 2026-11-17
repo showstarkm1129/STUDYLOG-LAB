@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 
 const context = { URL, URLSearchParams, Date, JSON };
 context.globalThis = context;
-vm.runInNewContext(fs.readFileSync("slack-link-rules.js", "utf8"), context);
+vm.runInNewContext(fs.readFileSync("rules/slack-link-rules.js", "utf8"), context);
 const rules = context.StudylogSlackLinkRules;
 
 const EXTENSION_ID = "lokfigpomklcecmpkjlkheeidacjdfjo";

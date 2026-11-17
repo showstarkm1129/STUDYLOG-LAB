@@ -68,14 +68,45 @@
           <p>不足データと、影響する機能を確認できます。</p>
           <div id="data-quality"></div>
         </section>
-        <div class="modal-actions">
-          <label class="primary-button file-button">
-            JSONを読み込む
-            <input id="json-import" type="file" accept="application/json,.json">
-          </label>
-          <button id="json-export" class="secondary-button" type="button">JSONを書き出す</button>
-        </div>
-        <p class="help-text">読み込んだJSONは <code>chrome.storage.local</code> に保存します。外部通信は行いません。</p>
+        <section class="backup-section" aria-labelledby="backup-title">
+          <div class="feature-title-row">
+            <h3 id="backup-title">バックアップと復元</h3>
+          </div>
+          <p>ブラウザや端末を変えるときに、この拡張機能のデータをまとめて1つのファイルに保存し、移した先で読み込みます。</p>
+          <div class="backup-panel" id="backup-export-panel">
+            <h4>書き出す内容</h4>
+            <div id="backup-export-options" class="backup-options"></div>
+            <div id="backup-secret-warning" class="backup-warning" role="note" hidden>
+              <strong>このファイルは他人に渡さないでください</strong>
+              <span>Slack・Discord の送り先とアクセストークンが入ります。ファイルを持っている人は誰でも、あなたの通知先へ投稿できます。共有フォルダやクラウドに置かないでください。</span>
+            </div>
+            <div class="modal-actions">
+              <button id="backup-export" class="primary-button" type="button">バックアップを書き出す</button>
+            </div>
+          </div>
+          <div class="backup-panel">
+            <h4>バックアップから復元</h4>
+            <div class="modal-actions">
+              <label class="secondary-button file-button">
+                バックアップファイルを選ぶ
+                <input id="backup-import" type="file" accept="application/json,.json">
+              </label>
+            </div>
+            <div id="backup-restore" class="backup-restore" hidden></div>
+          </div>
+        </section>
+        <details class="legacy-json">
+          <summary>学習データだけのJSON（以前の形式）</summary>
+          <div class="modal-actions">
+            <label class="secondary-button file-button">
+              JSONを読み込む
+              <input id="json-import" type="file" accept="application/json,.json">
+            </label>
+            <button id="json-export" class="secondary-button" type="button">JSONを書き出す</button>
+          </div>
+          <p class="help-text">学習データと一部の設定だけを扱います。メモ・返信・連携などは含みません。</p>
+        </details>
+        <p class="help-text">読み込んだデータは <code>chrome.storage.local</code> に保存します。外部通信は行いません。</p>
       </form>
     </dialog>
 
@@ -196,15 +227,17 @@
       </div>
     </template>
 
-    <script src="date-rules.js"></script>
-    <script src="attendance-rules.js"></script>
-    <script src="attendance-watch-rules.js"></script>
+    <script src="rules/date-rules.js"></script>
+    <script src="rules/attendance-rules.js"></script>
+    <script src="rules/attendance-watch-rules.js"></script>
     <script src="dashboard-icons.js"></script>
     <script src="dashboard-layout.js"></script>
-    <script src="digest-rules.js"></script>
-    <script src="discord-webhook-rules.js"></script>
-    <script src="slack-link-rules.js"></script>
-    <script src="task-rules.js"></script>
+    <script src="rules/digest-rules.js"></script>
+    <script src="rules/discord-webhook-rules.js"></script>
+    <script src="rules/slack-link-rules.js"></script>
+    <script src="rules/task-rules.js"></script>
+    <script src="rules/backup-rules.js"></script>
+    <script src="report-feedback.js"></script>
     <script src="dashboard.js"></script>
   </body>
 </html>

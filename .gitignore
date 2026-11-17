@@ -6,3 +6,9 @@ node_modules/
 /blob-report/
 /playwright/.cache/
 /playwright/.auth/
+
+# 配布用ビルド出力（npm run build）
+/dist/
+
+# ブラウザ等が出力するログ
+*.log

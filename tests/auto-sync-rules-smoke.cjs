@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 
 const context = { Date };
 context.globalThis = context;
-vm.runInNewContext(fs.readFileSync("auto-sync-rules.js", "utf8"), context);
+vm.runInNewContext(fs.readFileSync("rules/auto-sync-rules.js", "utf8"), context);
 const rules = context.StudylogAutoSyncRules;
 const now = new Date("2026-07-30T12:00:00+09:00").valueOf();
 

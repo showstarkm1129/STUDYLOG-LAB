@@ -13,24 +13,18 @@
   const SHOW_HOME_INSIGHTS = false;
   const DAY = 86_400_000;
   const COURSE_COLORS = ["#3157d5", "#ef6b4d", "#23865f", "#7758c9", "#c18a18", "#cb4f82", "#2787a8"];
-  const PERIOD_TIMES = Object.freeze({
-    1: { start: "09:00", end: "09:50" },
-    2: { start: "10:00", end: "10:50" },
-    3: { start: "11:00", end: "11:50" },
-    4: { start: "12:40", end: "13:30" },
-    5: { start: "13:40", end: "14:30" },
-    6: { start: "14:40", end: "15:30" }
-  });
+  const PERIOD_TIMES = StudylogAttendanceWatchRules.periodTimes;
   const FEATURE_HELP = Object.freeze({
-    "today-brief": { name: "今日のブリーフ", description: "今日の時間割にある科目だけを対象に、未完了の数・整理率・手動完了の数をまとめます。まず今日やることの量をつかむための入口です。" },
-    "next-course": { name: "次の科目", description: "現在時刻と収集済みの時間割から、次に始まる科目を表示します。同じ科目が連続する場合はひとまとまりとして扱い、次の別科目を案内します。" },
-    "next-candidates": { name: "次に確認する候補", description: "今日の科目にある未完了項目を、期限や種類などから付けた優先度順に最大3件表示します。提出期限そのものではなく、確認順の目安です。" },
-    "completion-ring": { name: "課題の整理率リング", description: "選択した今日の科目にある課題のうち、スタログで完了したもの・Dで60%以上のもの・手動完了を整理済みとして集計します。「対応不要」は分母から除きます。" },
-    "attendance-alert": { name: "出席アラート", description: "出席と公欠を出席扱いとして全科目の割合をまとめ、欠席できる余裕が2回以下の科目数も示します。必要出席数は総授業数の75%を生徒に有利な整数へ切り捨てます。" },
-    "pending-inbox": { name: "未完了インボックス", description: "スタログで未完了の課題やテストを一か所に集めた一覧です。チェックで手動完了にでき、不要な項目は「対応不要」にして一覧と整理率から外せます。" },
+    "today-brief": { name: "今日のブリーフ", description: "今日の時間割にある科目だけを対象に、未完了の数・整理率・手動完了の数をまとめます。まず今日やることの量をつかむための入口です。中サイズでは、未完了が多い科目を並べ、押すと科目の詳細が開きます。" },
+    "next-course": { name: "次の科目", description: "現在時刻と収集済みの時間割から、次に始まる科目を表示します。同じ科目が連続する場合はひとまとまりとして扱い、次の別科目を案内します。中サイズでは、そのあとの授業も2件まで並べます。" },
+    "next-candidates": { name: "次に確認する候補", description: "今日の科目にある未対応の項目を、今日・最近過ぎたもの・近い日付の順に最大3件表示します。日付は実施日を使い、実施日が無い項目は授業日を使います。大サイズでは8件まで表示し、今日の科目だけで足りないときは「ほかの科目の未対応」で埋めます。" },
+    "completion-ring": { name: "課題の整理率リング", description: "選択した今日の科目にある課題のうち、スタログで完了したもの・Dで60%以上のもの・手動完了を整理済みとして集計します。「対応不要」は分母から除きます。カードの幅に余裕があるときは、完了の内訳（スタログ上・D判定で補講・手動）も並べます。" },
+    "attendance-alert": { name: "出席アラート", description: "出席と公欠を出席扱いとして全科目の割合をまとめ、欠席できる余裕が2回以下の科目数も示します。中サイズでは余裕の少ない3科目を並べ、押すと科目の詳細が開きます。必要出席数は総授業数の75%を生徒に有利な整数へ切り捨てます。" },
+    "pending-inbox": { name: "未完了インボックス", description: "スタログで未対応の課題やテストを一か所に集めた一覧です。日付別・科目別に区切り、昇順・降順や科目・種類・状態で絞り込めます。チェックで手動完了にでき、不要な項目は「対応不要」にして一覧と整理率から外せます。" },
     "absence-safety": { name: "欠席セーフティ残量", description: "各科目で今後あと何回休めるかを示します。必要出席数は総授業数の75%を切り捨て、公欠は出席扱い、休講は授業数に含めない前提です。" },
     "absence-simulator": { name: "欠席シミュレーター", description: "科目と今後休む回数を選ぶと、残りをすべて出席した場合の最終的な出席扱い率と、端数を生徒に有利にした必要出席数を満たすかを試算します。実際の出席記録は変更しません。" },
     "course-file": { name: "科目カルテ", description: "科目ごとの出席扱い率・欠席余裕・未整理の課題・授業回をまとめて確認できます。科目カードを押すと詳しい内容が開きます。" },
+    "report-feedback": { name: "先生からの返信", description: "提出したレポートに付いた評価コメントと得点をまとめます。スタログを開いたときに自動で確認し、新しく採点されたものはすぐ、コメントの修正は評価から14日以内なら1日ごと、それより前は1週間ごとに読み直して見つけます。既読はこの拡張機能の中だけで記録し、スタログの状態は変えません。" },
     "data-quality": { name: "データ品質", description: "科目名、出席状況、授業日など、必要なデータがどこまで取得できているかを確認します。不足がある場合は、どの機能の表示や計算に影響するかも示します。" }
   });
 
@@ -45,9 +39,11 @@
     lastPageId: "home",
     startPageId: "home",
     showPortalScheduleMemo: false,
+    taskView: { group: "date", order: "asc", course: "", kind: "", status: "", collapsed: {} },
     attendanceWatch: {
       enabled: false,
       mode: "entry",
+      notifyWhileViewing: false,
       channels: { desktop: true, sound: true, slack: false, discord: false },
       slack: null,
       slackClientId: "",
@@ -67,10 +63,14 @@
     simulatorCourseId: null,
     simulatorAbsences: 0,
     pageManageMode: false,
-    layoutEditMode: false
+    layoutEditMode: false,
+    feedbackStore: null,
+    feedbackRead: {}
   };
   let activeFeatureInfoButton = null;
   let draggedPageId = null;
+  const NAV_EDIT_ICON = `<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10.8 2.7l2.5 2.5L5.6 12.9 2.5 13.5l.6-3.1z"/><path d="M9.3 4.2l2.5 2.5"/></svg>`;
+  const NAV_DELETE_ICON = `<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4.5h11"/><path d="M6.5 4.5V2.8h3v1.7"/><path d="M4 4.5l.7 8.7h6.6l.7-8.7"/><path d="M6.8 7v4M9.2 7v4"/></svg>`;
   let draggedCardIndex = null;
   let draggedCardOffset = { x: 0, y: 0 };
   let cardDropPreview = null;
@@ -109,7 +109,23 @@
       completionIncludedCourseIds: Array.isArray(normalized.completionIncludedCourseIds)
         ? normalized.completionIncludedCourseIds.map(String)
         : null,
+      taskView: normalizeTaskView(normalized.taskView),
       attendanceWatch: normalizeAttendanceWatch(normalized.attendanceWatch)
+    };
+  }
+
+  function normalizeTaskView(stored = {}) {
+    const collapsed = stored?.collapsed && typeof stored.collapsed === "object"
+      ? Object.fromEntries(Object.entries(stored.collapsed).filter(([, value]) => typeof value === "boolean").slice(-200))
+      : {};
+    return {
+      group: stored?.group === "course" ? "course" : "date",
+      order: stored?.order === "desc" ? "desc" : "asc",
+      course: String(stored?.course || ""),
+      kind: String(stored?.kind || ""),
+      status: String(stored?.status || ""),
+      feedbackCourse: String(stored?.feedbackCourse || ""),
+      collapsed
     };
   }
 
@@ -121,6 +137,7 @@
     return {
       enabled: Boolean(stored?.enabled),
       mode: stored?.mode === "screen" ? "screen" : "entry",
+      notifyWhileViewing: Boolean(stored?.notifyWhileViewing),
       channels: {
         desktop: channels.desktop !== false,
         sound: channels.sound !== false,
@@ -287,6 +304,11 @@
     return observed ? (attended + publicAbsent) / observed : 0;
   }
 
+  function academicYearOf(item) {
+    const now = dashboardNow();
+    return Number(item?.academicYear || state.snapshot?.academicYear || now.getFullYear() - (now.getMonth() < 3 ? 1 : 0));
+  }
+
   function absenceMargin(course) {
     return StudylogAttendanceRules.absenceMargin(course);
   }
@@ -303,7 +325,7 @@
       if (date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day) return date;
     }
     const lessonDates = array(state.snapshot?.directories)
-      .filter((item) => String(item.classId) === String(course.classId))
+      .filter((item) => String(item.classId) === String(course.classId) && academicYearOf(item) === academicYearOf(course))
       .map((item) => parseDate(item.lessonDate, item.academicYear || course?.academicYear))
       .filter(Boolean)
       .sort((a, b) => b - a);
@@ -311,6 +333,7 @@
   }
 
   function isCourseArchived(course, now = dashboardNow()) {
+    if (academicYearOf(course) < now.getFullYear() - (now.getMonth() < 3 ? 1 : 0)) return true;
     const endDate = courseEndDate(course);
     if (!endDate) return false;
     const archiveAt = new Date(endDate);
@@ -323,7 +346,7 @@
     const reports = array(state.snapshot?.reports);
     const directories = array(state.snapshot?.directories);
     return array(state.snapshot?.courses).map((course) => {
-      const ownReports = reports.filter((report) => String(report.classId) === String(course.classId));
+      const ownReports = reports.filter((report) => String(report.classId) === String(course.classId) && academicYearOf(report) === academicYearOf(course));
       const countedReports = ownReports.filter(isCountedReport);
       const portalDone = countedReports.filter(isPortalDone).length;
       const digestDone = countedReports.filter(isDigestAutoComplete).length;
@@ -336,6 +359,8 @@
       const endDate = courseEndDate(course);
       return {
         ...course,
+        academicYear: academicYearOf(course),
+        hasAttendance: course.attended !== undefined || course.absent !== undefined || course.publicAbsent !== undefined,
         ownReports,
         portalDone,
         digestDone,
@@ -349,7 +374,7 @@
         margin: absenceMargin(course),
         endDate,
         archived: isCourseArchived(course),
-        directories: directories.filter((item) => String(item.classId) === String(course.classId))
+        directories: directories.filter((item) => String(item.classId) === String(course.classId) && academicYearOf(item) === academicYearOf(course))
       };
     });
   }
@@ -359,31 +384,64 @@
     return `<button class="secondary-button" data-toggle-archives="${esc(scope)}" type="button">${showing ? "アーカイブを隠す" : `アーカイブ ${archivedCount}科目を表示`}</button>`;
   }
 
+  // 課題の日付は実施日を基準にし、実施日が無い場合は授業日で代用する（reportContext）。
+  // 点数や優先度は付けず、日付と科目で区切って並べる。
   function enrichReport(report) {
     const context = reportContext(report);
-    let score = 0;
-    const reasons = [];
-    if (/未提出/.test(report.status || "")) { score += 20; reasons.push("未提出表示"); }
-    if (/レポート|report/i.test(report.kind || "")) { score += 10; reasons.push("レポート"); }
-    if (context.source === "scheduled") {
-      const days = Math.ceil((context.date - dashboardNow()) / DAY);
-      if (days < 0) { score += 50; reasons.unshift("実施日を経過"); }
-      else if (days <= 3) { score += 35; reasons.unshift(days === 0 ? "今日の日付" : `${days}日以内`); }
-    }
-    const possibleNotRequired = notRequiredMatch(report);
-    if (possibleNotRequired) {
-      score -= possibleNotRequired.score === 1 ? 35 : 20;
-      reasons.push("対応不要の項目と類似");
-    }
-    const level = score >= 45 ? "high" : score >= 20 ? "medium" : "low";
-    return { ...report, key: reportKey(report), context, priority: { score, level, reasons }, possibleNotRequired };
+    const days = context.date ? Math.round((startOfDay(context.date) - startOfDay(dashboardNow())) / DAY) : null;
+    return { ...report, key: reportKey(report), context, days, bucket: dateBucket(days), possibleNotRequired: notRequiredMatch(report) };
+  }
+
+  function startOfDay(date) {
+    return new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  }
+
+  const DATE_BUCKETS = Object.freeze([
+    { id: "overdue", label: "日付を過ぎた項目", short: "経過" },
+    { id: "today", label: "今日", short: "今日" },
+    { id: "tomorrow", label: "明日", short: "明日" },
+    { id: "week", label: "7日以内", short: "7日以内" },
+    { id: "later", label: "8日以降", short: "8日以降", collapsed: true },
+    { id: "none", label: "日付なし", short: "日付なし" }
+  ]);
+
+  function dateBucket(days) {
+    if (days === null) return "none";
+    if (days < 0) return "overdue";
+    if (days === 0) return "today";
+    if (days === 1) return "tomorrow";
+    return days <= 7 ? "week" : "later";
+  }
+
+  function daysLabel(days) {
+    if (days === null) return "日付なし";
+    if (days === 0) return "今日";
+    return days < 0 ? `${-days}日経過` : `あと${days}日`;
+  }
+
+  function compareTitle(a, b) {
+    return String(a.title || "").localeCompare(String(b.title || ""), "ja");
+  }
+
+  // 昇順は古い日付から、降順は新しい日付から。日付なしはどちらでも最後に置く。
+  function compareByDate(order = "asc") {
+    const direction = order === "desc" ? -1 : 1;
+    return (a, b) => {
+      if (!a.context.date || !b.context.date) return Number(!a.context.date) - Number(!b.context.date) || compareTitle(a, b);
+      return direction * (a.context.date - b.context.date) || compareTitle(a, b);
+    };
+  }
+
+  // ホームの短い一覧用。今日 → 最近過ぎたもの → 近い未来 → 日付なしの順に、今日に近いものから並べる。
+  function compareByNearness(a, b) {
+    const rank = (report) => report.days === null ? [3, 0] : report.days === 0 ? [0, 0] : report.days < 0 ? [1, -report.days] : [2, report.days];
+    const [groupA, distanceA] = rank(a);
+    const [groupB, distanceB] = rank(b);
+    return groupA - groupB || distanceA - distanceB || compareTitle(a, b);
   }
 
   function pendingTasks() {
-    return array(state.snapshot?.reports)
-      .filter(isEffectivelyPending)
-      .map(enrichReport)
-      .sort((a, b) => b.priority.score - a.priority.score || (b.context.date?.valueOf() || 0) - (a.context.date?.valueOf() || 0));
+    return array(state.snapshot?.reports).filter(isEffectivelyPending).map(enrichReport).sort(compareByNearness);
   }
 
   function manualTasks() {
@@ -399,16 +457,12 @@
     return path.startsWith("/") ? `${PORTAL_ORIGIN}${path}` : "";
   }
 
-  function priorityPill(priority) {
-    const labels = { high: "優先度 高", medium: "優先度 中", low: "優先度 低" };
-    return `<span class="priority-pill ${priority.level}">${labels[priority.level]}</span>`;
-  }
-
-  function priorityBadges(report) {
+  function taskBadges(report) {
+    const tone = report.days === null ? "none" : report.days < 0 ? "overdue" : report.days === 0 ? "today" : "upcoming";
     const possible = report.possibleNotRequired
       ? `<span class="possible-not-required-pill" title="${esc(report.possibleNotRequired.reason)}">対応不要の可能性</span>`
       : "";
-    return `<span class="task-badges">${priorityPill(report.priority)}${possible}</span>`;
+    return `<span class="task-badges"><span class="kind-pill">${esc(report.kind || "項目")}</span><span class="days-pill ${tone}">${esc(daysLabel(report.days))}</span>${possible}</span>`;
   }
 
   function reportStatus(report) {
@@ -423,10 +477,10 @@
     return `<span class="status-pill ${type}">${esc(report.status || "状態なし")}</span>`;
   }
 
-  function renderTaskRows(items, { limit = Infinity, showPriority = true } = {}) {
+  function renderTaskRows(items, { limit = Infinity, showBadges = true } = {}) {
     if (!items.length) return `<div class="empty-inline">該当する項目はありません。</div>`;
     return `<div class="task-list">${items.slice(0, limit).map((rawReport) => {
-      const report = rawReport.priority ? rawReport : enrichReport(rawReport);
+      const report = rawReport.context ? rawReport : enrichReport(rawReport);
       const manual = isManualComplete(report);
       const notRequired = isNotRequired(report);
       const portalDone = isPortalDone(report);
@@ -436,13 +490,12 @@
       const locked = portalDone || digestDone || deferred || notRequired;
       const link = reportLink(report);
       const contextLabel = report.context.date ? `${report.context.label} ${formatDate(report.context.date)}` : "日付なし";
-      const reason = report.priority.reasons[0] ? `<span class="task-reason"> · ${esc(report.priority.reasons[0])}</span>` : "";
       const actionLabel = manual ? "チェックを外して未整理へ戻す" : notRequired ? "対応不要のため完了操作はできません" : digestDone ? "ダイジェスト6割以上のため完了" : deferred ? "ダイジェスト実施後に補講の要否を判定" : portalDone ? "スタログ上で完了済み" : "チェックして手動完了にする";
       const notRequiredLabel = notRequired ? "対応不要を解除" : "対応不要にする";
       return `<div class="task-row${manual ? " is-manual" : ""}${notRequired ? " is-not-required" : ""}">
         <button class="task-check${manual ? " is-manual" : digestDone ? " is-digest-done" : deferred ? " is-deferred" : portalDone ? " is-portal-done" : ""}" data-manual-toggle="${esc(report.key)}" type="button" aria-pressed="${manual}" aria-label="${actionLabel}" title="${actionLabel}"${locked && !manual ? " disabled" : ""}>✓</button>
-        ${showPriority && !manual && !notRequired && !portalDone && !digestDone && !deferred ? priorityBadges(report) : `<span class="kind-pill">${esc(report.kind || "項目")}</span>`}
-        <div class="row-main"><strong>${esc(report.title || "名称なし")}</strong><span>${esc(courseName(report.classId))} · ${esc(report.kind || "項目")} · ${esc(contextLabel)}${reason}</span></div>
+        ${showBadges && !manual && !notRequired && !portalDone && !digestDone && !deferred ? taskBadges(report) : `<span class="kind-pill">${esc(report.kind || "項目")}</span>`}
+        <div class="row-main"><strong>${esc(report.title || "名称なし")}</strong><span>${esc(courseName(report.classId))} · ${esc(report.kind || "項目")} · <span class="task-date${report.context.source === "lesson" ? " is-lesson-date" : ""}">${esc(contextLabel)}</span></span></div>
         ${reportStatus(report)}
         <div class="task-actions">${!portalDone && !digestDone && !deferred ? `<button class="not-required-button${notRequired ? " is-active" : ""}" data-not-required-toggle="${esc(report.key)}" type="button">${notRequiredLabel}</button>` : ""}${link ? `<a class="secondary-button" href="${esc(link)}" target="_blank" rel="noreferrer">開く</a>` : ""}</div>
       </div>`;
@@ -462,10 +515,6 @@
 
   function cardHead(title, subtitle = "", infoKey = "", actions = "") {
     return `<div class="card-head"><div><div class="feature-title-row"><h2>${esc(title)}</h2>${featureInfo(infoKey)}</div>${subtitle ? `<p>${esc(subtitle)}</p>` : ""}</div>${actions ? `<div class="card-tools">${actions}</div>` : ""}</div>`;
-  }
-
-  function progressBar(value, type = "") {
-    return `<div class="progress-track"><div class="progress-fill ${type}" style="width:${clamp(value, 0, 100)}%"></div></div>`;
   }
 
   function clockMinutes(value) {
@@ -575,8 +624,8 @@
     return { today, todayClassIds, selectedTodayClassIds, reports, tasks, stats: completionStats(reports) };
   }
 
-  function compactTaskRows(tasks, limit, actionable = false) {
-    const rows = tasks.slice(0, limit).map((report, index) => {
+  function compactTaskRows(tasks, limit, actionable = false, extra = null) {
+    const renderRow = (report, index) => {
       const context = reportContext(report);
       if (actionable) {
         const link = reportLink(report);
@@ -589,14 +638,38 @@
         </div>`;
       }
       return `<button class="widget-list-row widget-row-button" data-course-open="${esc(report.classId)}" data-report-key="${esc(report.key)}" type="button"><span class="widget-row-index">${index + 1}</span><div><strong>${esc(report.title || "名称なし")}</strong><span>${esc(courseName(report.classId))} · ${esc(context.date ? relativeDate(context.date) : "日付なし")}</span></div><span class="kind-pill">${esc(report.kind || "項目")}</span></button>`;
-    }).join("");
-    return `<div class="widget-list">${rows || `<div class="empty-inline">未完了の候補はありません。</div>`}</div>`;
+    };
+    const rows = tasks.slice(0, limit).map(renderRow).join("");
+    const extraRows = extra?.tasks.length ? `<div class="widget-list-divider">${esc(extra.label)}</div>${extra.tasks.map(renderRow).join("")}` : "";
+    return `<div class="widget-list">${rows || (extraRows ? "" : `<div class="empty-inline">未完了の候補はありません。</div>`)}${extraRows}</div>`;
   }
 
   function renderTodaySummaryWidget(size) {
     const { tasks, reports, stats } = todayWidgetContext();
     if (size === "small") return `${cardHead("今日のブリーフ", "今日の科目だけを集計", "today-brief")}<div class="widget-primary-number">${tasks.length}<small>未完了</small></div><p class="widget-footnote">整理済み ${stats.completion}% · ${stats.effectiveDone}/${reports.length}件</p>`;
-    return `${cardHead("今日の科目の全体像", "未完了・整理率・手動完了", "today-brief")}<div class="metric-row three"><div class="metric"><strong>${tasks.length}</strong><span>未完了</span></div><div class="metric"><strong>${stats.completion}<small>%</small></strong><span>整理済み</span></div><div class="metric"><strong>${stats.manualDone}</strong><span>手動完了</span></div></div>`;
+    return `${cardHead("今日の科目の全体像", "未完了・整理率・手動完了", "today-brief")}<div class="metric-row three"><div class="metric"><strong>${tasks.length}</strong><span>未完了</span></div><div class="metric"><strong>${stats.completion}<small>%</small></strong><span>整理済み</span></div><div class="metric"><strong>${stats.manualDone}</strong><span>手動完了</span></div></div>${todayPendingByCourse(tasks)}`;
+  }
+
+  function todayPendingByCourse(tasks) {
+    const counts = new Map();
+    for (const task of tasks) counts.set(String(task.classId), (counts.get(String(task.classId)) || 0) + 1);
+    const rows = [...counts].sort((a, b) => b[1] - a[1]);
+    if (!rows.length) return `<p class="widget-footnote">今日の科目に未完了の項目はありません</p>`;
+    // 3行に収める。4科目以上なら上位2科目と「ほかN科目」の合計行にする。
+    const visible = rows.length > 3 ? rows.slice(0, 2) : rows;
+    const hidden = rows.slice(visible.length);
+    const shown = visible.map(([classId, count]) => `<button class="widget-margin-row" data-course-open="${esc(classId)}" type="button"><span>${esc(courseName(classId))}</span><strong>未完了 ${count}件</strong></button>`).join("");
+    const rest = hidden.length ? `<div class="widget-margin-row is-summary"><span>ほか${hidden.length}科目</span><strong>未完了 ${sum(hidden, ([, count]) => count)}件</strong></div>` : "";
+    return `<div class="widget-margin-list widget-today-courses" aria-label="今日の科目ごとの未完了">${shown}${rest}</div>`;
+  }
+
+  // 次の科目より後の、今日の授業（同じ科目の連続時限はまとめる）を2件まで並べる。
+  function renderLaterCourses(nextSlot) {
+    const later = todayCourseBlocks().filter((slot) => slot.date === nextSlot.date && Number(slot.period) > Number(nextSlot.period) && String(slot.classId) !== String(nextSlot.classId));
+    if (!later.length) return `<p class="widget-later-courses-empty">今日はこの授業で最後です</p>`;
+    const rows = later.slice(0, 2).map((slot) => `<li><span class="widget-later-period">${esc(slot.period)}限</span><strong>${esc(slot.courseName || courseName(slot.classId))}</strong><span>${esc(PERIOD_TIMES[Number(slot.period)]?.start || "")}</span></li>`).join("");
+    const rest = later.length > 2 ? `<li class="is-rest">ほか${later.length - 2}科目</li>` : "";
+    return `<ul class="widget-later-courses" aria-label="このあとの授業">${rows}${rest}</ul>`;
   }
 
   function renderNextCourseWidget(size) {
@@ -605,18 +678,20 @@
     const slot = nextCourse.slot;
     const time = PERIOD_TIMES[Number(slot.period)];
     const teacher = esc(slot.teacherName || "教師未取得");
-    const detail = size === "medium" ? `<p>${esc(nextCourseTiming(nextCourse))} · ${esc(time?.start || "時刻不明")}開始 · ${teacher}${slot.room ? ` · ${esc(slot.room)}教室` : ""}</p>` : `<p>${esc(time?.start || "時刻不明")}開始 · ${teacher}</p>`;
+    const detail = `<strong class="widget-course-room">${esc(slot.room ? `${slot.room}教室` : "教室未取得")}</strong>` + (size === "medium" ? `<p>${esc(nextCourseTiming(nextCourse))} · ${esc(time?.start || "時刻不明")}開始 · ${teacher}</p>` : `<p>${esc(time?.start || "時刻不明")}開始 · ${teacher}</p>`);
     const exam = unitExamForSlot(slot);
-    const href = slot.classId ? `${PORTAL_ORIGIN}/lms/class/${encodeURIComponent(slot.classId)}/` : "";
-    return `${cardHead("次の科目", size === "medium" ? "同じ科目の連続時限は飛ばして表示" : "今日の時間割", "next-course")}<div class="widget-next-course${exam ? " is-unit-exam" : ""}"><div>${exam ? unitExamBadge() : ""}<h3>${href ? `<a class="widget-course-link" href="${esc(href)}" target="_blank" rel="noreferrer">${esc(slot.courseName || courseName(slot.classId))}</a>` : esc(slot.courseName || courseName(slot.classId))}</h3>${detail}</div><span class="widget-period">${esc(slot.period)}<small>限</small></span></div>`;
+    // スタログ側の拡張機能が、その日の授業回フォルダへ移動する。
+    const lesson = slot.directoryId && /^\d+$/.test(String(slot.directoryId)) ? `${encodeURIComponent(slot.directoryId)}/` : "";
+    const query = !lesson && slot.date ? `?${new URLSearchParams({ studylogDate: slot.date, studylogPeriod: String(slot.period || ""), studylogOpenLesson: "1" })}` : "";
+    const href = slot.classId ? `${PORTAL_ORIGIN}/lms/class/${encodeURIComponent(slot.classId)}/${lesson}${query}` : "";
+    return `${cardHead("次の科目", size === "medium" ? "同じ科目の連続時限は飛ばして表示" : "今日の時間割", "next-course")}<div class="widget-next-course${exam ? " is-unit-exam" : ""}"><div>${exam ? unitExamBadge() : ""}<h3>${href ? `<a class="widget-course-link" href="${esc(href)}" target="_blank" rel="noreferrer">${esc(slot.courseName || courseName(slot.classId))}</a>` : esc(slot.courseName || courseName(slot.classId))}</h3>${detail}</div><span class="widget-period">${esc(slot.period)}<small>限</small></span></div>${size === "medium" ? renderLaterCourses(slot) : ""}`;
   }
 
-  function renderCompletionWidget(size) {
+  function renderCompletionWidget() {
     const { reports, selectedTodayClassIds, todayClassIds, stats } = todayWidgetContext();
-    const details = size === "large"
-      ? `<div class="widget-progress-list"><div><span>スタログ上で完了</span><strong>${stats.portalDone}</strong></div>${progressBar(reports.length ? stats.portalDone / reports.length * 100 : 0, "good")}<div><span>D判定で補講完了</span><strong>${stats.digestDone}</strong></div>${progressBar(reports.length ? stats.digestDone / reports.length * 100 : 0, "good")}<div><span>手動で完了</span><strong>${stats.manualDone}</strong></div>${progressBar(reports.length ? stats.manualDone / reports.length * 100 : 0, "warn")}</div>`
-      : `<div class="widget-completion-panel"><div class="widget-completion-summary"><strong>${stats.effectiveDone}/${reports.length}件</strong><span>未完了候補 ${stats.pending}件</span></div><div class="widget-completion-actions"><button class="secondary-button" data-view-target="tasks" type="button">課題を確認</button><button class="secondary-button" data-open-completion-settings type="button">判定・科目</button></div></div>`;
-    return `${cardHead("課題の整理率", `選択した今日の科目 · ${selectedTodayClassIds.size}/${todayClassIds.size}科目`, "completion-ring", size === "large" ? `<button class="secondary-button" data-open-completion-settings type="button">判定・科目を確認</button>` : "")}<div class="widget-ring-layout"><div class="ring" style="--value:${stats.completion}"><div class="ring-label"><strong>${stats.completion}%</strong><span>整理済み</span></div></div>${details}</div>`;
+    const details = `<div class="widget-completion-panel"><div class="widget-completion-summary"><strong>${stats.effectiveDone}/${reports.length}件</strong><span>未完了候補 ${stats.pending}件</span></div><div class="widget-completion-actions"><button class="secondary-button" data-view-target="tasks" type="button">課題を確認</button><button class="secondary-button" data-open-completion-settings type="button">判定・科目</button></div></div>` +
+      `<dl class="widget-breakdown-list" aria-label="完了の内訳"><div><dt>スタログ上で完了</dt><dd>${stats.portalDone}</dd></div><div><dt>D判定で補講完了</dt><dd>${stats.digestDone}</dd></div><div><dt>手動で完了</dt><dd>${stats.manualDone}</dd></div></dl>`;
+    return `${cardHead("課題の整理率", `選択した今日の科目 · ${selectedTodayClassIds.size}/${todayClassIds.size}科目`, "completion-ring")}<div class="widget-ring-layout"><div class="ring" style="--value:${stats.completion}"><div class="ring-label"><strong>${stats.completion}%</strong><span>整理済み</span></div></div>${details}</div>`;
   }
 
   function renderTodayLessonsWidget() {
@@ -626,8 +701,14 @@
   }
 
   function renderNextCandidatesWidget(size) {
-    const { tasks } = todayWidgetContext();
-    return `${cardHead("次に確認する候補", "今日の科目にある未完了", "next-candidates")}${compactTaskRows(tasks, size === "large" ? 7 : 3, true)}`;
+    const { tasks, todayClassIds } = todayWidgetContext();
+    const head = cardHead("次に確認する候補", "今日の科目の未対応を日付が近い順に", "next-candidates");
+    if (size !== "large") return `${head}${compactTaskRows(tasks, 3, true)}`;
+    // 大サイズは8行分の高さがある。今日の科目だけで埋まらないときは、区切り行のあとにほかの科目の未対応で埋める。
+    const rowsThatFit = 8;
+    const room = Math.max(0, rowsThatFit - tasks.length);
+    const others = room ? pendingTasks().filter((report) => !todayClassIds.has(String(report.classId))).slice(0, room) : [];
+    return `${head}${compactTaskRows(tasks, rowsThatFit, true, { label: "ほかの科目の未対応", tasks: others })}`;
   }
 
   function attendanceWidgetContext() {
@@ -642,7 +723,12 @@
     const percent = Math.round(overall * 100);
     const alertCount = courses.filter((course) => course.margin !== null && course.margin <= 2).length;
     if (size === "small") return `${cardHead("出席アラート", "欠席余裕2回以下", "attendance-alert")}<div class="widget-primary-number">${alertCount}<small>科目</small></div><p class="widget-footnote">全科目の出席扱い率 ${percent}%</p>`;
-    return `${cardHead("全科目の出席扱い率", `出席＋公欠 ${attended} / 欠席 ${absent}`, "attendance-alert")}<div class="widget-ring-layout"><div class="ring tint" style="--value:${percent}"><div class="ring-label"><strong>${percent}%</strong><span>現在</span></div></div><div class="widget-completion-summary"><strong>${alertCount}科目</strong><span>欠席余裕2回以下</span></div></div>`;
+    const tightest = courses.filter((course) => course.margin !== null).slice(0, 3);
+    const marginClass = (margin) => margin < 0 ? "text-danger" : margin <= 2 ? "text-warn" : "text-good";
+    const list = tightest.length
+      ? `<div class="widget-margin-list" aria-label="欠席余裕が少ない科目">${tightest.map((course) => `<button class="widget-margin-row" data-course-open="${esc(course.classId)}" data-course-year="${esc(course.academicYear)}" type="button"><span>${esc(course.name)}</span><strong class="${marginClass(course.margin)}">${course.margin < 0 ? `${-course.margin}回超過` : `あと${course.margin}回`}</strong></button>`).join("")}</div>`
+      : `<p class="widget-footnote">欠席余裕を計算できる科目はまだありません</p>`;
+    return `${cardHead("全科目の出席扱い率", `出席＋公欠 ${attended} / 欠席 ${absent}`, "attendance-alert")}<div class="widget-ring-layout"><div class="ring tint" style="--value:${percent}"><div class="ring-label"><strong>${percent}%</strong><span>現在</span></div></div><div class="widget-margin-panel"><div class="widget-completion-summary is-inline"><strong>${alertCount}科目</strong><span>欠席余裕2回以下</span></div>${list}</div></div>`;
   }
 
   function renderAbsenceSimulatorWidget() {
@@ -651,34 +737,177 @@
 
   function renderAbsenceSafetyWidget() {
     const { courses } = attendanceWidgetContext();
-    return `${cardHead("科目別セーフティ残量", "欠席余裕が少ない科目から表示", "absence-safety")}<div class="widget-table-scroll"><table class="attendance-table"><thead><tr><th>科目</th><th>出席扱い率</th><th>欠席</th><th>欠席余裕</th></tr></thead><tbody>${courses.map((course) => `<tr data-course-open="${esc(course.classId)}"><td class="table-course">${esc(course.name)}</td><td>${Math.round(course.attendance * 100)}%</td><td>${course.absent || 0}</td><td><strong class="${course.margin < 0 ? "text-danger" : course.margin <= 2 ? "text-warn" : "text-good"}">${course.margin === null ? "—" : `${course.margin}回`}</strong></td></tr>`).join("")}</tbody></table></div>`;
+    const years = [...new Set(courses.map((course) => course.academicYear))].sort((a, b) => b - a);
+    const rows = years.map((year) => `<tbody>${years.length > 1 ? `<tr><th colspan="4">${year}年度</th></tr>` : ""}${courses.filter((course) => course.academicYear === year).map((course) => `<tr data-course-open="${esc(course.classId)}" data-course-year="${year}"><td class="table-course">${esc(course.name)}</td><td>${course.hasAttendance ? `${Math.round(course.attendance * 100)}%` : "未取得"}</td><td>${course.hasAttendance ? course.absent || 0 : "—"}</td><td><strong class="${course.margin < 0 ? "text-danger" : course.margin <= 2 ? "text-warn" : "text-good"}">${course.margin === null ? "—" : `${course.margin}回`}</strong></td></tr>`).join("")}</tbody>`).join("");
+    return `${cardHead("科目別セーフティ残量", "欠席余裕が少ない科目から表示", "absence-safety")}<div class="widget-table-scroll"><table class="attendance-table"><thead><tr><th>科目</th><th>出席扱い率</th><th>欠席</th><th>欠席余裕</th></tr></thead>${rows}</table></div>`;
   }
 
   function renderPendingOverviewWidget(size) {
     if (size === "large") return renderTaskInboxContent();
     const tasks = pendingTasks();
     if (size === "small") return `${cardHead("未完了インボックス", "全科目", "pending-inbox")}<div class="widget-primary-number">${tasks.length}<small>件</small></div><p class="widget-footnote">課題ページですべて確認できます</p>`;
-    return `${cardHead("未完了インボックス", "全科目から優先度順", "pending-inbox")}${compactTaskRows(tasks, 3)}`;
+    return `${cardHead("未完了インボックス", "全科目から日付が近い順", "pending-inbox")}${compactTaskRows(tasks, 3)}`;
   }
 
-  function baseCardDefinitions() {
-    return [
-      { id: "today-summary", icon: "brief", name: "今日のブリーフ", description: "今日の未完了数と整理率をまとめます。", allowedSizes: ["small", "medium"], defaultSize: "medium", tone: "tint-brand", render: renderTodaySummaryWidget },
-      { id: "next-course", icon: "clock", name: "次の科目", description: "今日これから始まる科目を表示します。", allowedSizes: ["small", "medium"], defaultSize: "small", tone: "hero-widget", render: renderNextCourseWidget },
-      { id: "completion", icon: "progress", name: "課題の整理率", description: "今日の課題がどこまで整理済みか表示します。", allowedSizes: ["medium", "large"], defaultSize: "medium", tone: "tint-good", render: renderCompletionWidget },
-      { id: "today-lessons", icon: "calendar", name: "今日の授業", description: "今日の時間割を一覧表示します。", allowedSizes: ["medium"], defaultSize: "medium", render: renderTodayLessonsWidget },
-      { id: "next-candidates", icon: "priority", name: "次に確認する候補", description: "今日の未完了項目を優先度順に表示します。", allowedSizes: ["medium", "large"], defaultSize: "medium", render: renderNextCandidatesWidget },
-      { id: "attendance-summary", icon: "attendance", name: "出席アラート", description: "全科目の出席率と欠席余裕を表示します。", allowedSizes: ["small", "medium"], defaultSize: "small", tone: "tint-accent", render: renderAttendanceSummaryWidget },
-      { id: "absence-simulator", icon: "calculator", name: "欠席シミュレーター", description: "今後休んだ場合の最終出席率を試算します。", allowedSizes: ["large"], defaultSize: "large", render: renderAbsenceSimulatorWidget },
-      { id: "absence-safety", icon: "shield", name: "科目別セーフティ残量", description: "科目ごとの欠席余裕を一覧表示します。", allowedSizes: ["medium"], defaultSize: "medium", render: renderAbsenceSafetyWidget },
-      { id: "pending-overview", icon: "inbox", name: "未完了インボックス", description: "全科目の未完了課題を表示し、大サイズでは整理できます。", allowedSizes: ["small", "medium", "large"], defaultSize: "medium", render: renderPendingOverviewWidget }
-    ];
+  function feedbackEntries() {
+    return StudylogReportFeedback.feedbackEntries(state.feedbackStore, state.feedbackRead);
+  }
+
+  function feedbackWaiting() {
+    return StudylogReportFeedback.waitingReports(state.snapshot);
+  }
+
+  function feedbackScoreLabel(entry) {
+    return entry.score === null || entry.score === undefined ? "得点なし" : `${entry.score}点`;
+  }
+
+  function feedbackChangeLabel(entry) {
+    if (!entry.unread) return "";
+    return entry.change === "updated" ? "コメント更新" : "新着";
+  }
+
+  function feedbackResultLink(entry) {
+    return entry.resultId ? `${PORTAL_ORIGIN}/lms/plugin/report/result/${encodeURIComponent(entry.resultId)}/` : reportLink(entry);
+  }
+
+  function feedbackMeta(entry) {
+    return [courseName(entry.classId), entry.evaluatedAt ? `評価 ${formatDateTime(entry.evaluatedAt)}` : "評価日時なし", entry.submissionCount > 1 ? `提出${entry.submissionIndex || entry.submissionCount}回目` : ""].filter(Boolean).join(" · ");
+  }
+
+  function renderFeedbackRows(entries, { compact = false } = {}) {
+    if (!entries.length) return "";
+    if (compact) {
+      // 中サイズは3件（編集表示では2件）を2行ずつで見せる。科目名とコメントの冒頭を1行にまとめ、編集表示でも収める。
+      return `<div class="feedback-list">${entries.map((entry) => {
+        const change = feedbackChangeLabel(entry);
+        const summary = `${courseName(entry.classId)} · ${entry.comment ? entry.comment.replace(/\s+/g, " ") : "コメントなし（採点のみ）"}`;
+        return `<div class="feedback-row${entry.unread ? " is-unread" : ""}" data-feedback-key="${esc(entry.key)}"><span class="feedback-dot" aria-label="${entry.unread ? "未読" : "既読"}"></span><div class="feedback-main"><div class="feedback-title"><strong>${esc(entry.title || "名称なし")}</strong>${change ? `<span class="feedback-change${entry.change === "updated" ? " is-updated" : ""}">${esc(change)}</span>` : ""}<span class="status-pill done">${esc(feedbackScoreLabel(entry))}</span></div><span class="feedback-summary">${esc(summary)}</span></div></div>`;
+      }).join("")}</div>`;
+    }
+    return renderFeedbackTaskRows(entries);
+  }
+
+  // 返信タブは課題一覧と同じ行の形にする。左のチェックが「既読」の印で、利用者が自由に付け外しできる。
+  function renderFeedbackTaskRows(entries) {
+    if (!entries.length) return `<div class="empty-inline">該当する返信はありません。</div>`;
+    return `<div class="task-list">${entries.map((entry) => {
+      const read = !entry.unread;
+      const change = feedbackChangeLabel(entry);
+      const link = feedbackResultLink(entry);
+      const label = read ? "チェックを外して未読に戻す" : "チェックして既読にする";
+      const comment = entry.comment ? `<p class="feedback-comment">${esc(entry.comment)}</p>` : `<p class="feedback-comment is-empty">コメントなし（採点のみ）</p>`;
+      return `<div class="task-row feedback-task-row${read ? " is-read" : ""}" data-feedback-key="${esc(entry.key)}">
+        <button class="task-check${read ? " is-manual" : ""}" data-feedback-toggle="${esc(entry.key)}" type="button" aria-pressed="${read}" aria-label="${label}" title="${label}">✓</button>
+        <span class="task-badges"><span class="kind-pill">レポート</span>${change ? `<span class="feedback-change${entry.change === "updated" ? " is-updated" : ""}">${esc(change)}</span>` : ""}</span>
+        <div class="row-main"><strong>${esc(entry.title || "名称なし")}</strong><span>${esc(feedbackMeta(entry))}</span>${comment}</div>
+        <span class="completion-state"><span class="status-pill done">${esc(feedbackScoreLabel(entry))}</span><small>${read ? "既読" : "未読"}</small></span>
+        <div class="task-actions">${link ? `<a class="secondary-button" href="${esc(link)}" target="_blank" rel="noreferrer">結果ページ</a>` : ""}</div>
+      </div>`;
+    }).join("")}</div>`;
+  }
+
+  function renderFeedbackWaitingRows(reports) {
+    if (!reports.length) return `<div class="empty-inline">採点待ちのレポートはありません。</div>`;
+    return `<div class="task-list">${reports.map((report) => {
+      const link = reportLink(report);
+      return `<div class="task-row feedback-task-row is-waiting">
+        <button class="task-check is-deferred" type="button" disabled aria-label="採点されると返信として表示します" title="採点されると返信として表示します">✓</button>
+        <span class="task-badges"><span class="kind-pill">レポート</span></span>
+        <div class="row-main"><strong>${esc(report.title || "名称なし")}</strong><span>${esc(courseName(report.classId))}</span></div>
+        <span class="status-pill waiting">未採点</span>
+        <div class="task-actions">${link ? `<a class="secondary-button" href="${esc(link)}" target="_blank" rel="noreferrer">開く</a>` : ""}</div>
+      </div>`;
+    }).join("")}</div>`;
+  }
+
+  function feedbackEmptyMessage() {
+    if (!state.feedbackStore) return "まだ返信を確認していません。スタログを開くと自動で確認します。";
+    const remaining = Number(state.feedbackStore.lastVisit?.remaining || 0);
+    return remaining ? `確認中です。残り${remaining}件は次にスタログを開いたときに続きから読みます。` : "新しい返信はありません。";
+  }
+
+  function feedbackStatusLine() {
+    const visit = state.feedbackStore?.lastVisit;
+    if (!visit) return "スタログを開くと自動で確認します";
+    if (visit.stoppedBy === "logged-out") return `${formatDateTime(visit.at)} · ログインが切れていたため確認できませんでした`;
+    const remaining = Number(visit.remaining || 0);
+    return `${formatDateTime(visit.at)}に確認${remaining ? ` · 残り${remaining}件は次回` : ""}`;
+  }
+
+  // 課題一覧と同じく、区切り（未読・既読・採点待ち）ごとに折りたためる。開閉は課題一覧の設定に一緒に保存する。
+  // 返信タブの科目の絞り込み。課題一覧の絞り込みとは別に覚える。
+  function feedbackCourseFilter(items) {
+    const course = taskView().feedbackCourse;
+    return course ? items.filter((item) => String(item.classId) === course) : items;
+  }
+
+  function feedbackCourseControls(allEntries, allWaiting) {
+    const selected = taskView().feedbackCourse;
+    const courses = [...new Map([...allEntries, ...allWaiting].map((item) => [String(item.classId), courseName(item.classId)])).entries()]
+      .map(([value, label]) => ({ value, label }))
+      .sort((a, b) => a.label.localeCompare(b.label, "ja"));
+    const entries = selected && !courses.some((entry) => entry.value === selected) ? [...courses, { value: selected, label: courseName(selected) }] : courses;
+    return `<div class="task-view-bar"><select data-task-view-select="feedbackCourse" aria-label="科目で絞り込み">${taskViewOptions(entries, selected, "すべての科目")}</select>${selected ? `<button class="quiet-button" data-feedback-view-reset type="button">絞り込みを解除</button>` : ""}</div>`;
+  }
+
+  function renderFeedbackPanel() {
+    const allEntries = feedbackEntries();
+    const allWaiting = feedbackWaiting();
+    const entries = feedbackCourseFilter(allEntries);
+    const unread = entries.filter((entry) => entry.unread);
+    const read = entries.filter((entry) => !entry.unread);
+    const waiting = feedbackCourseFilter(allWaiting);
+    const groups = [
+      { id: "feedback:unread", label: "未読", items: unread, rows: () => renderFeedbackTaskRows(unread), action: unread.length ? `<button class="quiet-button task-group-bulk" data-feedback-read-all type="button" title="未読の${unread.length}件をすべて既読にします">すべて既読にする</button>` : "" },
+      { id: "feedback:read", label: "既読", items: read, rows: () => renderFeedbackTaskRows(read), defaultCollapsed: true },
+      { id: "feedback:waiting", label: "採点待ち", items: waiting, rows: () => renderFeedbackWaitingRows(waiting), defaultCollapsed: true }
+    ].filter((group) => group.items.length);
+    const total = allEntries.length + allWaiting.length;
+    const shown = entries.length + waiting.length;
+    const note = `${feedbackCourseControls(allEntries, allWaiting)}<p class="task-view-note">${shown === total ? "" : `${shown} / ${total}件を表示中 · `}${esc(feedbackStatusLine())}</p>`;
+    if (!groups.length) return `${note}<div class="widget-task-scroll"><div class="empty-inline">${esc(total ? "この科目の返信はありません。" : feedbackEmptyMessage())}</div></div>`;
+    return `${note}<div class="widget-task-scroll"><div class="task-groups">${groups.map((group) => `<details class="task-group" data-task-group="${esc(group.id)}"${isTaskGroupCollapsed(group) ? "" : " open"}><summary><strong>${esc(group.label)}</strong><span class="task-group-count">${group.items.length}件</span><span class="task-group-meta"></span>${group.action || ""}</summary>${group.rows()}</details>`).join("")}</div></div>`;
+  }
+
+  function renderReportFeedbackWidget(size) {
+    if (size === "large") return `${cardHead("先生からの返信", "提出したレポートの評価コメントと得点", "report-feedback")}${renderFeedbackPanel()}`;
+    const entries = feedbackEntries();
+    const unread = entries.filter((entry) => entry.unread);
+    const waiting = feedbackWaiting().length;
+    const open = `<button class="quiet-button" data-open-feedback type="button">すべて見る</button>`;
+    if (size === "small") {
+      const latest = unread[0] || entries[0];
+      return `${cardHead("先生からの返信", "未読の返信", "report-feedback", open)}<div class="widget-primary-number">${unread.length}<small>件</small></div><p class="widget-footnote">${esc(latest ? `最新: ${latest.title}` : feedbackEmptyMessage())}${waiting ? ` · 採点待ち ${waiting}件` : ""}</p>`;
+    }
+    const subtitle = `${unread.length ? `未読 ${unread.length}件` : "未読なし"}${waiting ? ` · 採点待ち ${waiting}件` : ""}`;
+    const rows = renderFeedbackRows((unread.length ? unread : entries).slice(0, 3), { compact: true });
+    return `${cardHead("先生からの返信", subtitle, "report-feedback", open)}${rows || `<div class="empty-inline">${esc(feedbackEmptyMessage())}</div>`}`;
+  }
+
+  async function setFeedbackReadState(keys, readState) {
+    const wanted = new Set(keys);
+    const targets = feedbackEntries().filter((entry) => wanted.has(entry.key));
+    if (!targets.length) return;
+    state.feedbackRead = readState === "unread"
+      ? StudylogReportFeedback.markUnread(state.feedbackRead, targets)
+      : StudylogReportFeedback.markRead(state.feedbackRead, targets);
+    await storageSet({ [StudylogReportFeedback.READ_KEY]: state.feedbackRead });
+    render();
   }
 
   function cardDefinitions() {
-    return baseCardDefinitions().map((definition) => definition.id === "absence-simulator"
-      ? { ...definition, allowedSizes: ["small", "medium", "large"], defaultSize: "small" }
-      : definition);
+    return [
+      { id: "today-summary", icon: "brief", name: "今日のブリーフ", description: "今日の未完了数と整理率をまとめます。", allowedSizes: ["small", "medium"], defaultSize: "medium", tone: "tint-brand", render: renderTodaySummaryWidget },
+      { id: "next-course", icon: "clock", name: "次の科目", description: "今日これから始まる科目を表示します。", allowedSizes: ["small", "medium"], defaultSize: "small", tone: "hero-widget", render: renderNextCourseWidget },
+      { id: "completion", icon: "progress", name: "課題の整理率", description: "今日の課題がどこまで整理済みか表示します。", allowedSizes: ["medium"], defaultSize: "medium", tone: "tint-good", render: renderCompletionWidget },
+      { id: "today-lessons", icon: "calendar", name: "今日の授業", description: "今日の時間割を一覧表示します。", allowedSizes: ["medium"], defaultSize: "medium", render: renderTodayLessonsWidget },
+      { id: "next-candidates", icon: "priority", name: "次に確認する候補", description: "今日の未対応項目を日付が近い順に表示します。", allowedSizes: ["medium", "large"], defaultSize: "medium", render: renderNextCandidatesWidget },
+      { id: "attendance-summary", icon: "attendance", name: "出席アラート", description: "全科目の出席率と欠席余裕を表示します。", allowedSizes: ["small", "medium"], defaultSize: "small", tone: "tint-accent", render: renderAttendanceSummaryWidget },
+      { id: "absence-simulator", icon: "calculator", name: "欠席シミュレーター", description: "今後休んだ場合の最終出席率を試算します。", allowedSizes: ["small", "medium"], defaultSize: "small", render: renderAbsenceSimulatorWidget },
+      { id: "absence-safety", icon: "shield", name: "科目別セーフティ残量", description: "科目ごとの欠席余裕を一覧表示します。", allowedSizes: ["medium"], defaultSize: "medium", render: renderAbsenceSafetyWidget },
+      { id: "pending-overview", icon: "inbox", name: "未完了インボックス", description: "全科目の未完了課題を表示し、大サイズでは整理できます。", allowedSizes: ["small", "medium", "large"], defaultSize: "medium", render: renderPendingOverviewWidget },
+      { id: "report-feedback", icon: "bell", name: "先生からの返信", description: "提出したレポートの評価コメントと得点を表示し、大サイズでは既読にできます。", allowedSizes: ["small", "medium", "large"], defaultSize: "medium", render: renderReportFeedbackWidget }
+    ];
   }
 
   function cardDefinition(cardId) {
@@ -758,30 +987,134 @@
       `<div class="standard-grid">
         ${SHOW_HOME_INSIGHTS ? renderDashboardCard({ cardId: "today-summary", size: "medium" }) : ""}
         ${renderDashboardCard({ cardId: "next-course", size: "medium" })}
-        ${SHOW_HOME_INSIGHTS ? renderDashboardCard({ cardId: "completion", size: "large" }) + renderDashboardCard({ cardId: "today-lessons", size: "medium" }) : ""}
+        ${SHOW_HOME_INSIGHTS ? renderDashboardCard({ cardId: "completion", size: "medium" }) + renderDashboardCard({ cardId: "today-lessons", size: "medium" }) : ""}
         ${renderDashboardCard({ cardId: "next-candidates", size: "medium" })}
+        ${renderDashboardCard({ cardId: "report-feedback", size: "medium" })}
       </div>`;
+  }
+
+  function taskView() {
+    return state.prefs.taskView;
+  }
+
+  async function updateTaskView(changes, { rerender = true } = {}) {
+    state.prefs.taskView = normalizeTaskView({ ...taskView(), ...changes });
+    await savePreferences({ rerender });
+  }
+
+  function taskSourceItems() {
+    if (state.taskFilter === "manual") return manualTasks();
+    if (state.taskFilter === "not-required") return notRequiredTasks();
+    return pendingTasks();
+  }
+
+  function applyTaskFilters(items) {
+    const view = taskView();
+    return items.filter((report) => (!view.course || String(report.classId) === view.course)
+      && (!view.kind || (report.kind || "項目") === view.kind)
+      && (!view.status || (report.status || "状態なし") === view.status));
+  }
+
+  function groupTasks(items, view = taskView()) {
+    const sorted = [...items].sort(compareByDate(view.order));
+    if (view.group === "course") {
+      const groups = new Map();
+      sorted.forEach((report) => {
+        const id = String(report.classId);
+        if (!groups.has(id)) groups.set(id, { id: `course:${id}`, label: courseName(report.classId), items: [] });
+        groups.get(id).items.push(report);
+      });
+      return [...groups.values()].sort((a, b) => b.items.length - a.items.length || a.label.localeCompare(b.label, "ja"));
+    }
+    const dated = DATE_BUCKETS.filter((bucket) => bucket.id !== "none");
+    const buckets = [...(view.order === "desc" ? [...dated].reverse() : dated), DATE_BUCKETS.find((bucket) => bucket.id === "none")];
+    return buckets
+      .map((bucket) => ({ id: `date:${bucket.id}`, label: bucket.label, defaultCollapsed: Boolean(bucket.collapsed), items: sorted.filter((report) => report.bucket === bucket.id) }))
+      .filter((group) => group.items.length);
+  }
+
+  function isTaskGroupCollapsed(group) {
+    const stored = taskView().collapsed[group.id];
+    return typeof stored === "boolean" ? stored : Boolean(group.defaultCollapsed);
+  }
+
+  function nearDateSummary(items) {
+    return DATE_BUCKETS.slice(0, 3)
+      .map((bucket) => [bucket.short, items.filter((report) => report.bucket === bucket.id).length])
+      .filter(([, count]) => count)
+      .map(([label, count]) => `${label}${count}`)
+      .join("・");
+  }
+
+  function renderTaskGroups(items, { bulk = false } = {}) {
+    const groups = groupTasks(items);
+    if (!groups.length) return `<div class="empty-inline">該当する項目はありません。</div>`;
+    return `<div class="task-groups">${groups.map((group) => {
+      const meta = taskView().group === "course" ? nearDateSummary(group.items) : "";
+      const action = bulk ? `<button class="quiet-button task-group-bulk" data-bulk-manual="${esc(group.id)}" type="button" title="この区切りの${group.items.length}件をすべて手動完了にします">すべて手動完了</button>` : "";
+      return `<details class="task-group" data-task-group="${esc(group.id)}"${isTaskGroupCollapsed(group) ? "" : " open"}><summary><strong>${esc(group.label)}</strong><span class="task-group-count">${group.items.length}件</span><span class="task-group-meta">${esc(meta)}</span>${action}</summary>${renderTaskRows(group.items, { showBadges: state.taskFilter === "pending" })}</details>`;
+    }).join("")}</div>`;
+  }
+
+  function taskViewOptions(entries, selected, allLabel) {
+    const list = selected && !entries.some((entry) => entry.value === selected) ? [...entries, { value: selected, label: selected }] : entries;
+    return `<option value="">${esc(allLabel)}</option>${list.map((entry) => `<option value="${esc(entry.value)}"${entry.value === selected ? " selected" : ""}>${esc(entry.label)}</option>`).join("")}`;
+  }
+
+  function taskViewControls(source) {
+    const view = taskView();
+    const unique = (values) => [...new Set(values)].sort((a, b) => a.localeCompare(b, "ja")).map((value) => ({ value, label: value }));
+    const courses = [...new Map(source.map((report) => [String(report.classId), courseName(report.classId)])).entries()]
+      .map(([value, label]) => ({ value, label }))
+      .sort((a, b) => a.label.localeCompare(b.label, "ja"));
+    const courseEntries = view.course && !courses.some((entry) => entry.value === view.course) ? [...courses, { value: view.course, label: courseName(view.course) }] : courses;
+    const chip = (attribute, value, label, active, title = "") => `<button class="filter-chip${active ? " is-active" : ""}" ${attribute}="${value}" type="button" aria-pressed="${active}"${title ? ` title="${esc(title)}"` : ""}>${esc(label)}</button>`;
+    const filtered = view.course || view.kind || view.status;
+    return `<div class="task-view-bar">
+      <span class="task-view-segment" role="group" aria-label="区切り方">${chip("data-task-view-group", "date", "日付別", view.group === "date")}${chip("data-task-view-group", "course", "科目別", view.group === "course")}</span>
+      <span class="task-view-segment" role="group" aria-label="日付の並び順">${chip("data-task-view-order", "asc", "昇順", view.order === "asc", "古い日付から")}${chip("data-task-view-order", "desc", "降順", view.order === "desc", "新しい日付から")}</span>
+      <select data-task-view-select="course" aria-label="科目で絞り込み">${taskViewOptions(courseEntries, view.course, "すべての科目")}</select>
+      <select data-task-view-select="kind" aria-label="種類で絞り込み">${taskViewOptions(unique(source.map((report) => report.kind || "項目")), view.kind, "すべての種類")}</select>
+      <select data-task-view-select="status" aria-label="状態で絞り込み">${taskViewOptions(unique(source.map((report) => report.status || "状態なし")), view.status, "すべての状態")}</select>
+      ${filtered ? `<button class="quiet-button" data-task-view-reset type="button">絞り込みを解除</button>` : ""}
+    </div>`;
+  }
+
+  async function bulkManualComplete(groupId) {
+    const group = groupTasks(applyTaskFilters(pendingTasks())).find((item) => item.id === groupId);
+    if (!group?.items.length) return;
+    if (!confirm(`「${group.label}」の${group.items.length}件をすべて手動完了にします。手動完了の一覧からいつでも戻せます。`)) return;
+    const keys = new Set(group.items.map((report) => report.key));
+    state.prefs.manualCompleted = [...new Set([...state.prefs.manualCompleted, ...keys])];
+    state.prefs.notRequired = state.prefs.notRequired.filter((key) => !keys.has(key));
+    await savePreferences({ rerender: true });
+    toast(`${group.items.length}件を手動完了にしました`);
   }
 
   function renderTaskInboxContent() {
     const pending = pendingTasks();
     const possibleNotRequiredCount = pending.filter((report) => report.possibleNotRequired).length;
-    const manual = manualTasks();
-    const notRequired = notRequiredTasks();
-    const items = state.taskFilter === "manual" ? manual : state.taskFilter === "not-required" ? notRequired : pending;
+    const manualCount = manualTasks().length;
+    const notRequiredCount = notRequiredTasks().length;
+    const source = taskSourceItems();
+    const items = applyTaskFilters(source);
     const headings = {
-      pending: ["スタログ上で未完了の項目", "チェックで手動完了、対応不要で候補と整理率から除外できます"],
-      manual: ["手動で完了した項目", "チェックを外すと未完了一覧へ戻ります"],
-      "not-required": ["対応不要にした項目", "解除すると未完了候補へ戻ります"]
+      pending: ["スタログ上で未対応の項目", "未提出・未完了・未回答・未受験・未実施をまとめています。実施日が無い項目は授業日で区切ります"],
+      manual: ["手動で完了した項目", "チェックを外すと未対応の一覧へ戻ります"],
+      "not-required": ["対応不要にした項目", "解除すると未対応の一覧へ戻ります"]
     };
     const heading = headings[state.taskFilter] || headings.pending;
-    const filter = `<div class="filter-bar"><button class="filter-chip${state.taskFilter === "pending" ? " is-active" : ""}" data-task-filter="pending" type="button">未完了 ${pending.length}</button><button class="filter-chip${state.taskFilter === "manual" ? " is-active" : ""}" data-task-filter="manual" type="button">手動完了 ${manual.length}</button><button class="filter-chip${state.taskFilter === "not-required" ? " is-active" : ""}" data-task-filter="not-required" type="button">対応不要 ${notRequired.length}</button>${state.taskFilter === "pending" && possibleNotRequiredCount ? `<button class="secondary-button" data-mark-possible-not-required type="button">候補を一括で対応不要にする（${possibleNotRequiredCount}件）</button>` : ""}</div>`;
-    return `${cardHead(heading[0], heading[1], "pending-inbox")}${filter}<div class="widget-task-scroll">${renderTaskRows(items, { showPriority: state.taskFilter === "pending" })}</div>`;
+    const feedbackUnread = feedbackEntries().filter((entry) => entry.unread).length;
+    const filter = `<div class="filter-bar"><button class="filter-chip${state.taskFilter === "pending" ? " is-active" : ""}" data-task-filter="pending" type="button">未対応 ${pending.length}</button><button class="filter-chip${state.taskFilter === "manual" ? " is-active" : ""}" data-task-filter="manual" type="button">手動完了 ${manualCount}</button><button class="filter-chip${state.taskFilter === "not-required" ? " is-active" : ""}" data-task-filter="not-required" type="button">対応不要 ${notRequiredCount}</button><button class="filter-chip${state.taskFilter === "feedback" ? " is-active" : ""}${feedbackUnread ? " has-unread" : ""}" data-task-filter="feedback" type="button">返信 ${feedbackUnread}</button>${state.taskFilter === "pending" && possibleNotRequiredCount ? `<button class="secondary-button" data-mark-possible-not-required type="button">「対応不要の可能性」を一括で対応不要にする（${possibleNotRequiredCount}件）</button>` : ""}</div>`;
+    if (state.taskFilter === "feedback") return `${cardHead("先生からの返信", "提出したレポートに付いた評価コメントと得点です。既読はこの拡張機能の中だけで記録します", "report-feedback")}${filter}${renderFeedbackPanel()}`;
+    const shown = items.length === source.length ? "" : `<p class="task-view-note">${items.length} / ${source.length}件を表示中</p>`;
+    return `${cardHead(heading[0], heading[1], "pending-inbox")}${filter}${taskViewControls(source)}${shown}<div class="widget-task-scroll">${renderTaskGroups(items, { bulk: state.taskFilter === "pending" })}</div>`;
   }
 
   function renderTasks() {
-    return pageHeader("TASKS", "課題を整理する", "完了・手動完了・対応不要を区別し、優先度順に確認できます") +
-      `<div class="standard-grid">${renderDashboardCard({ cardId: "pending-overview", size: "large" })}</div>`;
+    const summary = nearDateSummary(pendingTasks());
+    return pageHeader("TASKS", "課題を整理する", `日付別・科目別に区切って確認できます${summary ? ` · ${summary}` : ""}`) +
+      `<div class="standard-grid tasks-page-grid">${renderDashboardCard({ cardId: "pending-overview", size: "large" })}</div>`;
   }
 
   function simulatorCourse() {
@@ -896,22 +1229,30 @@
 
   function renderCourses() {
     const allCourses = courseStats();
-    const archivedCount = allCourses.filter((course) => course.archived).length;
-    const courses = allCourses.filter((course) => state.showArchivedCourses || !course.archived).sort((a, b) => a.name.localeCompare(b.name, "ja"));
+    const currentYear = academicYearOf();
+    const archivedCount = allCourses.filter((course) => course.academicYear === currentYear && course.archived).length;
+    const years = [...new Set([currentYear, ...allCourses.map((course) => course.academicYear)])].sort((a, b) => b - a);
     return pageHeader("COURSES", "科目カルテ", "出席・課題・授業回を科目ごとに確認", archiveToggle("courses", archivedCount, state.showArchivedCourses), "course-file") +
-      `<div class="course-grid standard-grid">${courses.map((course) => `<button class="course-card card-size-small${course.archived ? " is-archived" : ""}" style="--course-color:${colorForCourse(course.classId)};text-align:left" data-course-open="${esc(course.classId)}" type="button"><span class="kind-pill">${course.archived ? "アーカイブ" : esc(course.term || "期間不明")}</span><h2>${esc(course.name)}</h2><p>${esc(course.period || "実施期間未取得")} · ${course.directories.length}回を収集</p><div class="course-card-metrics"><div><strong>${Math.round(course.attendance * 100)}%</strong><span>出席扱い率</span></div><div><strong>${course.pending}</strong><span>未整理</span></div></div></button>`).join("") || `<div class="empty-inline">実施中の科目はありません。必要な場合はアーカイブを表示してください。</div>`}</div>`;
+      years.map((year) => {
+        const courses = allCourses.filter((course) => course.academicYear === year && (year !== currentYear || state.showArchivedCourses || !course.archived)).sort((a, b) => a.name.localeCompare(b.name, "ja"));
+        const grid = `<div class="course-grid standard-grid">${courses.map((course) => `<button class="course-card card-size-small${course.archived ? " is-archived" : ""}" style="--course-color:${colorForCourse(course.classId)};text-align:left" data-course-open="${esc(course.classId)}" data-course-year="${year}" type="button"><span class="kind-pill">${course.archived ? "アーカイブ" : esc(course.term || "期間不明")}</span><h2>${esc(course.name)}</h2><p>${esc(course.period || "実施期間未取得")} · ${course.directories.length}回を収集</p><div class="course-card-metrics"><div><strong>${course.hasAttendance ? `${Math.round(course.attendance * 100)}%` : "—"}</strong><span>出席扱い率${course.hasAttendance ? "" : "（未取得）"}</span></div><div><strong>${course.pending}</strong><span>未整理</span></div></div></button>`).join("") || `<div class="empty-inline">実施中の科目はありません。必要な場合はアーカイブを表示してください。</div>`}</div>`;
+        return year === currentYear
+          ? `<section class="course-year-section" data-academic-year="${year}"><h2>${year}年度</h2>${grid}</section>`
+          : `<details class="course-year-section" data-academic-year="${year}"><summary>${year}年度 · ${courses.length}科目</summary>${grid}</details>`;
+      }).join("");
   }
 
-  function renderCourseDialog(classId) {
-    const course = courseStats().find((item) => String(item.classId) === String(classId));
+  function renderCourseDialog(classId, academicYear) {
+    const course = courseStats().find((item) => String(item.classId) === String(classId) && (!academicYear || item.academicYear === Number(academicYear)));
     if (!course) return;
     const dialog = $("#course-dialog");
     dialog.dataset.currentClassId = classId;
-    $("#course-dialog-heading").innerHTML = `<p class="eyebrow">COURSE FILE</p><h2>${esc(course.name)}</h2>`;
+    dialog.dataset.currentAcademicYear = course.academicYear;
+    $("#course-dialog-heading").innerHTML = `<p class="eyebrow">COURSE FILE · ${course.academicYear}年度</p><h2>${esc(course.name)}</h2>`;
     const displayRank = (report) => isEffectivelyPending(report) ? 0 : isDigestDeferred(report) ? 2 : 1;
     const reports = [...course.ownReports].sort((a, b) => displayRank(a) - displayRank(b));
     const recent = [...course.directories].filter((item) => item.lessonDate).sort((a, b) => String(b.lessonDate).localeCompare(String(a.lessonDate))).slice(0, 8);
-    $("#course-dialog-body").innerHTML = `<div class="metric-row three"><div class="metric"><strong>${Math.round(course.attendance * 100)}%</strong><span>出席扱い率</span></div><div class="metric"><strong>${course.margin ?? "—"}</strong><span>欠席余裕</span></div><div class="metric"><strong>${course.pending}</strong><span>未整理</span></div></div><div class="bento-grid standard-grid" style="margin-top:14px"><section class="card flat card-size-large">${cardHead("課題・テスト", "完了方法とスタログ状態を表示・手動完了も変更可能")}${renderTaskRows(reports, { showPriority: false })}</section><section class="card flat card-size-medium">${cardHead("最近の授業回", `${course.directories.length}回を収集`)}<div class="timeline">${recent.map((item) => `<div class="timeline-row"><span class="timeline-date">${esc(formatDate(item.lessonDate))}</span><span class="timeline-axis"></span><div class="timeline-content"><strong>${esc(item.title || `第${item.lessonNumber || "?"}回`)}</strong></div></div>`).join("") || `<div class="empty-inline">日付つき授業回がありません。</div>`}</div></section></div>`;
+    $("#course-dialog-body").innerHTML = `<div class="metric-row three"><div class="metric"><strong>${course.hasAttendance ? `${Math.round(course.attendance * 100)}%` : "—"}</strong><span>出席扱い率${course.hasAttendance ? "" : "（未取得）"}</span></div><div class="metric"><strong>${course.margin ?? "—"}</strong><span>欠席余裕</span></div><div class="metric"><strong>${course.pending}</strong><span>未整理</span></div></div><div class="bento-grid standard-grid" style="margin-top:14px"><section class="card flat card-size-large">${cardHead("課題・テスト", "完了方法とスタログ状態を表示・手動完了も変更可能")}${renderTaskRows(reports, { showBadges: false })}</section><section class="card flat card-size-medium">${cardHead("最近の授業回", `${course.directories.length}回を収集`)}<div class="timeline">${recent.map((item) => `<div class="timeline-row"><span class="timeline-date">${esc(formatDate(item.lessonDate))}</span><span class="timeline-axis"></span><div class="timeline-content"><strong>${esc(item.title || `第${item.lessonNumber || "?"}回`)}</strong></div></div>`).join("") || `<div class="empty-inline">日付つき授業回がありません。</div>`}</div></section></div>`;
     if (!dialog.open) dialog.showModal();
   }
 
@@ -925,7 +1266,7 @@
       return `<div class="nav-entry${pageId === state.view ? " is-active" : ""}" data-page-entry="${esc(pageId)}"${state.pageManageMode ? " draggable=\"true\"" : ""}>
         ${state.pageManageMode ? `<span class="nav-drag-handle" aria-hidden="true">⠿</span>` : ""}
         <button class="nav-item${pageId === state.view ? " is-active" : ""}" data-view="${esc(pageId)}" type="button"><span class="dashboard-icon">${esc(iconGlyph(page.icon))}</span><strong>${esc(page.name)}</strong></button>
-        ${state.pageManageMode ? `<span class="nav-order-buttons"><button class="nav-start-button${isStartPage ? " is-selected" : ""}" data-set-start-page type="button" aria-label="${esc(page.name)}を開始タブに設定" aria-pressed="${isStartPage}" title="開始タブに設定">★</button><button data-page-shift="-1" type="button" aria-label="${esc(page.name)}を上へ移動">↑</button><button data-page-shift="1" type="button" aria-label="${esc(page.name)}を下へ移動">↓</button></span>` : ""}
+        ${state.pageManageMode ? `<span class="nav-order-buttons"><button class="nav-start-button${isStartPage ? " is-selected" : ""}" data-set-start-page type="button" aria-label="${esc(page.name)}を開始タブに設定" aria-pressed="${isStartPage}" title="開始タブに設定">★</button>${customPage(pageId) ? `<button data-edit-custom-page="${esc(pageId)}" type="button" aria-label="${esc(page.name)}の名前とアイコンを編集" title="名前・アイコンを編集">${NAV_EDIT_ICON}</button><button class="nav-delete-button" data-delete-custom-page="${esc(pageId)}" type="button" aria-label="${esc(page.name)}を削除" title="ページを削除">${NAV_DELETE_ICON}</button>` : ""}</span>` : ""}
       </div>`;
     }).join("");
     nav.innerHTML = entries + (state.pageManageMode ? `<p class="nav-start-help"><span aria-hidden="true">★</span> ダッシュボードを開いた時に表示</p>` : "");
@@ -996,8 +1337,7 @@
     toast(existing ? "ページ情報を変更しました" : "新しいページを追加しました");
   }
 
-  async function deleteCustomPage() {
-    const pageId = $("#page-settings-id").value;
+  async function deleteCustomPage(pageId = $("#page-settings-id").value) {
     const page = customPage(pageId);
     if (!page || !confirm(`「${page.name}」を削除しますか？`)) return;
     state.prefs.customPages = state.prefs.customPages.filter((item) => item.id !== pageId);
@@ -1008,7 +1348,7 @@
     if (state.view === pageId) state.view = state.prefs.pageOrder[0] || "home";
     state.prefs.lastPageId = state.view;
     state.layoutEditMode = false;
-    $("#page-settings-dialog").close();
+    if ($("#page-settings-dialog").open) $("#page-settings-dialog").close();
     await savePreferences({ rerender: true });
     toast("ページを削除しました");
   }
@@ -1058,17 +1398,44 @@
     if (moved) toast("サイズ変更後に収まる空き位置へ移動しました");
   }
 
-  async function reorderPages(movedId, targetId) {
-    state.prefs.pageOrder = StudylogDashboardLayout.reorder(state.prefs.pageOrder, movedId, targetId);
-    await savePreferences();
+  async function savePageOrder(pageOrder) {
+    const unchanged = pageOrder.length === state.prefs.pageOrder.length && pageOrder.every((id, index) => id === state.prefs.pageOrder[index]);
+    if (!unchanged) {
+      state.prefs.pageOrder = pageOrder;
+      await savePreferences();
+    }
     renderNavigation();
   }
 
-  function shiftPage(pageId, direction) {
-    const index = state.prefs.pageOrder.indexOf(pageId);
-    const target = state.prefs.pageOrder[index + direction];
-    if (index < 0 || !target) return;
-    reorderPages(pageId, target);
+  // ドラッグ中のページを除いた並びで、ポインターより下にある最初のページの前へグレーの枠を置く。
+  function placePageDropPlaceholder(clientY) {
+    const nav = $("#main-nav");
+    const placeholder = nav.querySelector(".nav-drop-placeholder");
+    if (!placeholder) return;
+    const entries = [...nav.querySelectorAll("[data-page-entry]:not(.is-drag-source)")];
+    const before = entries.find((entry) => {
+      const rect = entry.getBoundingClientRect();
+      return clientY < rect.top + rect.height / 2;
+    });
+    if (before) {
+      if (placeholder.nextElementSibling !== before) nav.insertBefore(placeholder, before);
+    } else if (entries.length && entries.at(-1).nextElementSibling !== placeholder) {
+      entries.at(-1).after(placeholder);
+    }
+  }
+
+  function pageOrderFromPlaceholder() {
+    return [...$("#main-nav").children].flatMap((node) => {
+      if (node.classList.contains("nav-drop-placeholder")) return [draggedPageId];
+      if (node.matches("[data-page-entry]:not(.is-drag-source)")) return [node.dataset.pageEntry];
+      return [];
+    });
+  }
+
+  function cleanupPageDrag() {
+    draggedPageId = null;
+    $$("#main-nav .nav-drop-placeholder").forEach((node) => node.remove());
+    $$("#main-nav .is-drag-source").forEach((entry) => entry.classList.remove("is-drag-source"));
   }
 
   async function moveCard(cardIndex, x, y) {
@@ -1197,12 +1564,12 @@
   }
 
   function attendanceProbeSummary(probes) {
-    if (!probes.length) return `<p class="help-text">まだ確認の記録がありません。授業の時間帯にスタログを開いておくと、ここに判定の履歴が残ります。</p>`;
+    if (!probes.length) return `<p class="help-text">まだ確認の記録がありません。トップページで時間割を取得したあとは、授業の時間帯に確認の履歴が残ります。</p>`;
     const rows = probes.slice(-12).reverse().map((probe) => {
       const time = new Date(probe.at).toLocaleString("ja-JP", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
       const outcome = probe.outcome === "open" ? "受付を検知" : probe.outcome === "error" ? "取得に失敗" : "変化なし";
       const detail = [
-        probe.mode === "screen" ? `画面判定: ${probe.screenState}` : "科目トップのみ",
+        probe.mode === "screen" ? `画面判定: ${probe.screenState}` : `受付状態: ${probe.screenState || "不明"}`,
         probe.signatureChanged ? "ボタンの表示が変化" : probe.hasBaseline === false ? "基準を記録" : "",
         probe.detail || ""
       ].filter(Boolean).join(" / ");
@@ -1256,7 +1623,7 @@
       headline: plan.watching ? "監視中です" : ATTENDANCE_REASON_LABELS[plan.reason] || "監視していません",
       nextLine: upcoming
         ? `次の監視は ${clockLabel(StudylogAttendanceWatchRules.windowFor(upcoming).openMinutes)} から（${esc(courseNameById(upcoming.classId))}）`
-        : todaysBlocks.length ? "今日の授業はすべて終わりました" : "",
+        : active ? "この授業回の監視時間内です" : todaysBlocks.length ? "今日の授業はすべて終わりました" : "",
       lastLine: lastChecked ? `最後の確認: ${new Date(lastChecked).toLocaleTimeString("ja-JP")}` : "",
       todaysBlocks
     };
@@ -1268,8 +1635,7 @@
     return [...courses].sort((left, right) => Number(todayIds.has(right.classId)) - Number(todayIds.has(left.classId)));
   }
 
-  // スタログのタブの中で読み取る。拡張機能ページから直接取得すると、
-  // セッションが乗らずログイン画面が返るため、実際の監視と同じ文脈に合わせる。
+  // 画面そのものを調べる旧screen方式だけは、スタログのタブで読み取る。
   async function askStudylogTab(type, classId) {
     if (!globalThis.chrome?.tabs) throw new Error("この画面からは確認できません。");
     const tabs = await chrome.tabs.query({ url: `${PORTAL_ORIGIN}/lms/*` });
@@ -1281,7 +1647,16 @@
     return response.result;
   }
 
-  const probeAttendanceNow = (classId) => askStudylogTab("studylog-bridge:attendance-probe", classId);
+  async function askAttendanceBackground(type, classId) {
+    if (!globalThis.chrome?.runtime?.sendMessage) throw new Error("この画面からは確認できません。");
+    const response = await chrome.runtime.sendMessage({ type, classId });
+    if (!response?.ok) throw new Error(response?.error || "確認できませんでした。");
+    return response.result;
+  }
+
+  const probeAttendanceNow = (classId) => attendanceWatchPrefs().mode === "screen"
+    ? askStudylogTab("studylog-bridge:attendance-probe", classId)
+    : askAttendanceBackground("studylog-bridge:attendance-background-probe", classId);
 
   const ATTENDANCE_SCREEN_LABELS = Object.freeze({
     open: "受付中と判定しました",
@@ -1340,6 +1715,7 @@
   }
 
   function attendanceProbeMarkup(result, watchState) {
+    if (result.background) return `<div class="attendance-probe-result"><p><strong>タブなし方式で受付状態を確認できました。</strong></p>${attendanceEntryLine(result.entryCheck)}<p class="help-text">本番の見張りと同じ、拡張機能の裏側から問い合わせました。出席の登録は行っていません。</p>${attendanceReportBlock(result)}</div>`;
     const usingEntry = attendanceWatchPrefs().mode !== "screen";
     const entryOk = Boolean(result.entryCheck?.ok);
     const foundLive = Boolean(result.live?.entry);
@@ -1401,6 +1777,19 @@
     const snoozed = settings.snoozedUntil > dashboardNow().valueOf();
     const lessons = todayTimetableBlocks();
     const status = attendanceWatchStatus(watchState);
+    let session = null;
+    if (globalThis.chrome?.runtime?.sendMessage) {
+      try { session = await chrome.runtime.sendMessage({ type: "studylog-bridge:attendance-status" }); } catch { session = { active: false }; }
+    }
+    if (settings.enabled && settings.mode === "entry" && session && !session.active) {
+      status.watching = false;
+      status.headline = "スタログのトップページを開いて時間割を取得してください";
+      status.nextLine = "このChrome起動中は、まだタブなし監視を開始していません";
+    } else if (settings.enabled && settings.mode === "entry" && session?.error) {
+      status.watching = false;
+      if (!Object.values(watchState.blocks || {}).some((block) => Number(block.failures || 0) >= StudylogAttendanceWatchRules.maxFailures)) status.headline = "受付状態を確認できていません";
+      status.nextLine = esc(session.error);
+    }
     const courses = attendanceProbeCourses();
     $("#attendance-watch-body").innerHTML = `
       <p class="help-text">今日の時間割にある科目だけを、授業開始5分前から終了10分後までのあいだ確認します。それ以外の時間は通信しません。受付を検知しても、出席の登録は行いません。必ず自分でスタログの「出席確認」を押してください。</p>
@@ -1421,17 +1810,18 @@
         <div id="attendance-probe-output">${probeMarkup}</div>
       </section>
       <section class="attendance-watch-section">
-        <label class="attendance-watch-toggle"><input type="checkbox" data-attendance-watch="enabled" ${settings.enabled ? "checked" : ""}><span><strong>見張りを有効にする</strong><small>スタログのタブを開いているあいだだけ動きます。${esc(lessons)}</small></span></label>
+        <label class="attendance-watch-toggle"><input type="checkbox" data-attendance-watch="enabled" ${settings.enabled ? "checked" : ""}><span><strong>見張りを有効にする</strong><small>推奨方式では、トップページで時間割を取得したあとは、スタログのタブを閉じてもChromeを終了するまで続きます。Chromeを起動し直したら、再びトップページを開いてください。${esc(lessons)}</small></span></label>
       </section>
       <section class="attendance-watch-section">
         <h3>確認のしかた</h3>
         <label class="attendance-watch-toggle"><input type="radio" name="attendance-watch-mode" data-attendance-mode="entry" ${settings.mode !== "screen" ? "checked" : ""}><span><strong>受付状態を問い合わせる（推奨）</strong><small>出席確認ボタンを押した時にスタログ自身が行う問い合わせと同じものを送り、返ってきた受付状態だけを読みます。受付フォームは開かず、コードの送信も受付の確定も行いません。</small></span></label>
-        <label class="attendance-watch-toggle"><input type="radio" name="attendance-watch-mode" data-attendance-mode="screen" ${settings.mode === "screen" ? "checked" : ""}><span><strong>出席確認の画面まで開いて読む</strong><small>出席確認ボタンが普通のリンクである場合だけ使えます。この学校のボタンはリンクではないため機能しません。</small></span></label>
+        <label class="attendance-watch-toggle"><input type="radio" name="attendance-watch-mode" data-attendance-mode="screen" ${settings.mode === "screen" ? "checked" : ""}><span><strong>出席確認の画面まで開いて読む</strong><small>タブなし監視には対応していません。出席確認ボタンが普通のリンクである場合だけ使えます。この学校では機能しないため、推奨方式を選んでください。</small></span></label>
       </section>
       <section class="attendance-watch-section">
         <h3>知らせかた</h3>
         <label class="attendance-watch-toggle"><input type="checkbox" data-attendance-watch="desktop" ${settings.channels.desktop ? "checked" : ""}><span><strong>デスクトップ通知</strong><small>Chromeの通知を出します。通知を押すとその科目のページを開きます。</small></span></label>
-        <label class="attendance-watch-toggle"><input type="checkbox" data-attendance-watch="sound" ${settings.channels.sound ? "checked" : ""}><span><strong>音を鳴らす</strong><small>3回まで繰り返します。その科目のページを自分で開いている場合は鳴らしません。</small></span></label>
+        <label class="attendance-watch-toggle"><input type="checkbox" data-attendance-watch="sound" ${settings.channels.sound ? "checked" : ""}><span><strong>音を鳴らす</strong><small>3回まで繰り返します。授業ページを開いている場合の扱いは、下の設定で切り替えられます。</small></span></label>
+        <label class="attendance-watch-toggle"><input type="checkbox" data-attendance-watch="notifyWhileViewing" ${settings.notifyWhileViewing ? "checked" : ""}><span><strong>授業ページを開いていても通知する</strong><small>対象の授業ページを見ていても、デスクトップ通知・音・Slack・Discordを通常どおり送ります。</small></span></label>
         <label class="attendance-watch-toggle"><input type="checkbox" data-attendance-watch="slack" ${settings.channels.slack ? "checked" : ""} ${settings.slack ? "" : "disabled"}><span><strong>Slackへ送る</strong><small>スマートフォンで受け取れます。送るのは科目名・時限・リンクだけです。${settings.slack ? "" : "下の「通知の送り先」で先に連携してください。"}</small></span></label>
         <label class="attendance-watch-toggle"><input type="checkbox" data-attendance-watch="discord" ${settings.channels.discord ? "checked" : ""} ${settings.discord ? "" : "disabled"}><span><strong>Discordへ送る</strong><small>Slackと同じ内容を、Discordのチャンネルへも送ります。${settings.discord ? "" : "下の「通知の送り先」で先に連携してください。"}</small></span></label>
       </section>
@@ -1964,6 +2354,10 @@
       await renderAttendanceWatchDialog();
       return;
     }
+    if (field === "notifyWhileViewing") {
+      await updateAttendanceWatch({ notifyWhileViewing: checked });
+      return;
+    }
     if ((field === "slack" || field === "discord") && checked) {
       const name = field === "slack" ? "Slack" : "Discord";
       const origins = field === "slack" ? StudylogSlackLinkRules.REQUIRED_ORIGINS : StudylogDiscordWebhookRules.REQUIRED_ORIGINS;
@@ -2012,7 +2406,9 @@
     button.disabled = true;
     output.innerHTML = `<p class="help-text">予行演習をしています…</p>`;
     try {
-      const result = await askStudylogTab("studylog-bridge:attendance-rehearse", classId);
+      const result = attendanceWatchPrefs().mode === "screen"
+        ? await askStudylogTab("studylog-bridge:attendance-rehearse", classId)
+        : await askAttendanceBackground("studylog-bridge:attendance-background-rehearse", classId);
       const notes = [];
       if (!result.notify) {
         notes.push(result.reason === "snoozed"
@@ -2021,7 +2417,7 @@
       } else {
         notes.push(`送った通知: ${result.channels.map((name) => REHEARSAL_CHANNEL_LABELS[name] || name).join("、")}`);
       }
-      if (result.viewingClass) notes.push("その科目のページを自分で開いているため、本番と同じ扱いで音とデスクトップ通知は止めています。別のタブを前に出してから試すと、鳴りかたを確認できます。");
+      if (result.quiet) notes.push("その科目のページを自分で開いているため、本番と同じ扱いで音とデスクトップ通知は止めています。設定で「授業ページを開いていても通知する」を有効にすると、この抑制を解除できます。");
       if (!result.scheduledToday) notes.push("この科目は今日の時間割にないため、時限は「予行演習」と表示されます。本番では時限が入ります。");
       notes.push(`受付状態の問い合わせ自体は成功しています（is_accepted = ${result.isAccepted || "(なし)"} → ${ATTENDANCE_ENTRY_LABELS[result.screenState] || result.screenState}）。予行演習では、この結果に関わらず受付中として通知します。`);
       output.innerHTML = `<div class="attendance-probe-result"><p><strong>予行演習を行いました（${esc(result.courseName)}）。</strong></p>${notes.map((line) => `<p class="help-text">${esc(line)}</p>`).join("")}<p class="help-text">見張りの記録には検知として残していないので、このあと本物の受付が来ても通常どおり通知します。</p></div>`;
@@ -2167,6 +2563,171 @@
     } catch (error) { toast(`読み込み失敗: ${error.message}`); }
   }
 
+  // ---- バックアップと復元（完全なデータファイル） ----
+  const Backup = globalThis.StudylogBackupRules;
+  let pendingBackup = null;
+
+  async function storageGetAll() {
+    if (globalThis.chrome?.storage?.local) return chrome.storage.local.get(null);
+    const all = {};
+    for (let index = 0; index < localStorage.length; index += 1) {
+      const key = localStorage.key(index);
+      if (!key?.startsWith("studylog")) continue;
+      try { all[key] = JSON.parse(localStorage.getItem(key)); }
+      catch { /* 読めない値は書き出さない。 */ }
+    }
+    return all;
+  }
+
+  async function storageRemove(keys) {
+    if (!keys.length) return;
+    if (globalThis.chrome?.storage?.local) return chrome.storage.local.remove(keys);
+    keys.forEach((key) => localStorage.removeItem(key));
+  }
+
+  function formatBytes(bytes) {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+  }
+
+  function backupOptionRow(item, { name, checked }) {
+    const meta = item.available
+      ? (item.id === "connections" ? `${item.count}件の連携` : `${item.count}項目 · ${formatBytes(item.bytes)}`)
+      : "データなし";
+    return `<label class="backup-option${item.sensitive ? " is-sensitive" : ""}${item.available ? "" : " is-empty"}">
+      <input type="checkbox" name="${name}" value="${esc(item.id)}"${checked && item.available ? " checked" : ""}${item.available ? "" : " disabled"}>
+      <span><strong>${esc(item.label)}${item.sensitive ? ` <em class="backup-secret-badge">秘密の値</em>` : ""}</strong><small>${esc(item.description)}</small></span>
+      <span class="backup-option-meta">${esc(meta)}</span>
+    </label>`;
+  }
+
+  async function renderBackupExportOptions() {
+    const container = $("#backup-export-options");
+    if (!container) return;
+    const summary = Backup.summarizeStorage(await storageGetAll());
+    container.innerHTML = summary
+      .filter((item) => item.id !== "other" || item.available)
+      .map((item) => backupOptionRow(item, { name: "backup-export-category", checked: item.defaultSelected }))
+      .join("");
+    updateBackupSecretWarning();
+  }
+
+  function selectedValues(name, root = document) {
+    return $$(`input[name="${name}"]:checked`, root).map((input) => input.value);
+  }
+
+  function updateBackupSecretWarning() {
+    $("#backup-secret-warning").hidden = !selectedValues("backup-export-category").includes("connections");
+    $("#backup-export").disabled = selectedValues("backup-export-category").length === 0;
+  }
+
+  async function exportBackup() {
+    const categories = selectedValues("backup-export-category");
+    if (!categories.length) return toast("書き出す内容を選んでください");
+    const extensionVersion = globalThis.chrome?.runtime?.getManifest?.().version || "";
+    const backup = Backup.buildBackup(await storageGetAll(), { categories, extensionVersion });
+    if (!backup.categories.length) return toast("書き出すデータがありません");
+    download(Backup.fileName(), "application/json", JSON.stringify(backup, null, 2));
+    toast(backup.includesSecrets ? "連携情報を含むバックアップを書き出しました。取り扱いに注意してください" : "バックアップを書き出しました");
+  }
+
+  async function openBackupFile(file) {
+    if (!file) return;
+    let parsed;
+    try { parsed = JSON.parse(await file.text()); }
+    catch { return toast("読み込み失敗: JSONとして読めません"); }
+    // 以前の「学習データだけのJSON」が選ばれたときは、そちらの読み込みに回す。
+    if (!Backup.isBackup(parsed) && Array.isArray(parsed?.courses)) return importJson(file);
+    const result = Backup.parseBackup(parsed);
+    if (!result.ok) return toast(`読み込み失敗: ${result.message}`);
+    pendingBackup = result.backup;
+    renderBackupRestore();
+  }
+
+  function renderBackupRestore() {
+    const panel = $("#backup-restore");
+    if (!pendingBackup) {
+      panel.hidden = true;
+      panel.innerHTML = "";
+      return;
+    }
+    const summary = Backup.summarizeBackup(pendingBackup).filter((item) => item.available);
+    const exportedAt = pendingBackup.exportedAt ? formatDateTime(pendingBackup.exportedAt) : "不明";
+    const version = pendingBackup.extensionVersion ? ` · 拡張機能 v${esc(pendingBackup.extensionVersion)}` : "";
+    panel.innerHTML = `
+      <p class="backup-file-meta"><strong>${esc(exportedAt)} に書き出したファイル</strong>${version}</p>
+      <p class="help-text">復元する内容を選んでください。選んだ内容は、いまこのブラウザにあるデータと<strong>置き換わり、元に戻せません</strong>。選ばなかった内容はそのまま残ります。心配なときは、先にこのブラウザのバックアップを書き出してください。</p>
+      <div class="backup-options">${summary.map((item) => backupOptionRow(item, { name: "backup-restore-category", checked: true })).join("")}</div>
+      ${pendingBackup.includesSecrets ? `<div class="backup-warning" role="note"><strong>連携情報が入っています</strong><span>復元するときに、Slack・Discord へ送るための権限をブラウザが確認します。許可しないと、その通知だけ止まります。復元が終わったら、このファイルは削除しておくと安全です。</span></div>` : ""}
+      <div class="modal-actions">
+        <button class="quiet-button" id="backup-restore-cancel" type="button">やめる</button>
+        <button class="primary-button" id="backup-restore-run" type="button">置き換えて復元する</button>
+      </div>`;
+    panel.hidden = false;
+  }
+
+  function closeBackupRestore() {
+    pendingBackup = null;
+    const input = $("#backup-import");
+    if (input) input.value = "";
+    renderBackupRestore();
+  }
+
+  function connectionOrigins(needs) {
+    return [
+      ...(needs.slack ? StudylogSlackLinkRules.REQUIRED_ORIGINS : []),
+      ...(needs.discord ? StudylogDiscordWebhookRules.REQUIRED_ORIGINS : [])
+    ];
+  }
+
+  // クリック直後に呼ぶ。権限の確認はユーザー操作の中でしか出せないため、ほかの await より先に始める。
+  function runBackupRestore() {
+    const backup = pendingBackup;
+    if (!backup) return;
+    const selected = selectedValues("backup-restore-category", $("#backup-restore"));
+    if (!selected.length) return toast("復元する内容を選んでください");
+    const origins = selected.includes("connections")
+      ? connectionOrigins(Backup.planRestore({}, backup, ["connections"]).needs)
+      : [];
+    const permission = origins.length ? requestExtensionPermission({ origins }) : Promise.resolve(true);
+    permission
+      .then((granted) => applyBackupRestore(backup, selected, granted))
+      .catch((error) => toast(`復元に失敗しました: ${error.message}`));
+  }
+
+  async function applyBackupRestore(backup, selected, connectionsGranted) {
+    const plan = Backup.planRestore(await storageGetAll(), backup, selected);
+    if (plan.set[Backup.SNAPSHOT_KEY]) StudylogDateRules.sanitizeSnapshot(plan.set[Backup.SNAPSHOT_KEY]);
+    if (plan.categories.includes("connections") && !connectionsGranted && plan.set[Backup.PREFS_KEY]?.attendanceWatch?.channels) {
+      // 送信の権限がない連携は、送り先だけ残して通知を止めておく。サービス連携の画面から有効にし直せる。
+      plan.set[Backup.PREFS_KEY].attendanceWatch.channels.slack = false;
+      plan.set[Backup.PREFS_KEY].attendanceWatch.channels.discord = false;
+    }
+    await storageRemove(plan.remove);
+    await storageSet(plan.set);
+    await reloadStateFromStorage();
+    closeBackupRestore();
+    await renderBackupExportOptions();
+    updateDataSummary();
+    render();
+    const blocked = plan.categories.includes("connections") && !connectionsGranted;
+    toast(blocked
+      ? "復元しました。Slack・Discord への通知は権限がないため止めています（サービス連携から有効にできます）"
+      : `${plan.categories.length}種類のデータを復元しました`);
+  }
+
+  async function reloadStateFromStorage() {
+    const stored = await storageGet([SNAPSHOT_KEY, PREFS_KEY, StudylogReportFeedback.STORE_KEY, StudylogReportFeedback.READ_KEY]);
+    state.snapshot = stored[SNAPSHOT_KEY] || null;
+    StudylogDateRules.sanitizeSnapshot(state.snapshot);
+    state.feedbackStore = StudylogReportFeedback.normalizeStore(stored[StudylogReportFeedback.STORE_KEY]);
+    state.feedbackRead = stored[StudylogReportFeedback.READ_KEY] || {};
+    state.prefs = normalizePreferences(stored[PREFS_KEY] || {});
+    $("#show-portal-schedule-memo").checked = state.prefs.showPortalScheduleMemo;
+    if (!pageExists(state.view)) state.view = state.prefs.startPageId;
+  }
+
   async function toggleManual(key) {
     const completed = new Set(state.prefs.manualCompleted);
     const notRequired = new Set(state.prefs.notRequired);
@@ -2181,7 +2742,7 @@
     await storageSet({ [PREFS_KEY]: state.prefs });
     render();
     const dialog = $("#course-dialog");
-    if (dialog.open && dialog.dataset.currentClassId) renderCourseDialog(dialog.dataset.currentClassId);
+    if (dialog.open && dialog.dataset.currentClassId) renderCourseDialog(dialog.dataset.currentClassId, dialog.dataset.currentAcademicYear);
     toast(wasCompleted ? "手動完了を解除しました" : "手動で完了にしました");
   }
 
@@ -2199,7 +2760,7 @@
     await storageSet({ [PREFS_KEY]: state.prefs });
     render();
     const dialog = $("#course-dialog");
-    if (dialog.open && dialog.dataset.currentClassId) renderCourseDialog(dialog.dataset.currentClassId);
+    if (dialog.open && dialog.dataset.currentClassId) renderCourseDialog(dialog.dataset.currentClassId, dialog.dataset.currentAcademicYear);
     toast(wasNotRequired ? "対応不要を解除しました" : "対応不要にしました");
   }
 
@@ -2228,6 +2789,8 @@
 
   function openDataDialog() {
     updateDataSummary();
+    closeBackupRestore();
+    renderBackupExportOptions().catch(() => {});
     $("#data-dialog").showModal();
   }
 
@@ -2280,7 +2843,7 @@
     });
     $("#add-custom-page").addEventListener("click", () => openPageSettings());
     $("#page-settings-form").addEventListener("submit", savePageSettings);
-    $("#delete-custom-page").addEventListener("click", deleteCustomPage);
+    $("#delete-custom-page").addEventListener("click", () => deleteCustomPage());
     $("#open-data-dialog").addEventListener("click", openDataDialog);
     $("#open-display-settings-dialog").addEventListener("click", () => {
       $("#show-portal-schedule-memo").checked = state.prefs.showPortalScheduleMemo;
@@ -2302,7 +2865,7 @@
         toggle.disabled = false;
       }
     });
-    $("#open-attendance-watch-dialog").addEventListener("click", () => { openAttendanceWatchDialog().catch(() => {}); });
+    $("#open-attendance-watch-dialog").addEventListener("click", () => { openAttendanceWatchDialog().catch((error) => toast(`見張りを表示できません: ${error.message}`)); });
     $("#attendance-watch-body").addEventListener("change", (event) => { handleAttendanceWatchChange(event).catch(() => {}); });
     $("#attendance-watch-body").addEventListener("click", (event) => {
       if (event.target.closest("#attendance-watch-snooze")) toggleAttendanceSnooze().catch(() => {});
@@ -2355,6 +2918,13 @@
     });
     $("#topbar-data-button").addEventListener("click", openDataDialog);
     $("#json-import").addEventListener("change", (event) => importJson(event.target.files?.[0]));
+    $("#backup-export-options").addEventListener("change", updateBackupSecretWarning);
+    $("#backup-export").addEventListener("click", () => { exportBackup().catch((error) => toast(`書き出しに失敗しました: ${error.message}`)); });
+    $("#backup-import").addEventListener("change", (event) => { openBackupFile(event.target.files?.[0]).catch((error) => toast(`読み込み失敗: ${error.message}`)); });
+    $("#backup-restore").addEventListener("click", (event) => {
+      if (event.target.closest("#backup-restore-cancel")) closeBackupRestore();
+      if (event.target.closest("#backup-restore-run")) runBackupRestore();
+    });
     $("#json-export").addEventListener("click", () => {
       if (!snapshotReady()) return toast("書き出すデータがありません");
       const payload = { ...state.snapshot, studylogDashboard: { schemaVersion: 4, manualCompleted: state.prefs.manualCompleted, notRequired: state.prefs.notRequired, completionIncludedCourseIds: state.prefs.completionIncludedCourseIds, layoutSchemaVersion: state.prefs.layoutSchemaVersion, customPages: state.prefs.customPages, pageOrder: state.prefs.pageOrder, lastPageId: state.prefs.lastPageId, startPageId: state.prefs.startPageId, showPortalScheduleMemo: state.prefs.showPortalScheduleMemo } };
@@ -2398,12 +2968,12 @@
       if (completionSelection) return setAllCompletionCourses(completionSelection.dataset.completionSelection === "all");
       const iconChoice = event.target.closest("[data-icon-choice]");
       if (iconChoice) return renderPageIconPicker(iconChoice.dataset.iconChoice);
-      const pageShift = event.target.closest("[data-page-shift]");
-      if (pageShift) return shiftPage(pageShift.closest("[data-page-entry]")?.dataset.pageEntry, Number(pageShift.dataset.pageShift));
       const startPage = event.target.closest("[data-set-start-page]");
       if (startPage) return setStartPage(startPage.closest("[data-page-entry]")?.dataset.pageEntry);
       const editPage = event.target.closest("[data-edit-custom-page]");
       if (editPage) return openPageSettings(editPage.dataset.editCustomPage);
+      const deletePage = event.target.closest("[data-delete-custom-page]");
+      if (deletePage) return deleteCustomPage(deletePage.dataset.deleteCustomPage);
       const layoutEdit = event.target.closest("[data-toggle-layout-edit]");
       if (layoutEdit) { state.layoutEditMode = !state.layoutEditMode; return render(); }
       const cardCatalog = event.target.closest("[data-open-card-catalog]");
@@ -2418,6 +2988,31 @@
       if (view) return setView(view.dataset.viewTarget);
       const filter = event.target.closest("[data-task-filter]");
       if (filter) { state.taskFilter = filter.dataset.taskFilter; return render(); }
+      const feedbackToggle = event.target.closest("[data-feedback-toggle]");
+      if (feedbackToggle) {
+        const read = feedbackToggle.getAttribute("aria-pressed") === "true";
+        return setFeedbackReadState([feedbackToggle.dataset.feedbackToggle], read ? "unread" : "read");
+      }
+      const readAll = event.target.closest("[data-feedback-read-all]");
+      if (readAll) {
+        // 折りたたみの見出しの中のボタンなので、開閉させない。
+        event.preventDefault();
+        return setFeedbackReadState(feedbackCourseFilter(feedbackEntries()).filter((entry) => entry.unread).map((entry) => entry.key), "read");
+      }
+      if (event.target.closest("[data-feedback-view-reset]")) return updateTaskView({ feedbackCourse: "" });
+      if (event.target.closest("[data-open-feedback]") && !state.layoutEditMode) {
+        state.view = "tasks";
+        state.taskFilter = "feedback";
+        return render();
+      }
+      const taskGroupBy = event.target.closest("[data-task-view-group]");
+      if (taskGroupBy) return updateTaskView({ group: taskGroupBy.dataset.taskViewGroup });
+      const taskOrder = event.target.closest("[data-task-view-order]");
+      if (taskOrder) return updateTaskView({ order: taskOrder.dataset.taskViewOrder });
+      const taskReset = event.target.closest("[data-task-view-reset]");
+      if (taskReset) return updateTaskView({ course: "", kind: "", status: "" });
+      const bulkManual = event.target.closest("[data-bulk-manual]");
+      if (bulkManual) { event.preventDefault(); return bulkManualComplete(bulkManual.dataset.bulkManual); }
       const manual = event.target.closest("[data-manual-toggle]");
       if (manual) return toggleManual(manual.dataset.manualToggle);
       const notRequired = event.target.closest("[data-not-required-toggle]");
@@ -2425,7 +3020,7 @@
       const markPossibleNotRequiredButton = event.target.closest("[data-mark-possible-not-required]");
       if (markPossibleNotRequiredButton) return markPossibleNotRequired();
       const course = event.target.closest("[data-course-open]");
-      if (course) return renderCourseDialog(course.dataset.courseOpen);
+      if (course) return renderCourseDialog(course.dataset.courseOpen, course.dataset.courseYear);
       const close = event.target.closest("[data-close-dialog]");
       if (close) return $(`#${close.dataset.closeDialog}`).close();
       const simCourseButton = event.target.closest("[data-sim-course]");
@@ -2458,27 +3053,33 @@
       const entry = event.target.closest?.("[data-page-entry]");
       if (!state.pageManageMode || !entry) return event.preventDefault();
       draggedPageId = entry.dataset.pageEntry;
-      entry.classList.add("is-dragging");
       event.dataTransfer.effectAllowed = "move";
       event.dataTransfer.setData("text/plain", draggedPageId);
+      const placeholder = document.createElement("div");
+      placeholder.className = "nav-drop-placeholder";
+      placeholder.style.height = `${entry.offsetHeight}px`;
+      // ドラッグ画像が作られた後で元の行を隠し、同じ場所にグレーの枠を置く。
+      setTimeout(() => {
+        if (draggedPageId !== entry.dataset.pageEntry) return;
+        entry.after(placeholder);
+        entry.classList.add("is-drag-source");
+      });
     });
     $("#main-nav").addEventListener("dragover", (event) => {
-      if (!draggedPageId || !event.target.closest?.("[data-page-entry]")) return;
+      if (!draggedPageId) return;
       event.preventDefault();
       event.dataTransfer.dropEffect = "move";
+      placePageDropPlaceholder(event.clientY);
     });
     $("#main-nav").addEventListener("drop", (event) => {
-      const target = event.target.closest?.("[data-page-entry]");
-      if (!draggedPageId || !target) return;
+      if (!draggedPageId) return;
       event.preventDefault();
-      const movedId = draggedPageId;
-      draggedPageId = null;
-      reorderPages(movedId, target.dataset.pageEntry);
+      placePageDropPlaceholder(event.clientY);
+      const order = pageOrderFromPlaceholder();
+      cleanupPageDrag();
+      savePageOrder(order);
     });
-    $("#main-nav").addEventListener("dragend", () => {
-      draggedPageId = null;
-      $$(".nav-entry.is-dragging").forEach((entry) => entry.classList.remove("is-dragging"));
-    });
+    $("#main-nav").addEventListener("dragend", cleanupPageDrag);
     document.addEventListener("dragstart", (event) => {
       const card = event.target.closest?.("[data-custom-card]");
       if (!state.layoutEditMode || !card) return;
@@ -2513,7 +3114,14 @@
       moveCard(movedIndex, position.x, position.y);
     });
     document.addEventListener("dragend", cleanupCardDrag);
+    // 区切りの開閉は描き直さずに覚えておく（toggle は伝播しないため捕捉で受ける）。
+    document.addEventListener("toggle", (event) => {
+      const group = event.target.closest?.("details[data-task-group]");
+      if (!group || group !== event.target) return;
+      updateTaskView({ collapsed: { ...taskView().collapsed, [group.dataset.taskGroup]: !group.open } }, { rerender: false }).catch(() => {});
+    }, true);
     document.addEventListener("change", (event) => {
+      if (event.target.matches("[data-task-view-select]")) return updateTaskView({ [event.target.dataset.taskViewSelect]: event.target.value });
       if (event.target.matches("[data-completion-course]")) return setCompletionCourseSelection(event.target.dataset.completionCourse, event.target.checked);
       if (event.target.id === "sim-course") {
         state.simulatorCourseId = event.target.value;
@@ -2550,6 +3158,14 @@
         if (!pageExists(state.view)) state.view = state.prefs.startPageId;
         changed = true;
       }
+      if (changes[StudylogReportFeedback.STORE_KEY]) {
+        state.feedbackStore = StudylogReportFeedback.normalizeStore(changes[StudylogReportFeedback.STORE_KEY].newValue);
+        changed = true;
+      }
+      if (changes[StudylogReportFeedback.READ_KEY]) {
+        state.feedbackRead = changes[StudylogReportFeedback.READ_KEY].newValue || {};
+        changed = true;
+      }
       if (!changed) return;
       updateDataSummary();
       render();
@@ -2557,8 +3173,10 @@
   }
 
   async function initialize() {
-    const stored = await storageGet([SNAPSHOT_KEY, PREFS_KEY]);
+    const stored = await storageGet([SNAPSHOT_KEY, PREFS_KEY, StudylogReportFeedback.STORE_KEY, StudylogReportFeedback.READ_KEY]);
     state.snapshot = stored[SNAPSHOT_KEY] || null;
+    state.feedbackStore = StudylogReportFeedback.normalizeStore(stored[StudylogReportFeedback.STORE_KEY]);
+    state.feedbackRead = stored[StudylogReportFeedback.READ_KEY] || {};
     if (StudylogDateRules.sanitizeSnapshot(state.snapshot)) await storageSet({ [SNAPSHOT_KEY]: state.snapshot });
     state.prefs = normalizePreferences(stored[PREFS_KEY] || {});
     state.view = state.prefs.startPageId;

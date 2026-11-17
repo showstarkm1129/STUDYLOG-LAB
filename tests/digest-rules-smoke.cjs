@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 
 const context = {};
 vm.createContext(context);
-vm.runInContext(fs.readFileSync("digest-rules.js", "utf8"), context);
+vm.runInContext(fs.readFileSync("rules/digest-rules.js", "utf8"), context);
 const rules = context.StudylogDigestRules;
 const pair = (status) => [
   { classId: "1", directoryId: "10", title: "（D）ダイジェスト_01", status },

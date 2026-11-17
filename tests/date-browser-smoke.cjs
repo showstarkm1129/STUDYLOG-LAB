@@ -56,7 +56,7 @@ const exampleSlots = (attendance = "3/0/45", columns = [2, 3, 6]) => Array.from(
       }
       if (url.pathname.startsWith("/lms/")) {
         const context = url.pathname.match(/\/class\/(\d+)(?:\/(\d+))?/);
-        const scripts = ["date-rules.js", "attendance-rules.js", "attendance-watch-rules.js", "digest-rules.js", "task-rules.js", "auto-sync-rules.js", "content.js"];
+        const scripts = ["rules/date-rules.js", "rules/attendance-rules.js", "rules/attendance-watch-rules.js", "rules/digest-rules.js", "rules/task-rules.js", "rules/auto-sync-rules.js", "content.js"];
         return route.fulfill({ contentType: "text/html; charset=utf-8", body: `<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="/content.css"></head><body>
           <p>関係のない日付 2026年9月1日 1/1/45</p><input id="input-current-class-id" type="hidden" value="${context?.[1] || ''}">
           <div id="div-class-contents" ${context?.[2] ? `directory_id="${context[2]}"` : ''}></div>${markup}
@@ -134,7 +134,8 @@ const exampleSlots = (attendance = "3/0/45", columns = [2, 3, 6]) => Array.from(
     await page.waitForTimeout(400);
     assert.equal((await read()).timetableWeekStart.startDate, "2026-09-22", "response alone must not date the old DOM");
     await page.evaluate(html => document.querySelector("#div-top-timetable1").outerHTML = html, calendar(exampleSlots("3/0/45", [0])));
-    await waitDates(["2026-09-29", "2026-09-29", "2026-09-29"]);
+    // 週を切り替えても、前の週に保存した授業日は残す。
+    await waitDates(["2026-09-22", "2026-09-22", "2026-09-22", "2026-09-29", "2026-09-29", "2026-09-29"]);
     assert.equal((await read()).timetableWeekStart.startDate, "2026-09-29");
 
     const xhrSchedule = date => page.evaluate(startDate => new Promise(resolve => {
@@ -146,13 +147,13 @@ const exampleSlots = (attendance = "3/0/45", columns = [2, 3, 6]) => Array.from(
     assert.equal(await xhrSchedule("2026-10-06"), 200);
     assert.equal((await read()).timetableWeekStart.startDate, "2026-09-29");
     await page.evaluate(html => document.querySelector("#div-top-timetable1").outerHTML = html, calendar(exampleSlots("3/0/45", [0])));
-    await waitDates(["2026-10-06", "2026-10-06", "2026-10-06"]);
+    await waitDates(["2026-09-22", "2026-09-22", "2026-09-22", "2026-09-29", "2026-09-29", "2026-09-29", "2026-10-06", "2026-10-06", "2026-10-06"]);
     assert.equal(await xhrSchedule("2026-10-13"), 500);
     await page.waitForTimeout(400);
     assert.equal((await read()).timetableWeekStart.startDate, "2026-10-06", "failed requests keep the last displayed week");
     await page.evaluate(() => document.querySelector("#div-top-timetable1").remove());
     await page.waitForTimeout(400);
-    assert.equal((await read()).timetableSlots.length, 3, "a loading gap must not erase saved slots");
+    assert.equal((await read()).timetableSlots.length, 9, "a loading gap must not erase saved slots");
 
     // 保存済みの不正な日付は空白の候補にしない。
     snapshot = emptySnapshot();
@@ -180,6 +181,49 @@ const exampleSlots = (attendance = "3/0/45", columns = [2, 3, 6]) => Array.from(
     assert.equal((await read()).directories[0].lessonDate, "2026-09-29", "DOM reads must retain known dates with real storage serialization");
     await page.evaluate(() => document.querySelector(".a-open-contents").textContent = "第1回 2026年9月30日");
     await page.waitForFunction(() => window.__dateTestState.studylogBridgeSnapshotV1.directories[0].lessonDate === "2026-09-30");
+
+    // サイドバーで字下げされた教材は、URLが変わらなくても親の授業日を使う。
+    const directoryTree = (secondChildTitle = "2,3限_色覚効果（実践）") => `<div id="div-class-directories"><ul>
+      <li class="x-directory-drag li-directories" directory_id="172240"><div><a class="a-open-contents" directory_id="172240" href="#"><span class="x-directory-name">9月29日 第1回</span></a></div><ul>
+        <li class="x-directory-drag" directory_id="172241"><div><a class="a-open-contents" directory_id="172241" href="#"><span class="x-directory-name">1限_情報設計（理論）</span></a></div></li>
+        <li class="x-directory-drag" directory_id="172242"><div><b class="x-directory-name">2,3限_情報設計（実践）</b></div></li>
+      </ul></li>
+      <li class="x-directory-drag li-directories" directory_id="172250"><div><a class="a-open-contents" directory_id="172250" href="#"><span class="x-directory-name">第2回</span></a></div><ul>
+        <li class="x-directory-drag" directory_id="172251"><div><span class="x-directory-name">実践</span></div><ul>
+          <li class="x-directory-drag" directory_id="172252"><div><b class="x-directory-name">${secondChildTitle}</b></div></li>
+        </ul></li>
+      </ul></li></ul></div>`;
+    snapshot = emptySnapshot();
+    snapshot.directories = [{ classId: "10237", directoryId: "172250", title: "第2回", lessonDate: "2026-09-30", dateSource: "getLessonList" }];
+    snapshot.timetableSlots = ["2026-09-29", "2026-09-30"].flatMap(date => [
+      { classId: "10237", directoryId: date === "2026-09-29" ? "172240" : "172250", date, period: 1, room: date === "2026-09-29" ? "601" : "902A" },
+      { classId: "10175", directoryId: "153362", date, period: 2, room: "603" }
+    ]);
+    markup = directoryTree();
+    await visit("/lms/class/10237/");
+    await page.evaluate(() => document.querySelector("#div-class-contents").setAttribute("directory_id", "172242"));
+    const navigationDate = page.locator("#studylog-course-navigation-date");
+    await page.waitForFunction(() => document.querySelector("#studylog-course-navigation-date").value === "2026-09-29");
+    assert.match(await page.locator("#studylog-current-course-room").textContent(), /601教室/);
+    assert.equal(await page.locator("#studylog-next-course").getAttribute("href"), "/lms/class/10175/153362/?studylogDate=2026-09-29");
+    await page.waitForFunction(() => window.__dateTestState.studylogBridgeSnapshotV1.directories.some(item => item.directoryId === "172242" && item.parentDirectoryId === "172240"));
+    const selectedChild = (await read()).directories.find(item => item.directoryId === "172242");
+    assert.equal(selectedChild.title, "2,3限_情報設計（実践）", "selected non-link labels retain the child title and parent");
+    await page.evaluate(() => document.querySelector("#div-class-contents").setAttribute("directory_id", "172241"));
+    await page.waitForFunction(() => document.querySelector("#studylog-course-navigation-date").dataset.context === "10237:172241");
+    assert.equal(await navigationDate.inputValue(), "2026-09-29", "siblings share their parent's date");
+    await page.evaluate(() => document.querySelector("#div-class-contents").setAttribute("directory_id", "172252"));
+    await page.waitForFunction(() => document.querySelector("#studylog-course-navigation-date").value === "2026-09-30");
+    assert.match(await page.locator("#studylog-current-course-room").textContent(), /902A教室/);
+    assert.equal(await page.locator("#studylog-next-course").getAttribute("href"), "/lms/class/10175/153362/?studylogDate=2026-09-30", "nested children use their dated ancestor's timetable block");
+    await page.waitForFunction(() => window.__dateTestState.studylogBridgeSnapshotV1.directories.some(item => item.directoryId === "172252" && item.parentDirectoryId === "172251"));
+    snapshot = await read();
+    markup = "";
+    await visit("/lms/class/10237/172252/");
+    assert.equal(await navigationDate.inputValue(), "2026-09-30", "saved parent relationships work before the sidebar loads");
+    markup = directoryTree("9月29日 教材固有の日付");
+    await visit("/lms/class/10237/172252/");
+    assert.equal(await navigationDate.inputValue(), "2026-09-29", "a child's explicit date takes precedence over the parent's date");
 
     // 実際のエクスポートは任意引数で読むだけにし、リポジトリへ保存しない。
     for (const file of process.argv.slice(2)) {

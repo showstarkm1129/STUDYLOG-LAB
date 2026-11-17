@@ -94,7 +94,7 @@
     script.addEventListener("load", resolve, { once: true });
     document.head.append(script);
   });
-  await loadScript("/ms-signin-rules.js");
+  await loadScript("/rules/ms-signin-rules.js");
   await loadScript("/ms-signin.js");
   document.body.dataset.ready = "1";
 })();

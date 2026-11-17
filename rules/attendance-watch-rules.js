@@ -11,6 +11,32 @@
   const REQUEST_BUDGET = 40;
   const FAILURE_BACKOFF_MS = 5 * MINUTE_MS;
   const MAX_FAILURES = 3;
+  const periodTimes = Object.freeze({
+    1: { start: "09:00", end: "09:50" },
+    2: { start: "10:00", end: "10:50" },
+    3: { start: "11:00", end: "11:50" },
+    4: { start: "12:40", end: "13:30" },
+    5: { start: "13:40", end: "14:30" },
+    6: { start: "14:40", end: "15:30" }
+  });
+
+  function settings(preferences) {
+    const stored = preferences?.attendanceWatch || {};
+    return {
+      enabled: Boolean(stored.enabled),
+      mode: stored.mode === "screen" ? "screen" : "entry",
+      notifyWhileViewing: Boolean(stored.notifyWhileViewing),
+      channels: {
+        desktop: stored.channels?.desktop !== false,
+        sound: stored.channels?.sound !== false,
+        slack: Boolean(stored.channels?.slack),
+        discord: Boolean(stored.channels?.discord)
+      },
+      slackWebhookUrl: String(stored.slackWebhookUrl || stored.slack?.webhookUrl || ""),
+      discordWebhookUrl: String(stored.discordWebhookUrl || stored.discord?.webhookUrl || ""),
+      snoozedUntil: Number(stored.snoozedUntil || 0)
+    };
+  }
 
   const clockMinutes = (value) => {
     const [hour, minute] = String(value || "").split(":").map(Number);
@@ -115,18 +141,19 @@
     return next;
   }
 
-  // 起きている人に鳴らさないための抑制。既にその科目を開いている場合は音を出さず、バッジだけにする。
-  function notification({ blockState = {}, viewingClass = false, channels = {}, now = Date.now(), snoozedUntil = 0 } = {}) {
+  // 起きている人に鳴らさないための抑制。設定で解除できる。
+  function notification({ blockState = {}, viewingClass = false, notifyWhileViewing = false, channels = {}, now = Date.now(), snoozedUntil = 0 } = {}) {
     if (blockState.notifiedAt) return { notify: false, channels: [], reason: "already-notified" };
     if (Number(snoozedUntil) > now) return { notify: false, channels: [], reason: "snoozed" };
     const selected = ["badge"];
-    if (!viewingClass) {
+    const quiet = Boolean(viewingClass) && !notifyWhileViewing;
+    if (!quiet) {
       if (channels.desktop) selected.push("desktop");
       if (channels.sound) selected.push("sound");
       if (channels.slack) selected.push("slack");
       if (channels.discord) selected.push("discord");
     }
-    return { notify: true, channels: selected, quiet: Boolean(viewingClass), reason: viewingClass ? "viewing" : "away" };
+    return { notify: true, channels: selected, quiet, reason: viewingClass ? "viewing" : "away" };
   }
 
   const ENTRY_LABEL = /出席確認|出席登録|出欠確認|出欠登録/;
@@ -214,6 +241,8 @@
   }
 
   globalThis.StudylogAttendanceWatchRules = Object.freeze({
+    periodTimes,
+    settings,
     windowLeadMinutes: WINDOW_LEAD_MINUTES,
     windowTailMinutes: WINDOW_TAIL_MINUTES,
     activeIntervalMs: ACTIVE_INTERVAL_MS,

@@ -1,0 +1,165 @@
+/* Pixel Paper: game-board shapes and layered stationery. */
+.studylog-download-button { display:inline-flex; align-items:center; justify-content:center; vertical-align:middle; box-sizing:border-box; width:26px; height:26px; margin:2px 0 2px 6px; padding:2px; border:1px solid #dbe3dd; border-radius:7px; background:#fff; color:#65716a; cursor:pointer; transition:background 160ms,color 160ms,border-color 160ms; }
+.studylog-download-button svg { width:17px; height:17px; fill:none; stroke:currentColor; stroke-width:1.7; pointer-events:none; flex-shrink:0; }
+.week-data > .studylog-download-button { width:22px; height:22px; margin:0 0 0 5px; padding:0; }
+.studylog-download-button:hover { background:#eef5f0; color:#176b4d; border-color:#176b4d; }
+.studylog-download-button:active { background:#e3eee7; }
+.studylog-download-button:focus-visible { outline:2px solid #176b4d; outline-offset:2px; }
+.studylog-download-directory { margin:0 0 12px; }
+.studylog-download-near-toggle { margin:4px 0 4px 8px; }
+#div-class-contents .panel-heading .studylog-download-directory { margin:3px 0 3px 12px; }
+.studylog-download-day-bar { display:flex; flex-wrap:wrap; gap:10px; margin:8px 0; font:12px/1.5 sans-serif; }
+#studylog-bulk-download {
+  --ink:#614c41; --muted:#806c59; --line:#d6c1a2; --paper:#fffdf3; --cream:#fff2d7; --apricot:#e99b78; --sage:#e4edcf;
+  position:fixed; inset:0; z-index:2147483647; isolation:isolate; width:min(820px,calc(100vw - 32px)); max-width:none;
+  height:min(780px,calc(100dvh - 40px)); max-height:calc(100dvh - 40px); margin:auto; padding:0; overflow:hidden;
+  border:2px solid var(--ink); border-radius:8px; background:var(--paper); color:var(--ink); color-scheme:light;
+  box-shadow:0 4px 0 #f8efdd,0 5px 0 var(--ink),0 9px 0 #e6d5b7,0 10px 0 var(--ink),0 18px 60px #44352640;
+  font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans JP",sans-serif;
+}
+#studylog-bulk-download::backdrop { background:#392e285c; backdrop-filter:blur(3px); }
+#studylog-bulk-download::after { content:""; position:absolute; inset:0; z-index:5; pointer-events:none; opacity:.12; background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.76' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Cpath fill='%23705b41' opacity='.5' filter='url(%23n)' d='M0 0h180v180H0z'/%3E%3C/svg%3E"); }
+#studylog-bulk-download[open] { display:flex; flex-direction:column; animation:studylog-paper-open 220ms steps(4,end); }
+#studylog-bulk-download *,#studylog-bulk-download *::before,#studylog-bulk-download *::after { box-sizing:border-box; }
+#studylog-bulk-download [hidden] { display:none !important; }
+#studylog-bulk-download > header,#studylog-bulk-download > nav,#studylog-bulk-download > footer,#studylog-bulk-download > .studylog-download-next,#studylog-bulk-download > .studylog-download-summary { flex-shrink:0; }
+#studylog-bulk-download header,#studylog-bulk-download footer,#studylog-bulk-download .studylog-download-actions { position:static; display:flex; flex-wrap:wrap; align-items:center; gap:10px; width:auto; height:auto; }
+#studylog-bulk-download header { position:relative; justify-content:space-between; margin:0; padding:20px 24px 16px; background:var(--sage); border-bottom:2px solid var(--ink); }
+#studylog-bulk-download header::after { content:""; position:absolute; left:45%; top:-8px; width:74px; height:22px; transform:rotate(-4deg); background:repeating-linear-gradient(90deg,#eee0ad99 0 3px,#f9efc8c9 3px 6px); border-inline:1px dashed #baac78; pointer-events:none; }
+#studylog-bulk-download .studylog-download-kicker { margin:0 0 4px; color:#795942; font-size:10px; font-weight:800; letter-spacing:.14em; }
+#studylog-bulk-download h2 { margin:0; font-size:21px; font-weight:800; line-height:1.4; color:var(--ink); }
+#studylog-bulk-download h3 { font:800 19px/1.5 sans-serif; color:var(--ink); }
+#studylog-bulk-download button { border:2px solid var(--ink); border-radius:4px; background:var(--paper); color:var(--ink); padding:7px 12px; font:600 13px/1.5 sans-serif; cursor:pointer; box-shadow:0 3px 0 var(--ink); transition:transform 160ms steps(3,end),background 160ms,box-shadow 160ms; }
+#studylog-bulk-download button:hover:not(:disabled) { background:var(--cream); transform:translateY(-1px); }
+#studylog-bulk-download button:active:not(:disabled) { transform:translateY(3px); box-shadow:none; }
+#studylog-bulk-download button:disabled { opacity:.5; cursor:default; box-shadow:0 2px 0 var(--line); }
+#studylog-bulk-download [data-close] { width:34px; height:34px; padding:0; font-size:24px; line-height:1; }
+#studylog-bulk-download button:focus-visible,#studylog-bulk-download input:focus-visible,#studylog-bulk-download select:focus-visible,#studylog-bulk-download a:focus-visible,#studylog-bulk-download summary:focus-visible { outline:3px solid #9b5d3e; outline-offset:3px; }
+#studylog-bulk-download .studylog-download-steps { display:flex; gap:8px; margin:0; padding:14px 24px; background:#f8efdd; border-bottom:1px dashed var(--line); }
+#studylog-bulk-download .studylog-download-steps button { flex:1; display:flex; align-items:center; justify-content:center; gap:7px; min-width:0; padding:8px 4px; color:var(--muted); border-color:var(--line); box-shadow:0 2px 0 var(--line); }
+#studylog-bulk-download .studylog-download-steps span { display:grid; place-items:center; flex-shrink:0; width:22px; height:22px; border:1px solid var(--line); border-radius:3px; background:var(--cream); font-size:11px; }
+#studylog-bulk-download .studylog-download-steps [aria-current=step] { border-color:var(--ink); background:var(--apricot); color:var(--ink); box-shadow:0 3px 0 var(--ink); font-weight:800; }
+#studylog-bulk-download .studylog-download-steps [aria-current=step] span { border-color:var(--ink); background:var(--paper); }
+#studylog-bulk-download .studylog-download-steps [aria-current=step]:hover:not(:disabled) { background:var(--apricot); }
+#studylog-bulk-download .studylog-download-summary { margin:12px 24px 0; font-size:12px; color:var(--muted); }
+#studylog-bulk-download .studylog-download-next { display:flex; align-items:center; gap:9px; margin:10px 24px 12px; padding:9px 12px; border:1px dashed #b7c0a0; border-left:4px solid #a3c8a8; border-radius:4px; background:#eef2df; color:var(--ink); font-size:12px; }
+#studylog-bulk-download .studylog-download-next::before { content:"✦"; font-size:18px; color:#795942; }
+#studylog-bulk-download .studylog-download-next p { flex:1; min-width:0; margin:0; }
+#studylog-bulk-download .is-next { outline:2px solid #c88560; outline-offset:3px; }
+#studylog-bulk-download .studylog-download-page { flex:1 1 auto; min-height:0; overflow:auto; overscroll-behavior:contain; padding:8px 24px 20px; scrollbar-color:#c7b596 #f8efdd; background:repeating-linear-gradient(0deg,transparent 0 27px,#cbb59320 27px 28px),var(--paper); }
+#studylog-bulk-download [data-page]:not([hidden]) { animation:studylog-paper-page 200ms steps(4,end); }
+#studylog-bulk-download .studylog-download-page > fieldset { margin:0; border:0; padding:0; }
+#studylog-bulk-download fieldset { min-width:0; }
+#studylog-bulk-download legend { float:none; width:auto; margin:0 0 12px; padding:0; font:800 19px/1.5 sans-serif; color:var(--ink); border:0; }
+#studylog-bulk-download .studylog-download-page h3 { margin:0 0 12px; padding:0; }
+#studylog-bulk-download label { display:inline-flex; align-items:center; gap:9px; font:inherit; margin:4px 8px 4px 0; color:var(--ink); }
+#studylog-bulk-download input[type=checkbox] { appearance:none; flex:0 0 auto; width:20px; height:20px; margin:0; border:2px solid var(--ink); border-radius:3px; background:var(--paper); cursor:pointer; display:grid; place-content:center; transition:background 160ms; }
+#studylog-bulk-download input[type=checkbox]:checked { background:var(--apricot); animation:studylog-paper-stamp 180ms steps(4,end); }
+#studylog-bulk-download input[type=checkbox]:checked::before { content:""; width:9px; height:5px; border-left:2px solid var(--ink); border-bottom:2px solid var(--ink); transform:translateY(-1px) rotate(-45deg); }
+#studylog-bulk-download input[type=checkbox]:disabled { cursor:default; opacity:.55; }
+#studylog-bulk-download input[type=date],#studylog-bulk-download input[type=text],#studylog-bulk-download select { max-width:100%; min-width:0; padding:8px 10px; border:1px solid #b5a083; border-radius:4px; background:var(--paper); color:var(--ink); color-scheme:light; font:inherit; }
+#studylog-bulk-download option { color:var(--ink); background:var(--paper); }
+#studylog-bulk-download [data-dates],#studylog-bulk-download [data-courses] { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr)); gap:12px; margin:14px 0 18px; padding:4px 3px; }
+#studylog-bulk-download .studylog-download-date,#studylog-bulk-download [data-courses] label { margin:0; padding:13px 12px; border:1px solid var(--line); border-bottom-style:dashed; border-radius:4px; background:var(--paper); box-shadow:0 3px 0 #e6d5b7; cursor:pointer; transition:background 160ms,transform 160ms steps(3,end); }
+#studylog-bulk-download .studylog-download-date:hover,#studylog-bulk-download [data-courses] label:hover { transform:translateY(-2px); }
+#studylog-bulk-download .studylog-download-date-copy { min-width:0; }
+#studylog-bulk-download [data-date-courses] { margin-top:4px; font-size:11px; }
+#studylog-bulk-download .studylog-download-date:has(input:checked),#studylog-bulk-download [data-courses] label:has(input:checked),#studylog-bulk-download .studylog-download-item-row:has(input:checked) { border-color:#be9672; background:var(--cream); }
+#studylog-bulk-download [data-course-step],#studylog-bulk-download [data-item-step] { border-radius:4px; }
+#studylog-bulk-download [data-date-summary] { margin:10px 0; overflow-wrap:anywhere; }
+#studylog-bulk-download [data-rounds] label { display:flex; flex-direction:column; align-items:stretch; gap:8px; margin:12px 0; padding:14px; border:1px dashed var(--line); background:var(--cream); }
+#studylog-bulk-download .studylog-download-actions { margin:8px 0 18px; padding:0; }
+#studylog-bulk-download .studylog-download-actions button { font-size:12px; }
+#studylog-bulk-download .studylog-download-toolbar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; margin-bottom:14px; }
+#studylog-bulk-download .studylog-download-toolbar h3,#studylog-bulk-download .studylog-download-toolbar .studylog-download-actions { margin:0; }
+#studylog-bulk-download [data-items] { margin:0; padding:3px; transition:opacity 180ms; }
+#studylog-bulk-download [data-items].is-stale { opacity:.55; }
+#studylog-bulk-download .studylog-download-item-group { margin:0 0 20px; }
+#studylog-bulk-download .studylog-download-date-group > h4 { margin:0 0 12px; padding:8px 12px; background:var(--sage); border:1px dashed var(--line); border-radius:4px; font:700 14px/1.5 sans-serif; }
+#studylog-bulk-download .studylog-download-course-actions { display:flex; flex-wrap:wrap; gap:8px; margin:-4px 0 12px; }
+#studylog-bulk-download .studylog-download-course-actions button { padding:4px 8px; font-size:11px; }
+#studylog-bulk-download .studylog-download-item-group h4 { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin:0 0 12px; padding:10px 0; border-bottom:1px dashed var(--line); color:var(--ink); font:700 14px/1.5 sans-serif; }
+#studylog-bulk-download [data-group-count],#studylog-bulk-download [data-count] { padding:4px 8px; border:1px solid var(--line); border-radius:3px; background:var(--cream); font-size:11px; color:var(--ink); }
+#studylog-bulk-download .studylog-download-item-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+#studylog-bulk-download .studylog-download-item-row { min-width:0; display:flex; flex-direction:column; border:1px solid var(--line); border-bottom-style:dashed; border-radius:4px; background:var(--paper); box-shadow:0 3px 0 #e6d5b7; transition:background 160ms,transform 160ms steps(3,end); }
+#studylog-bulk-download .studylog-download-item-row:hover { transform:translateY(-2px); }
+#studylog-bulk-download .studylog-download-item { display:flex; align-items:flex-start; flex:1; gap:10px; padding:14px; margin:0; overflow-wrap:anywhere; cursor:pointer; }
+#studylog-bulk-download .studylog-download-item input { margin-top:2px; }
+#studylog-bulk-download .studylog-download-item-copy { flex:1; min-width:0; font-weight:650; }
+#studylog-bulk-download .studylog-download-file-type { display:grid; place-items:center; flex-shrink:0; width:38px; height:42px; border:1px solid var(--line); border-radius:3px; background:#f8ead0; color:#795942; box-shadow:2px 2px 0 #e6d5b7; font-size:9px; font-weight:800; transform:rotate(-4deg); }
+#studylog-bulk-download .studylog-download-item-row:nth-child(even) .studylog-download-file-type { transform:rotate(3deg); background:var(--sage); }
+#studylog-bulk-download small { display:block; font:400 12px/1.6 sans-serif; color:var(--muted); overflow-wrap:anywhere; }
+#studylog-bulk-download .studylog-download-item small { margin-top:4px; font-size:11px; }
+#studylog-bulk-download .studylog-download-unavailable { grid-column:1 / -1; padding:9px 12px; border:1px dashed var(--line); border-radius:4px; background:#f8efdd; color:#805b30; }
+#studylog-bulk-download .studylog-download-url { display:block; margin:0 14px 10px; font-size:11px; color:#9b5d3e; overflow-wrap:anywhere; }
+#studylog-bulk-download .studylog-download-link-actions { margin:0 14px 14px; }
+#studylog-bulk-download .studylog-download-link-actions button { width:100%; padding:5px 8px; font-size:11px; text-align:left; border-width:1px; box-shadow:0 2px 0 var(--line); }
+#studylog-bulk-download [data-save-summary] { margin:0 0 14px; color:var(--muted); }
+#studylog-bulk-download [data-load] { background:var(--cream); }
+#studylog-bulk-download .studylog-download-save { display:grid; gap:14px; max-width:560px; padding:16px; border:1px solid var(--line); border-radius:4px; background:var(--paper); box-shadow:0 3px 0 #e6d5b7; }
+#studylog-bulk-download .studylog-download-row { display:flex; align-items:center; gap:10px; margin:0; }
+#studylog-bulk-download .studylog-download-label { flex:0 0 5em; font-weight:800; color:var(--ink); }
+#studylog-bulk-download .studylog-download-row select,#studylog-bulk-download .studylog-download-row input,#studylog-bulk-download .studylog-download-destination { flex:1 1 0; min-width:0; }
+#studylog-bulk-download .studylog-download-row button { flex:0 0 auto; }
+#studylog-bulk-download [data-save-summary]:empty { display:none; }
+#studylog-bulk-download .studylog-download-destination { display:inline-flex; align-items:center; gap:8px; overflow:hidden; white-space:nowrap; padding:8px 10px; border:1px solid #b5a083; border-radius:4px; background:var(--cream); color:var(--ink); font-weight:700; }
+#studylog-bulk-download .studylog-download-destination svg { flex:0 0 auto; width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linejoin:round; }
+#studylog-bulk-download [data-open-settings],#studylog-bulk-download [data-show-folder] { padding:6px 12px; font-size:12px; background:var(--cream); }
+#studylog-bulk-download [data-show-folder] { justify-self:start; }
+#studylog-bulk-download .studylog-download-folders { border-top:1px dashed var(--line); padding-top:12px; }
+#studylog-bulk-download .studylog-download-folders summary { font-weight:700; }
+#studylog-bulk-download .studylog-download-folders > div { display:grid; gap:10px; margin-top:12px; }
+#studylog-bulk-download .studylog-download-preview { margin:0; padding:12px; border:1px dashed #c9ad7c; border-radius:3px; background:var(--cream); overflow-wrap:anywhere; color:#795942; }
+#studylog-bulk-download [data-status],#studylog-bulk-download [data-error-details] { flex-shrink:0; max-height:68px; overflow:auto; margin:0; padding:8px 24px; font-size:12px; background:#f8efdd; overflow-wrap:anywhere; }
+#studylog-bulk-download [data-status]:empty,#studylog-bulk-download [data-errors]:empty { display:none; }
+#studylog-bulk-download[data-busy=true] [data-status]::before { content:""; display:inline-block; width:12px; height:12px; margin-right:8px; vertical-align:-1px; border:2px solid var(--line); border-top-color:var(--ink); border-radius:3px; animation:studylog-paper-spin 800ms steps(8,end) infinite; }
+#studylog-bulk-download[data-completed=true][data-busy=false] [data-status] { background:var(--sage); font-weight:700; }
+#studylog-bulk-download[data-completed=true][data-busy=false] [data-status]::before { content:"✦ "; color:#795942; }
+#studylog-bulk-download[data-completed=true][data-busy=false] .studylog-download-next { animation:studylog-paper-stamp 240ms steps(4,end); }
+#studylog-bulk-download [data-errors] { margin:6px 0 0; padding-left:18px; color:#934728; }
+#studylog-bulk-download summary { cursor:pointer; color:#9b5d3e; }
+#studylog-bulk-download footer { justify-content:flex-end; margin:0; padding:16px 24px 18px; border-top:1px dashed var(--line); background:#f8efdd; }
+#studylog-bulk-download [data-back] { margin-right:auto; }
+#studylog-bulk-download button[data-forward],#studylog-bulk-download button[data-save] { background:var(--apricot); color:var(--ink); }
+#studylog-bulk-download button[data-forward]:hover:not(:disabled),#studylog-bulk-download button[data-save]:hover:not(:disabled) { background:#f0af8f; }
+@keyframes studylog-paper-open { from { opacity:0; transform:translateY(12px) scale(.98); } to { opacity:1; transform:none; } }
+@keyframes studylog-paper-page { from { opacity:0; transform:translateX(8px); } to { opacity:1; transform:none; } }
+@keyframes studylog-paper-stamp { 0% { transform:scale(1.2) rotate(-6deg); } 65% { transform:scale(.94); } 100% { transform:none; } }
+@keyframes studylog-paper-spin { to { transform:rotate(360deg); } }
+@media (max-height:700px) {
+  #studylog-bulk-download header { padding:12px 20px; }
+  #studylog-bulk-download h2 { font-size:18px; }
+  #studylog-bulk-download .studylog-download-kicker { display:none; }
+  #studylog-bulk-download .studylog-download-steps { padding:8px 20px; }
+  #studylog-bulk-download .studylog-download-summary { margin:6px 20px 0; font-size:11px; }
+  #studylog-bulk-download .studylog-download-next { margin:6px 20px; padding:6px 9px; font-size:11px; }
+  #studylog-bulk-download .studylog-download-page { padding:6px 20px 14px; }
+  #studylog-bulk-download .studylog-download-page h3,#studylog-bulk-download legend { margin-bottom:8px; font-size:17px; }
+  #studylog-bulk-download .studylog-download-actions { margin:4px 0 10px; }
+  #studylog-bulk-download .studylog-download-item-group h4 { padding:6px 0; margin-bottom:8px; }
+  #studylog-bulk-download footer { padding:10px 20px 14px; }
+  #studylog-bulk-download [data-status],#studylog-bulk-download [data-error-details] { max-height:42px; padding:5px 20px; font-size:11px; }
+}
+@media (max-width:600px) {
+  #studylog-bulk-download { width:calc(100vw - 20px); height:calc(100dvh - 32px); max-height:calc(100dvh - 32px); font-size:13px; }
+  #studylog-bulk-download header { padding:16px 14px 12px; }
+  #studylog-bulk-download h2 { font-size:18px; }
+  #studylog-bulk-download .studylog-download-steps { padding:12px 14px; gap:6px; }
+  #studylog-bulk-download .studylog-download-steps button { flex-direction:column; gap:4px; padding:6px 2px; font-size:11px; }
+  #studylog-bulk-download .studylog-download-summary { margin:10px 14px 0; }
+  #studylog-bulk-download .studylog-download-next { margin:8px 14px 10px; padding:8px; font-size:11px; }
+  #studylog-bulk-download .studylog-download-page { padding:8px 14px 16px; }
+  #studylog-bulk-download .studylog-download-item-grid { grid-template-columns:minmax(0,1fr); }
+  #studylog-bulk-download footer { gap:8px; padding:12px 14px 16px; }
+  #studylog-bulk-download footer button { padding:6px 8px; font-size:12px; }
+  #studylog-bulk-download footer [data-count] { font-size:10px; padding:3px 5px; }
+  #studylog-bulk-download [data-status],#studylog-bulk-download [data-error-details] { padding:8px 14px; font-size:11px; }
+}
+@media (prefers-reduced-motion:reduce) {
+  #studylog-bulk-download,#studylog-bulk-download *,#studylog-bulk-download *::before,.studylog-download-button { animation:none !important; transition:none !important; }
+  #studylog-bulk-download button:hover,#studylog-bulk-download button:active,#studylog-bulk-download .studylog-download-item-row:hover,#studylog-bulk-download .studylog-download-date:hover,#studylog-bulk-download [data-courses] label:hover,.studylog-download-button:hover,.studylog-download-button:active { transform:none; }
+}
+@media (forced-colors:active) {
+  #studylog-bulk-download input[type=checkbox] { appearance:auto; }
+  #studylog-bulk-download input[type=checkbox]::before,#studylog-bulk-download::after { display:none; }
+}
