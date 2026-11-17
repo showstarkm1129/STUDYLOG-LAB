@@ -1,0 +1,347 @@
+(() => {
+  "use strict";
+
+  const columns = ["問題番号", "問題", "正解", "解答", "解説"];
+  const resultColumns = ["ページ", ...columns];
+  const questionColumns = ["ページ", "番号", "問題文", "回答群", "記述した解答"];
+  const writtenTypes = new Set(["text", "search", "number", "email", "url", "tel"]);
+  const cellText = cell => (cell?.innerText || "").replace(/\r\n?/g, "\n").trim();
+  let active;
+
+  function questionText(node) {
+    if (!node) return "";
+    if (node.nodeType === Node.TEXT_NODE) return node.textContent;
+    if (node.nodeType !== Node.ELEMENT_NODE || /^(INPUT|TEXTAREA|SELECT|BUTTON|SCRIPT|STYLE)$/.test(node.tagName)) return "";
+    if (node.tagName === "BR") return "\n";
+    if (node.tagName === "IMG") return node.getAttribute("alt") || node.getAttribute("src") || "";
+    const text = [...node.childNodes].map(questionText).join("");
+    return /^(P|DIV|LI|PRE|TR)$/.test(node.tagName) ? `\n${text}\n` : text;
+  }
+
+  const cleanQuestionText = node => questionText(node).replace(/[ \t]*\n[ \t]*/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+
+  function currentQuestionPage(form) {
+    const doc = form.ownerDocument;
+    const scripts = [...doc.scripts].map(script => script.textContent).join("\n");
+    // page_numberは「次へ」の送信先を指す場合があるため、実際の表示ページを優先する。
+    return scripts.match(/function\s+loadQuestions\s*\([^)]*\)[\s\S]*?params\s*:\s*\{[^}]*\bpage_number\s*:\s*(\d+)/)?.[1]
+      || doc.title.match(/\((\d+)\s*\/\s*\d+\)\s*\|\s*Quiz/)?.[1]
+      || scripts.match(/\$\(['"]#prev_page_number['"]\)\.val\(\s*(\d+)\s*\)/)?.[1]
+      || form.querySelector('[name="prev_page_number"]')?.value
+      || form.querySelector('[name="page_number"]')?.value;
+  }
+
+  function readQuestions(form, pageNumber) {
+    const page = String(pageNumber || currentQuestionPage(form) || "");
+    if (!/^\d+$/.test(page)) return null;
+    const introduction = [...form.querySelectorAll(".qtype-1 .div-instructions")].map(cleanQuestionText).filter(Boolean).join("\n\n");
+    const rows = [];
+    for (const question of form.querySelectorAll('.do_table[class*="question_"]')) {
+      const controls = [...question.querySelectorAll('[name^="answers["]')];
+      if (!controls.length) continue;
+      const numberCell = question.closest("tr")?.cells[0];
+      const number = numberCell !== question ? cleanQuestionText(numberCell) : String(rows.length + 1);
+      const instruction = cleanQuestionText(question.querySelector(".div-instructions"));
+      if (!instruction) continue;
+      const choices = controls.filter(control => ["radio", "checkbox"].includes(control.type));
+      const selects = controls.filter(control => control.tagName === "SELECT");
+      // 記述式の入力欄だけを対象にする。選択状態や非表示値は出力しない。
+      const written = controls.filter(control => control.tagName === "TEXTAREA" || (control.tagName === "INPUT" && writtenTypes.has(control.type)))
+        .map(control => control.value.replace(/\r\n?/g, "\n").trim()).filter(Boolean).join("\n\n");
+      let answers;
+      if (choices.length) {
+        answers = choices.map(control => cleanQuestionText(control.labels?.[0] || control.closest("label") || control.parentElement)).join("\n");
+      } else if (selects.length) {
+        answers = selects.map(control => [...control.options].filter(option => !option.disabled && option.getAttribute("value") !== "").map(cleanQuestionText).join("\n")).join("\n\n");
+      } else {
+        answers = controls.some(control => control.type === "file") ? "ファイル回答" : "記述式";
+      }
+      rows.push({ page, values: [page, number, [introduction, instruction].filter(Boolean).join("\n\n"), answers, written] });
+    }
+    return rows.length ? { rows } : null;
+  }
+
+  function questionPages(form, currentPage) {
+    // ページ本来の問題一覧取得と同じIDを使用する。フォーム全体や解答値は送信しない。
+    const loader = [...document.scripts].map(script => script.textContent)
+      .find(text => /function\s+loadQuestions\s*\(/.test(text) && text.includes("plugin_quiz_student_ajax_page_question_list"));
+    const block = loader?.match(/function\s+loadQuestions\s*\([^)]*\)[\s\S]*?params\s*:\s*\{([^}]+)\}/)?.[1];
+    const params = {};
+    for (const key of ["quiz_id", "content_id", "plugin_id"]) {
+      const value = block?.match(new RegExp(`\\b${key}\\s*:\\s*(\\d+)\\b`))?.[1];
+      if (!value) return { pages: [currentPage], params: null };
+      params[key] = value;
+    }
+    // 画面に移動先として提示されたページだけを対象にする。
+    const pages = [...new Set([currentPage, ...[...form.querySelectorAll(".a-move-page[page_number]")]
+      .filter(link => !link.closest('.disabled, [aria-disabled="true"]'))
+      .map(link => link.getAttribute("page_number")).filter(page => /^\d+$/.test(page))])]
+      .sort((a, b) => Number(a) - Number(b));
+    return { pages, params };
+  }
+
+  async function fetchQuestionPage(params, page) {
+    try {
+      const url = new URL("/lms/", location.origin);
+      url.search = new URLSearchParams({ action: "plugin_quiz_student_ajax_page_question_list", ...params, page_number: page });
+      const response = await fetch(url, { credentials: "same-origin", cache: "no-store", signal: AbortSignal.timeout(15000) });
+      if (!response.ok || response.redirected) throw new Error("取得失敗");
+      // HTMLは画面に挿入しない。取得先のスクリプト・保存・ページ移動処理を実行しない。
+      const doc = new DOMParser().parseFromString(await response.text(), "text/html");
+      const form = doc.querySelector("#form-answers");
+      if (!form || currentQuestionPage(form) !== page) throw new Error("異なるページ");
+      const result = readQuestions(form, page);
+      if (!result) throw new Error("問題なし");
+      return result.rows;
+    } catch {
+      throw Object.assign(new Error(`ページ ${page} の問題を取得できませんでした。再度試すか、このページを選択から外してください。`), { name: "QuizPageReadError" });
+    }
+  }
+
+  function linkedExplanation(cells) {
+    const link = cells.map(cell => cell?.querySelector("a.open-follow[data-id]")).find(Boolean);
+    const id = link?.getAttribute("data-id");
+    const source = id?.startsWith("#") ? document.getElementById(id.slice(1)) : null;
+    if (!source) return "";
+    // 結果ページの解説は非表示のダイアログ内にあり、innerTextでは改行が失われる。
+    const copy = source.cloneNode(true);
+    copy.querySelectorAll("br").forEach(node => node.replaceWith("\n"));
+    copy.querySelectorAll("p, div, li, tr").forEach(node => node.append("\n"));
+    return copy.textContent.replace(/\r\n?/g, "\n").trim();
+  }
+
+  function readResults(table) {
+    const header = table.tHead?.rows[0];
+    if (!header) return null;
+    const names = [...header.cells].map(cell => cell.textContent.replace(/\s/g, ""));
+    const indices = columns.map(name => names.indexOf(name));
+    const pageIndex = names.indexOf("ページ");
+    if (pageIndex < 0 || indices.slice(0, 4).includes(-1)) return null;
+    const linked = indices[4] < 0;
+    if (linked && !table.querySelector("a.open-follow[data-id]")) return null;
+
+    // ページ番号や複数の解答にまたがる結合セルを、各行の列位置へ展開する。
+    const rows = [];
+    for (const body of table.tBodies) {
+      const spans = [];
+      for (const [rowIndex, row] of [...body.rows].entries()) {
+        const cells = [];
+        spans.forEach((span, index) => {
+          if (span.remaining > 0) {
+            cells[index] = span.cell;
+            span.remaining--;
+          }
+        });
+        let index = 0;
+        for (const cell of row.cells) {
+          while (cells[index]) index++;
+          const remaining = (cell.rowSpan || body.rows.length - rowIndex) - 1;
+          for (let offset = 0; offset < cell.colSpan; offset++) {
+            cells[index] = cell;
+            spans[index++] = { cell, remaining };
+          }
+        }
+        if (cells.length !== names.length || indices.slice(0, 4).some(i => !cells[i])) continue;
+        const page = cellText(cells[pageIndex]);
+        if (page) rows.push({ page, values: [
+          page,
+          ...indices.slice(0, 4).map(i => cellText(cells[i])),
+          linked ? linkedExplanation(cells) : cellText(cells[indices[4]])
+        ] });
+      }
+    }
+    return rows.length ? { rows } : null;
+  }
+
+  function csvText(rows, headings = columns) {
+    return [headings, ...rows.map(row => row.values)]
+      .map(values => values.map(value => `"${value.replace(/"/g, '""')}"`).join(","))
+      .join("\r\n") + "\r\n";
+  }
+
+  // Chromeのダウンロードフォルダーに保存する。配布物の一括保存でフォルダー名を決めていれば、その中に保存する。
+  const Rules = globalThis.StudylogDownloadRules;
+
+  async function baseFolder() {
+    const stored = await chrome.storage.local.get(Rules.SETTINGS_KEY).catch(() => ({}));
+    return Rules.folderOf(stored?.[Rules.SETTINGS_KEY]);
+  }
+
+  async function writeCsv(title, csv, suffix = "解答") {
+    const base = (title.replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_").replace(/[. ]+$/g, "").slice(0, 100) || "Quiz") + `_${suffix}`;
+    const directory = [await baseFolder()];
+    // 同名のCSVは上書きせず、連番で保存する（Chromeが「名前 (1).csv」にする）。
+    const result = await chrome.runtime.sendMessage({ type: "studylog-bridge:download", url: Rules.dataUrl(`\ufeff${csv}`, "text/csv"), directory, filename: `${base}.csv` });
+    if (!result) throw Object.assign(new Error("拡張機能が応答しません。ページを再読み込みしてください。"), { name: "QuizDownloadError" });
+    if (!result.ok) throw Object.assign(new Error(result.error || "CSVを保存できませんでした。"), { name: "QuizDownloadError" });
+    return { name: result.filename || `${base}.csv`, path: ["ダウンロード", ...directory.filter(Boolean)].join(" / ") };
+  }
+
+  function openExport(table, button, questions = false) {
+    if (active.dialog?.open) return;
+    const result = questions ? readQuestions(table) : readResults(table);
+    if (!result) return;
+    const title = document.querySelector("h1")?.textContent.trim() || "Quiz";
+    const currentPages = [...new Set(result.rows.map(row => row.page))];
+    const context = questions ? questionPages(table, currentPages[0]) : null;
+    const pages = context?.pages || currentPages;
+    const rowsByPage = new Map(currentPages.map(page => [page, result.rows.filter(row => row.page === page)]));
+    const dialog = document.createElement("dialog");
+    dialog.id = "studylog-quiz-export";
+    dialog.setAttribute("aria-labelledby", "studylog-quiz-export-title");
+    dialog.innerHTML = `
+      <header><div><h2 id="studylog-quiz-export-title">解答をCSV保存</h2><p data-title></p></div><button type="button" data-close aria-label="閉じる">×</button></header>
+      <p class="studylog-quiz-export-note">ページ・問題番号・問題・正解・解答・解説を、1つのCSVにまとめます。</p>
+      <fieldset data-controls>
+        <fieldset><legend>保存するページ</legend>
+          <label class="studylog-quiz-export-all"><input type="checkbox" data-all checked> 全ページを選択</label>
+          <div class="studylog-quiz-export-pages" data-pages></div>
+        </fieldset>
+        <fieldset><legend>保存方法</legend><div class="studylog-quiz-export-modes">
+          <label><input type="radio" name="studylog-quiz-export-mode" value="directory" checked> ダウンロードに保存</label>
+          <label><input type="radio" name="studylog-quiz-export-mode" value="copy"> CSVをコピー</label>
+        </div></fieldset>
+        <p class="studylog-quiz-export-note" data-hint></p>
+        <footer><span data-count></span><button type="button" data-export></button></footer>
+      </fieldset>
+      <p role="status" data-status></p>
+      <div data-fallback hidden><label>コピーできない場合は、以下を選択してコピーしてください。<textarea readonly aria-label="CSV文字列"></textarea></label></div>`;
+    const query = selector => dialog.querySelector(selector);
+    if (questions) {
+      query("h2").textContent = "問題をCSV保存";
+      query(".studylog-quiz-export-note").textContent = "ページ・番号・問題文・回答群・記述した解答を保存します。選択した解答は含みません。"
+        + (pages.length > 1 ? " 選んだページの問題を、画面を移動せずに取得します。" : " 現在のページを保存します。");
+    }
+    query("[data-title]").textContent = title;
+    for (const page of pages) {
+      const label = document.createElement("label");
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.checked = true;
+      checkbox.value = page;
+      checkbox.dataset.page = "";
+      label.append(checkbox, ` ページ ${page}`);
+      query("[data-pages]").append(label);
+    }
+    let busy = false;
+    let folder = Rules.DEFAULT_FOLDER;
+    const selectedPages = () => [...dialog.querySelectorAll("[data-page]:checked")].map(input => input.value);
+    const selectedRows = () => selectedPages().flatMap(page => rowsByPage.get(page) || []);
+    const collectRows = async () => {
+      for (const page of selectedPages()) {
+        if (rowsByPage.has(page)) continue;
+        query("[data-status]").textContent = `ページ ${page} の問題を取得しています…`;
+        rowsByPage.set(page, await fetchQuestionPage(context.params, page));
+      }
+      return selectedRows();
+    };
+    const update = () => {
+      const selected = dialog.querySelectorAll("[data-page]:checked").length;
+      const directory = query('[name="studylog-quiz-export-mode"]:checked').value === "directory";
+      query("[data-all]").checked = selected === pages.length;
+      query("[data-all]").indeterminate = selected > 0 && selected < pages.length;
+      const pending = selectedPages().some(page => !rowsByPage.has(page));
+      query("[data-count]").textContent = `${selected} / ${pages.length}ページ` + (pending ? "（保存時に取得）" : `・${selectedRows().length}行`);
+      query("[data-export]").textContent = directory ? "CSVを保存" : "CSVをコピー";
+      query("[data-export]").disabled = !selected;
+      query("[data-hint]").textContent = !directory ? "選んだページのCSV文字列をクリップボードにコピーします。"
+        : `「${["ダウンロード", folder].filter(Boolean).join(" / ")}」に保存します。同名のファイルは上書きしません。`;
+    };
+    dialog.addEventListener("change", event => {
+      if (event.target.matches("[data-all]")) {
+        dialog.querySelectorAll("[data-page]").forEach(input => { input.checked = event.target.checked; });
+      }
+      query("[data-fallback]").hidden = true;
+      query("[data-status]").textContent = "";
+      update();
+    });
+    query("[data-close]").addEventListener("click", () => dialog.close());
+    dialog.addEventListener("cancel", event => { if (busy) event.preventDefault(); });
+    dialog.addEventListener("close", () => {
+      dialog.remove();
+      if (active?.dialog === dialog) active.dialog = null;
+      if (button.isConnected) button.focus();
+    });
+    const exportCsv = async () => {
+      if (busy) return;
+      if (!selectedPages().length) return;
+      busy = true;
+      query("[data-controls]").disabled = true;
+      query("[data-close]").disabled = true;
+      query("[data-fallback]").hidden = true;
+      const status = query("[data-status]");
+      try {
+        if (query('[name="studylog-quiz-export-mode"]:checked').value === "directory") {
+          const rows = await collectRows();
+          status.textContent = "CSVを保存しています…";
+          const saved = await writeCsv(title, csvText(rows, questions ? questionColumns : resultColumns), questions ? "問題" : "解答");
+          status.textContent = `${rows.length}行を「${saved.path} / ${saved.name}」に保存しました。`;
+        } else {
+          const rows = await collectRows();
+          const csv = csvText(rows, questions ? questionColumns : resultColumns);
+          try {
+            await navigator.clipboard.writeText(csv);
+            status.textContent = `${rows.length}行のCSVをコピーしました。`;
+          } catch {
+            query("[data-fallback]").hidden = false;
+            const textarea = query("textarea");
+            textarea.value = csv;
+            textarea.focus();
+            textarea.select();
+            status.textContent = "クリップボードにアクセスできませんでした。CSV文字列を手動でコピーできます。";
+          }
+        }
+      } catch (error) {
+        status.textContent = error.name === "AbortError" ? "保存をキャンセルしました。"
+          : error.name === "QuizPageReadError" ? error.message
+          : error.name === "QuizDownloadError" ? error.message
+          : "CSVを保存できませんでした。もう一度お試しください。";
+      } finally {
+        busy = false;
+        query("[data-controls]").disabled = false;
+        query("[data-close]").disabled = false;
+        update();
+      }
+    };
+    query("[data-export]").addEventListener("click", () => exportCsv());
+    document.body.append(dialog);
+    active.dialog = dialog;
+    update();
+    dialog.showModal();
+    baseFolder().then(value => {
+      folder = value;
+      if (dialog.open) update();
+    }).catch(() => {});
+  }
+
+  function clear() {
+    if (!active) return;
+    active.dialog?.remove();
+    active.toolbar.remove();
+    active = null;
+  }
+
+  function install() {
+    if (active?.table.isConnected && active.button.isConnected) return;
+    clear();
+    const questionForm = document.querySelector("#form-answers");
+    const questionData = questionForm && readQuestions(questionForm);
+    const table = questionData ? questionForm : [...document.querySelectorAll("table")].find(table => readResults(table));
+    if (table) {
+      const toolbar = document.createElement("div");
+      toolbar.id = "studylog-quiz-export-toolbar";
+      const button = document.createElement("button");
+      button.id = "studylog-quiz-export-button";
+      button.type = "button";
+      button.textContent = "CSV保存";
+      button.setAttribute("aria-haspopup", "dialog");
+      button.addEventListener("click", () => openExport(table, button, Boolean(questionData)));
+      toolbar.append(button);
+      // 横スクロール領域の外に置き、見出しの高さや列幅を変えずに表の直上へ揃える。
+      (table.closest(".table-responsive") || table).before(toolbar);
+      active = { button, toolbar, table, dialog: null };
+    }
+  }
+
+  globalThis.StudylogQuizExport = { install, clear };
+})();

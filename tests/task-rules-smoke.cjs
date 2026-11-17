@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 
 const context = {};
 vm.createContext(context);
-vm.runInContext(fs.readFileSync("task-rules.js", "utf8"), context);
+vm.runInContext(fs.readFileSync("rules/task-rules.js", "utf8"), context);
 const rules = context.StudylogTaskRules;
 
 const unnecessary = { classId: "1", directoryId: "10", title: "課題27 SSL 提出先", kind: "課題", status: "未完了", href: "/lms/class/1/10/" };

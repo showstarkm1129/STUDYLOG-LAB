@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 
 const context = { URL, URLSearchParams, Date, JSON, Number };
 context.globalThis = context;
-vm.runInNewContext(fs.readFileSync("discord-webhook-rules.js", "utf8"), context);
+vm.runInNewContext(fs.readFileSync("rules/discord-webhook-rules.js", "utf8"), context);
 const rules = context.StudylogDiscordWebhookRules;
 
 const ID = "1234567890123456789";

@@ -1,9 +1,10 @@
 (() => {
   "use strict";
-  function mount(root) {
+  function mount(root, { api = StudylogIPortal, noun = "記事", onArticlesChanged = () => {} } = {}) {
     const $ = (selector) => root.querySelector(`[data-iportal="${selector}"]`);
     let articles = [];
     let selectedId = null;
+    let selectedDetail = null;
     let busy = false;
     function element(tag, text, className) {
       const node = document.createElement(tag);
@@ -14,7 +15,7 @@
     function renderList() {
       const query = $("search").value.trim().toLocaleLowerCase();
       const visible = articles.filter((article) => (!$("unread-only").checked || article.unread) &&
-        `${article.title}\n${article.body}`.toLocaleLowerCase().includes(query));
+        `${article.title}\n${article.body}\n${article.category}\n${article.author}`.toLocaleLowerCase().includes(query));
       $("articles").replaceChildren(...visible.map((article) => {
         const button = element("button", "", "portal-item");
         button.type = "button";
@@ -24,7 +25,7 @@
         button.addEventListener("click", () => openArticle(article));
         return button;
       }));
-      if (!visible.length) $("articles").append(element("p", $("unread-only").checked && !query ? "未読記事はありません。" : "条件に一致する記事はありません。"));
+      if (!visible.length) $("articles").append(element("p", $("unread-only").checked && !query ? `未読${noun}はありません。` : `条件に一致する${noun}はありません。`));
     }
     function renderDetail(article) {
       const detail = $("detail");
@@ -64,32 +65,40 @@
         $("refresh").disabled = false;
         renderList();
         const selected = articles.find((article) => article.id === selectedId);
-        if (selected) renderDetail(selected);
+        if (selected) renderDetail({ ...selected, ...selectedDetail });
       }
     }
     function summary() {
       $("status").textContent = `未読 ${articles.filter((article) => article.unread).length}件 / 全 ${articles.length}件 · ${new Date().toLocaleTimeString("ja-JP")} 確認`;
+      onArticlesChanged(articles);
     }
     async function openArticle(article) {
       if (busy) return;
       selectedId = article.id;
+      selectedDetail = null;
       renderDetail(article);
       $("detail").focus();
       await run(async () => {
+        if (api.detail) {
+          $("status").textContent = `${noun}の本文を取得しています…`;
+          selectedDetail = await api.detail(article.id);
+          renderDetail({ ...article, ...selectedDetail });
+        }
         if (article.unread) {
           $("status").textContent = "既読を反映しています…";
-          articles = await StudylogIPortal.markRead(article.id);
+          articles = await api.markRead(article.id);
         }
         summary();
       });
     }
     function refresh() {
       return run(async () => {
-        $("status").textContent = "記事を取得しています…";
-        articles = await StudylogIPortal.list();
+        $("status").textContent = `${noun}を取得しています…`;
+        articles = await api.list();
         if (selectedId && !articles.some((article) => article.id === selectedId)) {
           selectedId = null;
-          $("detail").replaceChildren(element("p", "この記事は現在の一覧にはありません。"));
+          selectedDetail = null;
+          $("detail").replaceChildren(element("p", `この${noun}は現在の一覧にはありません。`));
         }
         summary();
       });

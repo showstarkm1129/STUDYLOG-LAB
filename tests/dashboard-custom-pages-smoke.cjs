@@ -89,7 +89,7 @@ let browser;
 
   await page.click("[data-toggle-layout-edit]");
   await page.click("[data-open-card-catalog]");
-  assert.equal(await page.locator(".widget-catalog-item").count(), 9);
+  assert.equal(await page.locator(".widget-catalog-item").count(), 10);
   assert.equal(await page.locator('[data-add-card="course-health"]').count(), 0, "retired health widget must not be offered");
   await page.click('[data-add-card="today-summary"]');
   await page.waitForSelector('.custom-widget[data-custom-card="today-summary"].custom-widget-medium');
@@ -144,10 +144,25 @@ let browser;
   assert(simulatorBounds.simulatorLeft >= simulatorBounds.contentLeft && simulatorBounds.simulatorRight <= simulatorBounds.contentRight, `small simulator must stay within the card content width: ${JSON.stringify(simulatorBounds)}`);
 
   await page.click("#organize-pages");
-  for (let index = 0; index < 5; index += 1) await page.click(`[data-page-entry="${secondCustomId}"] [data-page-shift="-1"]`);
+  assert.equal(await page.locator("[data-page-shift]").count(), 0, "pages are reordered by drag and drop only");
+  const firstEntryId = await page.locator("[data-page-entry]").first().getAttribute("data-page-entry");
+  await page.dispatchEvent(`[data-page-entry="${secondCustomId}"]`, "dragstart", { dataTransfer: await page.evaluateHandle(() => new DataTransfer()) });
+  await page.waitForSelector(".nav-drop-placeholder");
+  const firstBox = await page.locator(`[data-page-entry="${firstEntryId}"]`).boundingBox();
+  await page.locator("#main-nav").evaluate((nav, y) => nav.dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, clientY: y, dataTransfer: new DataTransfer() })), firstBox.y + 2);
+  assert.equal(await page.locator("#main-nav > *").first().evaluate((node) => node.classList.contains("nav-drop-placeholder")), true, "the gray drop placeholder should show where the page will land");
+  await page.locator("#main-nav").evaluate((nav, y) => nav.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, clientY: y, dataTransfer: new DataTransfer() })), firstBox.y + 2);
+  assert.equal(await page.locator(".nav-drop-placeholder").count(), 0, "the placeholder should disappear after dropping");
   assert.equal(await page.locator("[data-page-entry]").first().getAttribute("data-page-entry"), secondCustomId, "custom pages should move ahead of built-in pages");
   await page.click(`[data-page-entry="${firstCustomId}"] [data-set-start-page]`);
   assert.equal(await page.locator(`[data-page-entry="${firstCustomId}"] [data-set-start-page]`).getAttribute("aria-pressed"), "true");
+  assert.equal(await page.locator('[data-page-entry="home"] [data-delete-custom-page], [data-page-entry="home"] [data-edit-custom-page]').count(), 0, "built-in pages must not offer edit or delete while organizing");
+  assert.equal(await page.locator(`[data-page-entry="${firstCustomId}"] [data-delete-custom-page]`).count(), 1, "custom pages should offer delete while organizing");
+  assert.equal(await page.locator(`[data-page-entry="${firstCustomId}"] [data-edit-custom-page]`).count(), 1, "custom pages should offer edit while organizing");
+  await page.click(`[data-page-entry="${firstCustomId}"] [data-edit-custom-page]`);
+  assert.equal(await page.locator("#page-settings-id").inputValue(), firstCustomId, "the organize edit button should open that page's settings");
+  await page.click('[data-close-dialog="page-settings-dialog"]');
+  await page.click("#organize-pages");
 
   await page.reload({ waitUntil: "networkidle" });
   await page.waitForSelector('[data-custom-card="next-course"]');
@@ -164,6 +179,7 @@ let browser;
 
   const downloadPromise = page.waitForEvent("download");
   await page.click("#topbar-data-button");
+  await page.click(".legacy-json summary");
   await page.click("#json-export");
   const download = await downloadPromise;
   const exported = JSON.parse(fs.readFileSync(await download.path(), "utf8"));
@@ -180,6 +196,16 @@ let browser;
   await page.click(`[data-edit-custom-page="${secondCustomId}"]`);
   await page.click("#delete-custom-page");
   await page.waitForFunction(() => document.querySelectorAll(".nav-item").length === 5);
+
+  // 整理モードの削除ボタン: キャンセルでは消えず、確定すると開始ページも標準ページへ戻る。
+  await page.click("#organize-pages");
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await page.click(`[data-page-entry="${firstCustomId}"] [data-delete-custom-page]`);
+  assert.equal(await page.locator(`[data-page-entry="${firstCustomId}"]`).count(), 1, "cancelling the confirmation must keep the page");
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.click(`[data-page-entry="${firstCustomId}"] [data-delete-custom-page]`);
+  await page.waitForFunction(() => document.querySelectorAll(".nav-item").length === 4);
+  assert.equal(await page.locator('[data-page-entry="home"] [data-set-start-page]').getAttribute("aria-pressed"), "true", "deleting the start page should fall back to home");
 
   assert.deepEqual(errors, [], `browser errors:\n${errors.join("\n")}`);
   await browser.close();

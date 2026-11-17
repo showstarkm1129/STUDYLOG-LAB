@@ -28,6 +28,9 @@ let browser;
   await page.addInitScript(data => {
     if (localStorage.getItem('test-empty-lists')) data = { ...data, reports: [], directories: [], timetableSlots: [] };
     localStorage.setItem('studylogBridgeSnapshotV1', JSON.stringify(data));
+    // 返信カードも、長いコメントと多件数で崩れないことを確かめる。
+    const items = Object.fromEntries(Array.from({ length: 6 }, (_, i) => [`k${i}`, { key: `k${i}`, classId: String(i + 1), title: '長い課題タイトルの表示と操作を確認する提出課題', resultId: String(100 + i), score: 100, comment: '提出ありがとうございます。\n細かい点まで丁寧に確認できています。次回は考察をもう少し詳しく書くとさらに良くなります。', evaluatedAt: '2026-09-23T03:00:00.000Z', changedAt: '2026-09-23T03:00:00.000Z', change: i % 2 ? 'updated' : 'new', signature: `s${i}`, checkedAt: '2026-09-24T00:00:00.000Z', submissionCount: 1 }]));
+    localStorage.setItem('studylogReportFeedbackV1', JSON.stringify({ version: 1, initializedAt: '2026-09-01T00:00:00.000Z', baselineKeys: [], items, lastVisit: { at: '2026-09-24T00:00:00.000Z', remaining: 0 } }));
   }, snapshot);
   const url = `http://127.0.0.1:${server.address().port}/dashboard.html?now=2026-09-24T08:00:00`;
   await page.goto(url);
@@ -37,12 +40,13 @@ let browser;
   await page.click('[data-toggle-layout-edit]');
   await page.click('[data-open-card-catalog]');
   const ids = await page.locator('[data-add-card]').evaluateAll(nodes => nodes.map(n => n.dataset.addCard));
-  assert.equal(ids.length, 9);
+  assert.equal(ids.length, 10);
   for (const [i, id] of ids.entries()) {
     if (i) await page.click('[data-open-card-catalog]');
     await page.click(`[data-add-card="${id}"]`);
   }
   assert.match(await page.locator('[data-custom-card="next-course"]').innerText(), /教師1先生/, "the next-course card should show the teacher");
+  assert.match(await page.locator('[data-custom-card="next-course"] .widget-course-room').innerText(), /201教室/, "even the small next-course card should show its room");
   assert.match(await page.locator('[data-custom-card="today-lessons"]').innerText(), /教師1先生/, "the today-lessons card should show teachers");
   const variants = await page.locator('[data-card-size]:not(:disabled)').evaluateAll(nodes => nodes.map(n => ({ id: n.closest('[data-custom-card]').dataset.customCard, size: n.dataset.cardSize })));
   assert.deepEqual(variants.filter(({ id }) => id === 'today-lessons').map(({ size }) => size), ['medium']);
@@ -110,7 +114,7 @@ let browser;
         if (id) assert.equal((await card.locator('.custom-widget-content').innerHTML()).replaceAll(' style=""', ''), sharedMarkup.get(`${id}:${size}`), `${view}: ${id} must use identical custom card content`);
         // Standalone task page uses all available width; grid cards share exact columns.
         if (view !== 'tasks') await inspect(`${width} ${view} ${i}`, `#app-view .${view === 'courses' ? 'course-card' : 'card'}:nth-child(${i + 1})`, size);
-        else assert.equal(Math.round((await card.boundingBox()).height), 434);
+        else assert(Math.round((await card.boundingBox()).height) >= 434, 'the task page card fills the window but never shrinks below the large size');
       }
       if (view === 'courses') {
         await cards.first().click();
@@ -184,7 +188,7 @@ let browser;
   await page.reload();
   await page.click('[data-view="home"]');
   const homeSizes = await page.locator('#app-view .card').evaluateAll(nodes => nodes.map(n => [...n.classList].find(c => c.startsWith('card-size-')).replace('card-size-', '')));
-  assert.equal(homeSizes.length, 5);
+  assert.equal(homeSizes.length, 6);
   for (const card of await page.locator('#app-view [data-dashboard-card]').all()) {
     const id = await card.getAttribute('data-dashboard-card');
     const size = await card.evaluate(n => [...n.classList].find(c => c.startsWith('card-size-')).replace('card-size-', ''));

@@ -56,23 +56,6 @@ const notices = (page) => page.evaluate(() => JSON.parse(document.body.dataset.a
 const watchState = (page) => page.evaluate(() => window.studylogTestState.studylogAttendanceWatchStateV1 || null);
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function waitFor(check, message, attempts = 120) {
-  for (let attempt = 0; attempt < attempts; attempt += 1) {
-    if (await check()) return;
-    await wait(100);
-  }
-  throw new Error(`timed out: ${message} (counts=${JSON.stringify(counts)})`);
-}
-
-// 次の確認までの待ち時間を消して、監視ループをもう一度回す。
-async function forceNextCheck(page) {
-  await page.evaluate(() => {
-    const stored = window.studylogTestState.studylogAttendanceWatchStateV1;
-    for (const block of Object.values(stored.blocks)) block.lastCheckedAt = new Date(Date.now() - 10 * 60 * 1000).toISOString();
-    document.dispatchEvent(new Event("visibilitychange"));
-  });
-}
-
 (async () => {
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const port = server.address().port;
@@ -82,46 +65,15 @@ async function forceNextCheck(page) {
     page.on("pageerror", (error) => console.log("[pageerror]", error.message));
     await page.goto(`http://portal.iwasaki.ac.jp:${port}/lms/class/10175/`);
 
-    await waitFor(async () => counts.entryState >= 1, "the watch should ask for the reception state during the lesson window");
-    await waitFor(async () => (await watchState(page))?.probes?.length >= 1, "the first check should be recorded");
-    assert.deepEqual(await notices(page), [], "a settled reception must not notify");
-    const firstState = await watchState(page);
-    assert.equal(firstState.probes.at(-1).screenState, "quiet");
-    assert.equal(firstState.probes.at(-1).mode, "entry");
-    assert.equal(firstState.blocks[Object.keys(firstState.blocks)[0]].requests, 1);
-    assert.equal(counts.classPage, 1, "the entry check never downloads the whole course page");
-
-    receptionOpen = true;
-    await forceNextCheck(page);
-    await waitFor(async () => (await notices(page)).length >= 1, "an open reception should be announced");
-
-    const announced = await notices(page);
-    assert.equal(announced.length, 1);
-    assert.equal(announced[0].courseName, "データベース");
-    assert.equal(announced[0].periodLabel, "1限");
-    assert.match(announced[0].url, /\/lms\/class\/10175\/$/);
-    assert.deepEqual(announced[0].channels, ["badge"], "the student is looking at this very course page, so only the badge is used");
-    assert.equal(announced[0].quiet, true);
-
-    const entryCall = await page.evaluate(() => window.glexa.entryCalls.at(-1));
-    assert.equal(entryCall.action, "glexa_modal_entry_form", "the watch reuses the site's own question");
-    assert.equal(String(entryCall.params.class_id), "10175");
-    assert.equal(entryCall.params.is_ajax, 1);
-    assert.equal(entryCall.withoutLoading, true, "the check must stay invisible to the student");
-
-    const detected = await watchState(page);
-    const blockKey = Object.keys(detected.blocks)[0];
-    assert.ok(detected.blocks[blockKey].detectedAt, "the window records that the reception was found");
-    assert.ok(detected.blocks[blockKey].notifiedAt);
-
-    const checksSoFar = counts.entryState;
-    await forceNextCheck(page);
-    await wait(600);
-    assert.equal(counts.entryState, checksSoFar, "once detected, the window stops asking");
-    assert.equal((await notices(page)).length, 1, "the same window never announces twice");
+    await page.waitForFunction(() => typeof window.studylogSendMessage === "function");
+    // entry方式の自動監視は背景へ移した。ページ側は問い合わせを重ねない。
+    await wait(5500);
+    assert.equal(counts.entryState, 0, "a course tab must not run another entry polling loop");
+    assert.deepEqual(await notices(page), []);
     await page.close();
 
     // ボタンが表示中の画面にしかなく、押すとページ側の関数を呼ぶ場合。
+    receptionOpen = true;
     const handlerPage = await browser.newPage();
     await handlerPage.goto(`http://portal.iwasaki.ac.jp:${port}/lms/class/10175/?handler=1`);
     await handlerPage.waitForFunction(() => typeof window.studylogSendMessage === "function");

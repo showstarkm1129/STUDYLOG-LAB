@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 
 const context = { URL };
 context.globalThis = context;
-vm.runInNewContext(fs.readFileSync("ms-signin-rules.js", "utf8"), context);
+vm.runInNewContext(fs.readFileSync("rules/ms-signin-rules.js", "utf8"), context);
 const rules = context.StudylogMsSigninRules;
 
 const LOGIN = "https://login.microsoftonline.com/a4c016dc-0000-0000-0000-000000000000/saml2";

@@ -114,7 +114,7 @@ let browser;
   await unnecessaryExample.locator("[data-not-required-toggle]").click();
   assert.equal(await page.locator(".task-row", { hasText: "課題27 SSL 提出先" }).count(), 0, "not-required items must leave the pending list");
   const similarCandidate = page.locator(".task-row", { hasText: "課題28 SSL 提出先" });
-  assert.match(await similarCandidate.innerText(), /優先度 低[\s\S]*対応不要の可能性/, "similar items must be visibly lowered without changing status");
+  assert.match(await similarCandidate.innerText(), /対応不要の可能性/, "similar items keep the hint without changing status");
   if (screenshotDir) await page.screenshot({ path: path.join(screenshotDir, "studylog-task-priorities.png"), fullPage: true });
   await page.click('[data-task-filter="not-required"]');
   assert.match(await page.locator("#app-view").innerText(), /対応不要にした項目[\s\S]*課題27 SSL 提出先/);

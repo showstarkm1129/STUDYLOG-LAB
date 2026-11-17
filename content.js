@@ -3,6 +3,9 @@
 
   const STORAGE_KEY = "studylogBridgeSnapshotV1";
   const PREFS_KEY = "studylogDashboardPreferencesV1";
+  const COURSE_SECTIONS_KEY = "studylogCourseSectionsV1";
+  const COURSE_SECTION_IDS = ["div-class-contents", "div-class-news", "div-class-syllabuses"];
+  let courseSections = {};
   const AUTO_COLLECT_STATE_KEY = "studylogBridgeAutoCollectV1";
   const AUTO_COLLECT_INTERVAL_MS = 30 * 60 * 1000;
   const AUTO_COLLECT_RETRY_MS = 5 * 60 * 1000;
@@ -11,8 +14,10 @@
   const ROOT_ID = "studylog-bridge-root";
   const QUICK_MEMO_ROOT_ID = "studylog-quick-memo";
   const QUICK_MEMO_PREFIX = "studylogQuickMemoV1:";
+  const COURSE_NAVIGATION_WARNING = "受講中はWebブラウザの「←」ボタンを使用しないでください。また、一度に複数のタブやブラウザを開いて受講しないでください。成績が正しく送信されない可能性があります。";
   const WEEKDAY_NAMES = ["日", "月", "火", "水", "木", "金", "土"];
   const quickMemoTexts = new Map();
+  const courseNavigationMarkup = new WeakMap();
   let quickMemoEditor = null;
   let quickMemoOpenRequest = 0;
   let pendingTimetableRequest = null;
@@ -20,14 +25,7 @@
   const QUIZ_TRACE_SESSION_KEY = "studylogQuizTraceV1";
   const QUIZ_TRACE_LIMIT = 250;
   const CLASS_PATH = /\/lms\/class\/(?:grade\/)?(?<classId>\d+)(?:\/(?<directoryId>\d+))?/;
-  const PERIOD_TIMES = Object.freeze({
-    1: { start: "09:00", end: "09:50" },
-    2: { start: "10:00", end: "10:50" },
-    3: { start: "11:00", end: "11:50" },
-    4: { start: "12:40", end: "13:30" },
-    5: { start: "13:40", end: "14:30" },
-    6: { start: "14:40", end: "15:30" }
-  });
+  const PERIOD_TIMES = StudylogAttendanceWatchRules.periodTimes;
 
   const text = (element) => (element?.textContent || "").replace(/\s+/g, " ").trim();
   const array = (value) => Array.isArray(value) ? value : [];
@@ -68,6 +66,22 @@
 
   function isQuizDebugMode() {
     return new URLSearchParams(location.search).get("studylogBridgeDebug") === "1";
+  }
+
+  function hideCourseNavigationWarning() {
+    if (!/^\/lms\/class\//.test(location.pathname) || isQuizScreen()) return;
+    const warning = normalize(COURSE_NAVIGATION_WARNING);
+    for (const element of document.body?.querySelectorAll("p, div, li, td, th, span, section, aside, article") || []) {
+      if (normalize(element.textContent) !== warning || element.hidden) continue;
+      let target = element;
+      for (let parent = element.parentElement, depth = 0; parent && parent !== document.body && depth < 4; parent = parent.parentElement, depth++) {
+        if (normalize(parent.textContent) !== warning) break;
+        target = parent;
+      }
+      target.hidden = true;
+      target.style.setProperty("display", "none", "important");
+      break;
+    }
   }
 
   function pageScene() {
@@ -112,10 +126,11 @@
   }
 
   function parseDirectoriesFromDocument(doc, classId, academicYear, source) {
-    const links = [...doc.querySelectorAll(".a-open-contents[directory_id], .a-load-contents[directory_id]")];
+    const links = [...doc.querySelectorAll(".a-open-contents[directory_id], .a-load-contents[directory_id], li[directory_id] > div .x-directory-name")];
     return uniqueBy(links.map((link) => ({
       classId,
-      directoryId: link.getAttribute("directory_id"),
+      directoryId: link.getAttribute("directory_id") || link.closest("li[directory_id]")?.getAttribute("directory_id"),
+      parentDirectoryId: link.closest("li[directory_id]")?.parentElement.closest("li[directory_id]")?.getAttribute("directory_id") || null,
       title: text(link),
       lessonNumber: Number(text(link).match(/第\s*0?(\d+)\s*回/)?.[1]) || undefined,
       lessonDate: dateFromLessonText(text(link), academicYear),
@@ -130,15 +145,28 @@
     return parseDirectoriesFromDocument(document, context.classId, readAcademicYear(fallbackYear), "classPageDom");
   }
 
-  function parseLessonList(html, classId, academicYear) {
+  function parseLessonList(html, classId, academicYear, directories = []) {
     const entries = [];
     const doc = new DOMParser().parseFromString(html, "text/html");
     [...doc.querySelectorAll("[directory_id], [data-directory-id], a[href*='/lms/class/'], tr")].forEach((element) => {
       const route = parseClassLink(element.getAttribute?.("href"));
       const directoryId = element.getAttribute?.("directory_id") || element.getAttribute?.("data-directory-id") || route.directoryId;
-      const lessonDate = dateFromLessonText(text(element), academicYear);
+      const lessonDate = dateFromLessonText(text(element), academicYear)
+        || dateFromLessonText(text(element.closest("tr")?.cells?.[0]), academicYear);
       if (directoryId && lessonDate) entries.push({ classId, directoryId, lessonDate, dateSource: "getLessonList" });
     });
+    // 実施単元がリンクではなく「単元名<br>単元名」の場合も、一覧の名前と厳密に照合する。
+    const normalizedTitle = value => String(value || "").normalize("NFKC").replace(/\s+/g, " ").trim();
+    for (const row of doc.querySelectorAll("tr")) {
+      const lessonDate = dateFromLessonText(text(row.cells[0]), academicYear);
+      if (!lessonDate || !row.cells[1]) continue;
+      const units = row.cells[1].cloneNode(true);
+      units.querySelectorAll("br").forEach(br => br.replaceWith("\n"));
+      for (const title of units.textContent.split("\n").map(normalizedTitle).filter(Boolean)) {
+        const matches = uniqueBy(directories.filter(item => item.classId === classId && normalizedTitle(item.title) === title), item => item.directoryId);
+        if (matches.length === 1) entries.push({ classId, directoryId: matches[0].directoryId, lessonDate, dateSource: "getLessonList" });
+      }
+    }
     try {
       const parsed = JSON.parse(html);
       const visit = (value) => {
@@ -426,10 +454,57 @@
     return uniqueBy(items, (item) => `${item.classId}:${item.directoryId || ""}:${item.kind}:${item.title}:${item.status}`);
   }
 
-  async function fetchText(path) {
-    const response = await fetch(path, { credentials: "include" });
+  async function fetchText(path, signal) {
+    const response = await fetch(path, { credentials: "include", signal });
     if (!response.ok) throw new Error(`${path}: HTTP ${response.status}`);
     return response.text();
+  }
+
+  function readPastCourses(currentYear) {
+    const courses = [];
+    for (const group of document.querySelectorAll(".list-group.classes.classes-student-view")) {
+      const heading = [...group.children].find((child) => !child.classList.contains("list-group-item") && /20\d{2}\s*年度/.test(text(child)));
+      const academicYear = Number(text(heading).match(/(20\d{2})\s*年度/)?.[1]);
+      if (!academicYear || academicYear >= currentYear) continue;
+      for (const item of group.querySelectorAll(".list-group-item")) {
+        const nameLink = item.querySelector(".a-mypage-class");
+        const classLink = item.querySelector('a[href*="/lms/class/"]');
+        const { classId } = parseClassLink(classLink?.getAttribute("href"));
+        if (classId && text(nameLink)) courses.push({ classId, name: text(nameLink), academicYear, source: "myPageCourseList" });
+      }
+    }
+    return uniqueBy(courses, (course) => `${course.academicYear}:${course.classId}`);
+  }
+
+  async function collectPastCourses(onProgress) {
+    const courses = readPastCourses(readAcademicYear());
+    if (!courses.length) throw new Error("マイページに取得できる過年度の科目がありません");
+    const lease = await acquireAutomaticCollectionLease(10 * 60 * 1000);
+    if (!lease.granted) throw new Error("別の画面で取得中です。少し待ってからもう一度押してください");
+    let failed = 0;
+    try {
+      const collectedAt = new Date().toISOString();
+      const snapshot = prepareSnapshotForCurrentYear(await readSnapshot());
+      // 一覧に出ない保存済み科目や、既に取得している出席情報も残す。
+      snapshot.courses = mergeBy(snapshot.courses, courses, (item) => `${item.academicYear}:${item.classId}`);
+      snapshot.collectedAt ||= collectedAt;
+      snapshot.pastCoursesCollectedAt = collectedAt;
+      snapshot.sourceOrigin = location.origin;
+      await saveSnapshot(snapshot);
+      for (const [index, course] of courses.entries()) {
+        onProgress(`${index + 1}/${courses.length}科目を取得中… ${course.name}`);
+        try {
+          const directories = await fetchCourseDirectories(course.classId, course.academicYear);
+          const lessonDates = await fetchLessonDates(course.classId, course.academicYear, undefined, directories).catch(() => { failed += 1; return []; });
+          const incoming = mergeBy(directories, lessonDates, (item) => `${item.classId}:${item.directoryId}`)
+            .map((item) => ({ ...item, academicYear: course.academicYear }));
+          const latest = await readSnapshot();
+          latest.directories = mergeBy(latest.directories, incoming, (item) => `${item.academicYear}:${item.classId}:${item.directoryId}`);
+          await saveSnapshot(latest);
+        } catch { failed += 1; }
+      }
+      return { count: courses.length, failed };
+    } finally { releaseAutomaticCollectionLease(lease.leaseId); }
   }
 
   function unwrapAjaxHtml(body) {
@@ -444,11 +519,12 @@
     return body;
   }
 
-  async function fetchAjaxHtml(action, params) {
+  async function fetchAjaxHtml(action, params, signal) {
     const body = new URLSearchParams({ action, ...params });
     const response = await fetch("/lms/", {
       method: "POST",
       credentials: "include",
+      signal,
       headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
       body
     });
@@ -456,36 +532,56 @@
     return unwrapAjaxHtml(await response.text());
   }
 
-  async function fetchLessonDates(classId, academicYear) {
-    const html = await fetchText(`/portal/lmsinc/getLessonList.php?classId=${encodeURIComponent(classId)}`);
-    return parseLessonList(html, classId, academicYear);
+  async function fetchLessonDates(classId, academicYear, signal, directories) {
+    const html = await fetchText(`/portal/lmsinc/getLessonList.php?classId=${encodeURIComponent(classId)}`, signal);
+    return parseLessonList(unwrapAjaxHtml(html), classId, academicYear, directories);
   }
 
-  async function fetchCourseDirectories(classId, academicYear) {
+  async function fetchCourseDirectories(classId, academicYear, signal) {
     // 通常画面が使う回一覧 API を読むだけで、別タブ・ページ内 JavaScript・受講操作は実行しない。
-    const ajaxHtml = await fetchAjaxHtml("glexa_ajax_class_directory_list", { class_id: classId });
+    const ajaxHtml = await fetchAjaxHtml("glexa_ajax_class_directory_list", { class_id: classId }, signal);
     const ajaxDirectories = parseDirectoriesFromDocument(new DOMParser().parseFromString(ajaxHtml, "text/html"), classId, academicYear, "classDirectoryAjax");
     if (ajaxDirectories.length) return ajaxDirectories;
 
     // 実装差異がある場合の読み取り専用フォールバック。
-    const html = await fetchText(`/lms/class/${encodeURIComponent(classId)}/`);
+    const html = await fetchText(`/lms/class/${encodeURIComponent(classId)}/`, signal);
     const doc = new DOMParser().parseFromString(html, "text/html");
     return parseDirectoriesFromDocument(doc, classId, academicYear, "courseTopHtml");
   }
 
   async function fetchAllCourseDirectories(classIds, academicYear) {
     const entries = [];
+    const succeededClassIds = [];
+    const failedClassIds = [];
+    const lessonDateFailedClassIds = [];
     // 順番に読み取る。複数タブを開いたり並列アクセスしたりしない。
     for (const classId of classIds) {
       try {
         const directories = await fetchCourseDirectories(classId, academicYear);
-        const lessonDates = await fetchLessonDates(classId, academicYear).catch(() => []);
+        const lessonDates = await fetchLessonDates(classId, academicYear, undefined, directories).catch(() => {
+          lessonDateFailedClassIds.push(classId);
+          return [];
+        });
         entries.push(...mergeBy(directories, lessonDates, (entry) => `${entry.classId}:${entry.directoryId}`));
+        succeededClassIds.push(classId);
       } catch {
-        // 個別科目の失敗では、他科目の収集を止めない。
+        // 個別科目の失敗では、他科目の収集を止めない。保存済みの授業回はそのまま残る。
+        failedClassIds.push(classId);
       }
     }
-    return uniqueBy(entries, (entry) => `${entry.classId}:${entry.directoryId}`);
+    return {
+      entries: uniqueBy(entries, (entry) => `${entry.classId}:${entry.directoryId}`),
+      succeededClassIds,
+      failedClassIds,
+      lessonDateFailedClassIds
+    };
+  }
+
+  // 表示中の週の日付だけ最新の時間割で置き換え、それ以外の日付の保存済み時間割は残す。
+  function mergeTimetableSlots(existing, incoming) {
+    const visibleDates = new Set(array(incoming).map((slot) => slot.date).filter(Boolean));
+    const kept = array(existing).filter((slot) => slot?.date && !visibleDates.has(slot.date));
+    return [...kept, ...array(incoming)];
   }
 
   async function readSnapshot() {
@@ -515,6 +611,17 @@
   async function saveSnapshot(snapshot) {
     StudylogDateRules.sanitizeSnapshot(snapshot);
     await chrome.storage.local.set({ [STORAGE_KEY]: snapshot });
+    startAttendanceWatchFromTop();
+  }
+
+  let attendanceTopAnnounced = false;
+  function startAttendanceWatchFromTop() {
+    if (attendanceTopAnnounced || pageKind() !== "top" || isQuizScreen()
+      || !document.querySelector(".top-timetable-table-td") || document.querySelector('input[type="password"]')) return;
+    attendanceTopAnnounced = true;
+    chrome.runtime.sendMessage({ type: "studylog-bridge:attendance-start" }).then((reply) => {
+      if (!reply?.ok) attendanceTopAnnounced = false;
+    }).catch(() => { attendanceTopAnnounced = false; });
   }
 
   async function readAutoCollectState() {
@@ -560,11 +667,13 @@
     snapshot.directoryItems ||= [];
     snapshot.visibleTimetable ||= [];
     snapshot.timetableSlots ||= [];
-    const academicYear = readAcademicYear(snapshot.academicYear);
+    let academicYear = readAcademicYear(snapshot.academicYear);
     const kind = pageKind();
     if (kind === "class") {
-      snapshot.directories = mergeBy(snapshot.directories, readDirectories(academicYear).map((item) => ({ ...item, academicYear })), (item) => `${item.classId}:${item.directoryId}`);
-      snapshot.directoryItems = uniqueBy([...snapshot.directoryItems, ...readCurrentDirectoryItems(snapshot.reports).map((item) => ({ ...item, academicYear }))], (item) => `${item.classId}:${item.directoryId}:${item.title}:${item.dueText || ""}:${item.href || ""}`);
+      const course = array(snapshot.courses).find((item) => String(item.classId) === String(readClassContext().classId));
+      academicYear = yearOf(course, academicYear);
+      snapshot.directories = mergeBy(snapshot.directories, readDirectories(academicYear).map((item) => ({ ...item, academicYear })), (item) => `${item.academicYear}:${item.classId}:${item.directoryId}`);
+      snapshot.directoryItems = uniqueBy([...snapshot.directoryItems, ...readCurrentDirectoryItems(snapshot.reports).map((item) => ({ ...item, academicYear }))], (item) => `${item.academicYear}:${item.classId}:${item.directoryId}:${item.title}:${item.dueText || ""}:${item.href || ""}`);
     }
     if (kind === "top") {
       // 読み込み途中で表が消えた場合は、保存済みの時間割を空で上書きしない。
@@ -575,7 +684,7 @@
         pendingTimetableRequest = null;
       }
       snapshot.visibleTimetable = readVisibleTimetable();
-      snapshot.timetableSlots = readNormalizedTimetable(snapshot.timetableWeekStart?.startDate);
+      snapshot.timetableSlots = mergeTimetableSlots(snapshot.timetableSlots, readNormalizedTimetable(snapshot.timetableWeekStart?.startDate));
     }
   }
 
@@ -589,35 +698,61 @@
     const previousYear = Number(snapshot.academicYear || readAcademicYear());
     const academicYear = readAcademicYear(previousYear);
     const collectedAt = new Date().toISOString();
+    const subjects = parseSubjectStatus(subjectHtml);
+    const reports = parseReportStatus(reportHtml);
+    // ログイン切れなどで一覧が読めなかった場合は、保存済みデータを空で上書きしない。
+    if (!subjects.length && !reports.length) throw new Error("科目・課題の一覧を読み取れませんでした。ログイン状態を確認してください");
     stampLegacyAcademicYear(snapshot, previousYear);
     snapshot.schemaVersion = 1;
     snapshot.collectedAt = collectedAt;
     snapshot.sourceOrigin = location.origin;
-    snapshot.courses = replaceYearItems(snapshot.courses, parseSubjectStatus(subjectHtml), academicYear, previousYear, (item) => `${item.academicYear}:${item.classId}`);
-    snapshot.reports = replaceYearItems(snapshot.reports, parseReportStatus(reportHtml), academicYear, previousYear, (item) => `${item.academicYear}:${reportKey(item)}`);
+    // 科目は一覧から消えても過去の出席情報を残し、一覧にある科目だけ最新値で更新する。
+    snapshot.courses = mergeBy(snapshot.courses || [], subjects.map((item) => ({ ...item, academicYear })), (item) => `${item.academicYear}:${item.classId}`);
+    // 課題は状態が変わるため年度単位で最新一覧に置き換える。ただし空の応答では保存済みを残す。
+    if (reports.length || !itemsForYear(snapshot.reports, academicYear, previousYear).length) {
+      snapshot.reports = replaceYearItems(snapshot.reports, reports, academicYear, previousYear, (item) => `${item.academicYear}:${reportKey(item)}`);
+    }
     // 旧版は教材の説明本文まで保存していたため、安全な V2 形式へ置換する。
     snapshot.directoryItems = (snapshot.directoryItems || []).filter((item) => item.source !== "classPageDom");
     snapshot.academicYear = academicYear;
     mergeCurrentPage(snapshot);
+    // 科目一覧に出ない時間割上の授業も、別年度の科目と分かっているもの以外は授業回を読む。
+    const courseYears = new Map(array(snapshot.courses).map((course) => [String(course.classId), yearOf(course, previousYear)]));
+    const timetableClassIds = [...array(snapshot.timetableSlots), ...array(snapshot.visibleTimetable)]
+      .map((slot) => slot?.classId).filter(Boolean)
+      .filter((classId) => !courseYears.has(String(classId)) || courseYears.get(String(classId)) === Number(academicYear));
     const classIds = [...new Set([
       ...itemsForYear(snapshot.courses, academicYear, previousYear).map((course) => course.classId),
-      ...itemsForYear(snapshot.reports, academicYear, previousYear).map((report) => report.classId)
-    ])];
-    const directories = await fetchAllCourseDirectories(classIds, academicYear);
-    snapshot.directories = replaceYearItems(snapshot.directories, directories, academicYear, previousYear, (item) => `${item.academicYear}:${item.classId}:${item.directoryId}`);
+      ...itemsForYear(snapshot.reports, academicYear, previousYear).map((report) => report.classId),
+      ...timetableClassIds
+    ].filter(Boolean).map(String))];
+    const directoryResult = await fetchAllCourseDirectories(classIds, academicYear);
+    // 授業回は追加・更新のみ。取得に失敗した科目や、今回日付が取れなかった回の保存済み日付は残す。
+    snapshot.directories = mergeBy(array(snapshot.directories), directoryResult.entries.map((item) => ({ ...item, academicYear })), (item) => `${item.academicYear}:${item.classId}:${item.directoryId}`);
     snapshot.lessonListCollectedAt = collectedAt;
     snapshot.collectedClassCount = classIds.length;
+    snapshot.lastCollectReport = {
+      collectedAt,
+      classCount: classIds.length,
+      failedClassIds: directoryResult.failedClassIds,
+      lessonDateFailedClassIds: directoryResult.lessonDateFailedClassIds
+    };
     markSnapshotFreshness(snapshot, academicYear, { reportStatusCollectedAt: collectedAt, subjectStatusCollectedAt: collectedAt, directoriesCollectedAt: collectedAt });
     const yearState = state.years[academicYear] || {};
     state.years[academicYear] = {
       ...yearState,
       reportStatusCollectedAt: collectedAt,
       subjectStatusCollectedAt: collectedAt,
-      directoriesByClass: Object.fromEntries(classIds.map((classId) => [classId, collectedAt]))
+      // 失敗した科目は取得済み扱いにせず、自動取得で再試行させる。
+      directoriesByClass: {
+        ...Object.fromEntries(Object.entries(yearState.directoriesByClass || {}).filter(([classId]) => !directoryResult.failedClassIds.includes(classId))),
+        ...Object.fromEntries(directoryResult.succeededClassIds.map((classId) => [classId, collectedAt]))
+      }
     };
     state.completedAt = collectedAt;
     delete state.lastError;
     await chrome.storage.local.set({ [STORAGE_KEY]: snapshot, [AUTO_COLLECT_STATE_KEY]: state });
+    startAttendanceWatchFromTop();
     return snapshot;
   }
 
@@ -771,18 +906,247 @@
     return slots.filter((slot, index) => index === 0 || String(slot.classId) !== String(slots[index - 1].classId));
   }
 
+  // 指定日の授業回フォルダ。保存済みの授業日から1つに決まらない場合は推測しない。
+  function lessonDirectoryForDate(snapshot, classId, date) {
+    if (!/^\d+$/.test(String(classId || "")) || !StudylogDateRules.validIsoDate(date)) return null;
+    const academicYear = Number(snapshot.academicYear || new Date().getFullYear());
+    const matches = array(snapshot.directories).filter((directory) => String(directory.classId) === String(classId)
+      && /^\d+$/.test(String(directory.directoryId || ""))
+      && (StudylogDateRules.validIsoDate(directory.lessonDate) ? directory.lessonDate
+        : dateFromLessonText(directory.title, Number(directory.academicYear || academicYear))) === date);
+    const ids = new Set(matches.map((directory) => String(directory.directoryId)));
+    // 同じ日付を持つ字下げされた子フォルダより、親の授業回を開く。
+    const tops = uniqueBy(matches.filter((directory) => !ids.has(String(directory.parentDirectoryId))), (directory) => String(directory.directoryId));
+    return tops.length === 1 ? String(tops[0].directoryId) : null;
+  }
+
+  function lessonHref(classId, directoryId, date) {
+    return `/lms/class/${classId}/${directoryId ? `${directoryId}/` : ""}?studylogDate=${encodeURIComponent(date)}`;
+  }
+
+  // 押したときに、その日の授業回フォルダへ移動先を差し替えるリンクの印。
+  function lessonLinkAttributes(date, period) {
+    return StudylogDateRules.validIsoDate(date)
+      ? ` data-studylog-lesson-date="${escapeHtml(date)}" data-studylog-lesson-period="${escapeHtml(period || "")}"` : "";
+  }
+
+  const normalizeTitle = (value) => String(value || "").normalize("NFKC").replace(/\s+/g, " ").trim();
+
+  // 授業回一覧の行。実施日・時限の範囲・実施単元名（改行区切り）を読む。
+  function parseLessonRows(html, academicYear) {
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    return [...doc.querySelectorAll("tr")].map((row) => {
+      const label = text(row.cells[0]);
+      const date = label && dateFromLessonText(label, academicYear);
+      if (!date || !row.cells[1]) return null;
+      const range = label.normalize("NFKC").match(/([1-7])\s*[~〜-]\s*([1-7])\s*限|([1-7])\s*限/);
+      const units = row.cells[1].cloneNode(true);
+      units.querySelectorAll("br").forEach((br) => br.replaceWith("\n"));
+      return {
+        date,
+        start: Number(range?.[1] || range?.[3]) || undefined,
+        end: Number(range?.[2] || range?.[3]) || undefined,
+        units: units.textContent.split("\n").map(normalizeTitle).filter(Boolean)
+      };
+    }).filter(Boolean);
+  }
+
+  // フォルダ名の先頭の回数番号（「第6回」「07 」「11_」「#6」）。日付（「11月16日」「11/17」）は番号にしない。
+  function lessonNumber(directory) {
+    const match = normalizeTitle(directory?.title).match(/^(?:第\s*(\d{1,3})\s*回|#?\s*(\d{1,3})(?=[\s_.:：、()（）-]|$))/);
+    return match ? Number(match[1] || match[2]) : null;
+  }
+
+  // 授業回として数えないフォルダ（教員用・HR・補習・連絡など）。
+  const NON_LESSON_DIRECTORY = /教員用|補習|HR|伝達|お知らせ|連絡/i;
+
+  // 時間割カレンダー（getScheduleCalendar.php）の応答から、日付とフォルダIDの組を読む。列 i は開始日 + i 日。
+  function parseScheduleAnchors(html, startDate, classId) {
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    const table = doc.querySelector(".top-timetable-table-td")?.closest("table");
+    if (!table) return [];
+    return [...table.rows].flatMap((row, rowIndex) => [...row.cells].map((cell, columnIndex) => {
+      const route = parseClassLink(cell.querySelector('a[href*="/lms/class/"]')?.getAttribute("href"));
+      if (String(route.classId) !== String(classId) || !route.directoryId) return null;
+      return { date: StudylogDateRules.addDays(startDate, columnIndex), period: rowIndex + 1, directoryId: route.directoryId, source: "scheduleCalendar" };
+    }).filter((anchor) => anchor?.date));
+  }
+
+  // 保存済みの情報から、日付とフォルダIDが確実に分かる組（時間割のリンク・課題の実施日）を集める。
+  function savedLessonAnchors(snapshot, classId, academicYear) {
+    const slots = array(snapshot.timetableSlots).filter((slot) => String(slot.classId) === String(classId)
+      && /^\d+$/.test(String(slot.directoryId || "")) && StudylogDateRules.validIsoDate(slot.date))
+      .map((slot) => ({ date: slot.date, period: Number(slot.period) || undefined, directoryId: String(slot.directoryId), source: "timetable" }));
+    const reports = array(snapshot.reports).filter((report) => String(report.classId) === String(classId)
+      && /^\d+$/.test(String(report.directoryId || "")) && report.scheduledAt)
+      .map((report) => ({ date: dateFromLessonText(report.scheduledAt, academicYear), directoryId: String(report.directoryId), source: "reportDate" }))
+      .filter((anchor) => anchor.date);
+    return [...slots, ...reports];
+  }
+
+  // 授業回一覧と授業フォルダ一覧（表示順）から、指定日の授業回フォルダを決める。次の順に試す。
+  // 1. 時間割のリンク・課題の実施日で、その日のフォルダIDが分かっている
+  // 2. その日の実施単元名と同じ名前のフォルダ
+  // 3. フォルダ名に同じ日付があるフォルダ
+  // 4. フォルダ名に日付を使わない科目で実施単元が未登録の回は、最後に分かっている回（起点）から回数を進める。
+  //    フォルダ名に回数番号があれば番号で、なければ授業以外のフォルダを除いた並び順で決める。
+  function lessonDirectoryFromLists(rows, directories, date, period, academicYear, anchors = []) {
+    const rowsFor = (day, slotPeriod) => {
+      let matches = rows.map((item, index) => ({ item, index })).filter(({ item }) => item.date === day);
+      if (matches.length > 1 && slotPeriod) matches = matches.filter(({ item }) => item.start <= slotPeriod && slotPeriod <= item.end);
+      return matches.length === 1 ? matches[0] : null;
+    };
+    const { item: row, index } = rowsFor(date, period) || {};
+    const byId = new Map(directories.map((directory) => [String(directory.directoryId), directory]));
+    const exactFor = (items) => uniqueBy(items.map((anchor) => byId.get(String(anchor.directoryId))).filter(Boolean), (directory) => String(directory.directoryId));
+    const sameDay = anchors.filter((anchor) => anchor.date === date);
+    let exact = exactFor(sameDay);
+    // 同じ日に別の回がある場合だけ、時限で絞る。
+    if (exact.length > 1 && period) exact = exactFor(sameDay.filter((anchor) => !anchor.period || anchor.period === period || (row && row.start <= anchor.period && anchor.period <= row.end)));
+    if (exact.length === 1) return { directory: exact[0], method: "anchor" };
+    const directoryFor = (title) => {
+      const matches = uniqueBy(directories.filter((directory) => normalizeTitle(directory.title) === title), (directory) => String(directory.directoryId));
+      return matches.length === 1 ? matches[0] : null;
+    };
+    const unitMatch = row?.units.map(directoryFor).find(Boolean);
+    if (unitMatch) return { directory: unitMatch, method: "unit" };
+    const titleDate = (directory) => dateFromLessonText(directory.title, academicYear);
+    const dated = directories.filter((directory) => titleDate(directory) === date);
+    const datedIds = new Set(dated.map((directory) => String(directory.directoryId)));
+    const tops = uniqueBy(dated.filter((directory) => !datedIds.has(String(directory.parentDirectoryId))), (directory) => String(directory.directoryId));
+    if (tops.length === 1) return { directory: tops[0], method: "titleDate" };
+    if (tops.length || !row || row.units.length || directories.some(titleDate)) return null;
+
+    // 起点: 授業回一覧の行番号ごとに、その回の最初のフォルダと（分かれば）1回あたりのフォルダ数。
+    const known = new Map();
+    rows.forEach((item, rowIndex) => {
+      if (rowIndex >= index || !item.units.length) return;
+      const found = item.units.map(directoryFor);
+      if (found.every(Boolean)) known.set(rowIndex, { first: found[0], count: found.length });
+    });
+    for (const anchor of anchors) {
+      const directory = byId.get(String(anchor.directoryId));
+      const anchorRow = directory && rowsFor(anchor.date, anchor.period);
+      if (anchorRow && anchorRow.index < index && !known.has(anchorRow.index)) known.set(anchorRow.index, { first: directory, count: null });
+    }
+    const ordered = [...known].sort((a, b) => a[0] - b[0]);
+    if (!ordered.length) return null;
+    const [anchorIndex, anchor] = ordered.at(-1);
+    const sameParent = (directory) => String(directory.parentDirectoryId || "") === String(anchor.first.parentDirectoryId || "");
+    // 1回あたりのフォルダ数: 起点の実施単元数 → 直近の実施単元数 → 番号付きの起点2つの差 → 1
+    const numbered = ordered.filter(([, item]) => lessonNumber(item.first) !== null && sameParent(item.first)).slice(-2);
+    const fromNumbers = numbered.length === 2
+      && (lessonNumber(numbered[1][1].first) - lessonNumber(numbered[0][1].first)) / (numbered[1][0] - numbered[0][0]);
+    const step = anchor.count || ordered.map(([, item]) => item.count).filter(Boolean).at(-1)
+      || (Number.isInteger(fromNumbers) && fromNumbers > 0 ? fromNumbers : 1);
+    const lessons = index - anchorIndex;
+    const siblings = directories.filter(sameParent);
+    const anchorNumber = lessonNumber(anchor.first);
+    if (anchorNumber !== null) {
+      const wanted = anchorNumber + lessons * step;
+      const matches = siblings.filter((directory) => lessonNumber(directory) === wanted);
+      return matches.length === 1 ? { directory: matches[0], method: "number" } : null;
+    }
+    const lessonSiblings = siblings.filter((directory) => directory === anchor.first || !NON_LESSON_DIRECTORY.test(normalizeTitle(directory.title)));
+    const position = lessonSiblings.indexOf(anchor.first) + lessons * step;
+    return lessonSiblings[position] ? { directory: lessonSiblings[position], method: "order" } : null;
+  }
+
+  // 押した時点の授業回一覧・フォルダ一覧から移動先を決める。読めない場合は保存済みの授業日を使う。
+  // 実施単元・フォルダ名で決まらない場合だけ、時間割カレンダーの前日までの7日分（先週の同じ授業）を読んで起点を増やす。
+  async function resolveLessonHref(classId, date, period) {
+    if (!/^\d+$/.test(String(classId || "")) || !StudylogDateRules.validIsoDate(date)) return null;
+    const snapshot = await readSnapshot().catch(() => ({}));
+    const academicYear = Number(snapshot.academicYear || readAcademicYear());
+    const slotPeriod = Number(period) || undefined;
+    let directoryId = null;
+    try {
+      const signal = AbortSignal.timeout(8000);
+      const lessonHtml = unwrapAjaxHtml(await fetchText(`/portal/lmsinc/getLessonList.php?classId=${encodeURIComponent(classId)}`, signal));
+      const directories = await fetchCourseDirectories(classId, academicYear, signal);
+      const rows = parseLessonRows(lessonHtml, academicYear);
+      const anchors = savedLessonAnchors(snapshot, classId, academicYear);
+      let result = lessonDirectoryFromLists(rows, directories, date, slotPeriod, academicYear, anchors);
+      if (!result || ["number", "order"].includes(result.method)) {
+        const startDate = StudylogDateRules.addDays(date, -7);
+        const scheduleHtml = await fetchText(`/portal/lmsinc/getScheduleCalendar.php?startDate=${encodeURIComponent(startDate)}`, signal).catch(() => "");
+        const scheduleAnchors = parseScheduleAnchors(scheduleHtml, startDate, classId);
+        if (scheduleAnchors.length) result = lessonDirectoryFromLists(rows, directories, date, slotPeriod, academicYear, [...anchors, ...scheduleAnchors]) || result;
+      }
+      directoryId = result?.directory.directoryId || null;
+    } catch {
+      // 通信できない場合は保存済みの情報で判定する。
+    }
+    directoryId ||= lessonDirectoryForDate(snapshot, classId, date);
+    return directoryId ? lessonHref(classId, directoryId, date) : null;
+  }
+
+  // カレンダーの科目リンクを、そのコマの日付の授業回フォルダへの移動先に変える。
+  async function timetableLessonTarget(link) {
+    const route = parseClassLink(link.getAttribute("href"));
+    if (!route.classId || route.directoryId) return null;
+    const cell = link.closest(".top-timetable-table-td");
+    const table = cell?.closest("table");
+    if (!table) return null;
+    const snapshot = await readSnapshot();
+    const grid = tableGrid(table);
+    const slot = readNormalizedTimetable(snapshot.timetableWeekStart?.startDate)
+      .find((item) => grid[item.rowIndex]?.[item.columnIndex] === cell);
+    return slot?.date ? resolveLessonHref(route.classId, slot.date, slot.period) : null;
+  }
+
+  function renderCalendarCourseShortcut(root, snapshot, now = new Date()) {
+    const link = root?.querySelector("#studylog-calendar-course");
+    if (!link) return;
+    link.hidden = !["top", "schedule"].includes(pageScene());
+    if (link.hidden) { link.removeAttribute("href"); return; }
+    const today = isoDay(now);
+    const minutes = now.getHours() * 60 + now.getMinutes();
+    const slots = orderedSlots(snapshot).filter((slot) => /^\d+$/.test(String(slot.classId || "")));
+    const target = slots.find((slot) => slot.date > today || (slot.date === today
+      && clockMinutes(PERIOD_TIMES[Number(slot.period)].end) > minutes));
+    const active = target?.date === today && clockMinutes(PERIOD_TIMES[Number(target.period)].start) <= minutes;
+    const label = target ? active ? "現在の授業へ" : "次の授業へ" : "次の授業なし";
+    const name = target ? target.courseName || courseName(snapshot, target.classId) : slots.length ? "保存済みの予定はありません" : "時間割未取得";
+    const markup = `<span>${label}</span><strong>${escapeHtml(name)}</strong>`;
+    if (link.innerHTML !== markup) link.innerHTML = markup;
+    link.setAttribute("aria-disabled", String(!target));
+    if (target) {
+      const directoryId = /^\d+$/.test(String(target.directoryId || "")) ? target.directoryId
+        : lessonDirectoryForDate(snapshot, target.classId, target.date);
+      link.setAttribute("href", lessonHref(target.classId, directoryId, target.date));
+      link.dataset.period = String(target.period || "");
+      link.title = `${label} · ${formatContextDate(target.date)} ${target.period}限 ${name} · ${lessonRoomLabel([target])}`;
+    } else {
+      link.removeAttribute("href");
+      link.title = name;
+    }
+  }
+
   function courseNavigationContext(snapshot) {
     if (!["class", "directory"].includes(pageScene())) return null;
     const { classId, directoryId } = readClassContext();
     const slots = orderedSlots(snapshot);
+    const directories = mergeBy(array(snapshot.directories), readDirectories(snapshot.academicYear), (item) => `${item.classId}:${item.directoryId}`);
+    const lineage = [];
+    const directoryIds = new Set();
+    for (let id = directoryId; id && !directoryIds.has(String(id));) {
+      directoryIds.add(String(id));
+      const directory = directories.find((item) => String(item.classId) === String(classId) && String(item.directoryId) === String(id));
+      lineage.push(directory || { directoryId: id });
+      id = directory?.parentDirectoryId;
+    }
     const matchesDirectory = (item) => String(item.classId) === String(classId)
-      && directoryId && String(item.directoryId) === String(directoryId);
-    const directory = array(snapshot.directories).find(matchesDirectory);
-    const exactDates = [...new Set(slots.filter(matchesDirectory).map((slot) => slot.date))];
-    const lessonDate = StudylogDateRules.validIsoDate(directory?.lessonDate) ? directory.lessonDate
-      : dateFromLessonText(directory?.title, Number(directory?.academicYear || snapshot.academicYear));
-    const dates = exactDates.length ? exactDates : lessonDate ? [lessonDate]
-      : [...new Set(slots.filter((slot) => String(slot.classId) === String(classId)).map((slot) => slot.date))];
+      && directoryIds.has(String(item.directoryId));
+    // 字下げされた教材は、自身の日付がなければ近い親フォルダの授業日を使う。
+    const dates = lineage.map((directory) => {
+      const exactDates = [...new Set(slots.filter((slot) => String(slot.classId) === String(classId)
+        && String(slot.directoryId) === String(directory.directoryId)).map((slot) => slot.date))];
+      const lessonDate = StudylogDateRules.validIsoDate(directory.lessonDate) ? directory.lessonDate
+        : dateFromLessonText(directory.title, Number(directory.academicYear || snapshot.academicYear));
+      return exactDates.length ? exactDates : lessonDate ? [lessonDate] : [];
+    }).find((dates) => dates.length)
+      || [...new Set(slots.filter((slot) => String(slot.classId) === String(classId)).map((slot) => slot.date))];
     const contextKey = `${classId}:${directoryId || ""}`;
     const selector = document.querySelector("#studylog-course-navigation-date");
     const selectedDate = selector?.dataset.context === contextKey ? selector.value : "";
@@ -790,12 +1154,6 @@
       ? new URLSearchParams(location.search).get("studylogDate") : "";
     const date = dates.length === 1 ? dates[0]
       : dates.includes(selectedDate) ? selectedDate : dates.includes(linkedDate) ? linkedDate : null;
-    return { classId, directoryId, slots, matchesDirectory, dates, date, contextKey };
-  }
-
-  function adjacentCourseFromCurrentPage(snapshot, offset, navigation) {
-    if (!navigation?.date) return null;
-    const { classId, directoryId, slots, matchesDirectory, date } = navigation;
     const blocks = [...new Set(slots.map((slot) => slot.date))]
       .flatMap((day) => StudylogAttendanceWatchRules.blocks(slots, PERIOD_TIMES, day));
     const slotsFor = (block) => slots.filter((slot) => slot.date === block.date
@@ -806,14 +1164,129 @@
       candidates = exact.length ? exact : candidates.filter((block) => slotsFor(block).every((slot) => !slot.directoryId));
     }
     // 同じ日に複数のまとまりがあり、表示中の回を特定できない場合はリンクを推測しない。
-    if (candidates.length !== 1) return null;
-    const adjacent = blocks[blocks.indexOf(candidates[0]) + offset];
+    const current = candidates.length === 1 ? candidates[0] : null;
+    return { classId, directoryId, slots, dates, date, contextKey, blocks, current, currentSlots: current ? slotsFor(current) : [] };
+  }
+
+  function updateCourseNavigationMarkup(element, markup) {
+    // ブラウザが属性の表記を変えても、同じ内容なら選択中のDOMを作り直さない。
+    if (courseNavigationMarkup.get(element) === markup) return;
+    element.innerHTML = markup;
+    courseNavigationMarkup.set(element, markup);
+  }
+
+  function lessonRoomLabel(slots) {
+    const rooms = new Map();
+    for (const slot of slots) {
+      const room = String(slot.room || "").trim();
+      if (!rooms.has(room)) rooms.set(room, []);
+      rooms.get(room).push(slot.period);
+    }
+    if (!rooms.size) return "教室未取得";
+    return [...rooms].map(([room, periods]) => `${rooms.size > 1 ? `${periods.join("・")}限：` : ""}${room ? `${room}教室` : "教室未取得"}`).join(" / ");
+  }
+
+  function lessonTeacherLabel(slots) {
+    return [...new Set(slots.map((slot) => String(slot.teacherName || "").trim()).filter(Boolean))].join("・") || "教師未取得";
+  }
+
+  function adjacentCourseFromCurrentPage(snapshot, offset, navigation) {
+    if (!navigation?.current) return null;
+    const { slots, blocks, current, currentSlots } = navigation;
+    const adjacent = blocks[blocks.indexOf(current) + offset];
     if (!adjacent || !/^\d+$/.test(adjacent.classId)) return null;
-    const adjacentSlots = slotsFor(adjacent);
+    const adjacentSlots = slots.filter((slot) => slot.date === adjacent.date
+      && String(slot.classId) === adjacent.classId && adjacent.periods.includes(Number(slot.period)));
     const target = adjacentSlots.find((slot) => /^\d+$/.test(String(slot.directoryId || ""))) || adjacentSlots[0];
     const needsDate = adjacent.date !== isoDay(new Date()) || new Set(slots.filter((slot) => String(slot.classId) === adjacent.classId).map((slot) => slot.date)).size > 1;
     const href = `/lms/class/${adjacent.classId}/${target.directoryId && /^\d+$/.test(String(target.directoryId)) ? `${target.directoryId}/` : ""}${needsDate ? `?studylogDate=${encodeURIComponent(adjacent.date)}` : ""}`;
-    return { href, label: `${offset < 0 ? "← 前の授業へ" : "次の授業へ →"} ${formatContextDate(adjacent.date)} ${adjacent.periods.join("・")}限 ${target.courseName || courseName(snapshot, adjacent.classId)}` };
+    const fromRoom = String((offset > 0 ? currentSlots.at(-1) : currentSlots[0])?.room || "").trim();
+    const toRoom = String((offset > 0 ? adjacentSlots[0] : adjacentSlots.at(-1))?.room || "").trim();
+    const movement = adjacent.date !== current.date ? "" : !fromRoom || !toRoom ? "移動は未確認"
+      : fromRoom === toRoom ? "同じ教室" : "教室移動あり";
+    const name = target.courseName || courseName(snapshot, adjacent.classId);
+    const scheduleLabel = `${formatContextDate(adjacent.date)} ${adjacent.periods.join("・")}限`;
+    return { href, name, scheduleLabel, date: adjacent.date, period: adjacent.periods[0], label: `${offset < 0 ? "← 前の授業へ" : "次の授業へ →"} ${scheduleLabel} ${name}`,
+      roomLabel: lessonRoomLabel(adjacentSlots), teacherLabel: lessonTeacherLabel(adjacentSlots), movement };
+  }
+
+  function currentLessonRoomMarkup(navigation) {
+    const detail = navigation.current ? `${formatContextDate(navigation.date)} · ${navigation.current.periods.join("・")}限`
+      : navigation.date ? `${formatContextDate(navigation.date)} · 授業回を特定できません`
+      : navigation.dates.length ? "時間割の日付を選ぶと教室を確認できます" : "この授業の時間割が未取得です";
+    const roomLabel = navigation.current ? lessonRoomLabel(navigation.currentSlots)
+      : !navigation.date && navigation.dates.length ? "日付を選択" : "教室未確認";
+    return `<span>開いている授業の教室</span><strong>${escapeHtml(roomLabel)}</strong>${navigation.current ? `<small class="studylog-course-teacher">${escapeHtml(lessonTeacherLabel(navigation.currentSlots))}</small>` : ""}<small>${escapeHtml(detail)}</small>`;
+  }
+
+  function arrangeCourseSections() {
+    if (!["class", "directory"].includes(pageScene()) || isQuizScreen()) return;
+    const contents = document.getElementById("div-class-contents");
+    if (!contents) return;
+    let previous = contents;
+    for (const id of COURSE_SECTION_IDS) {
+      const section = document.getElementById(id);
+      if (!section) continue;
+      if (section !== contents) {
+        const container = section.parentElement;
+        const movable = container.matches(".div-flex-columns") && container.children.length === 1 ? container : section;
+        if (previous.nextElementSibling !== movable) previous.after(movable);
+        previous = movable;
+      }
+      const panel = section.querySelector(".panel");
+      const heading = panel?.querySelector(":scope > .panel-heading");
+      if (!heading) continue;
+      if (!panel.classList.contains("studylog-course-panel")) panel.classList.add("studylog-course-panel");
+      let toggle = heading.querySelector(".studylog-course-section-toggle");
+      if (!toggle) {
+        toggle = document.createElement("button");
+        toggle.type = "button";
+        toggle.className = "studylog-course-section-toggle";
+        const label = id === "div-class-contents" ? "教材一覧" : id === "div-class-news" ? "お知らせ" : "授業内容";
+        const body = panel.querySelector(":scope > .panel-body");
+        if (body) {
+          body.id ||= `studylog-${id}-body`;
+          toggle.setAttribute("aria-controls", body.id);
+        }
+        toggle.dataset.label = label;
+        toggle.addEventListener("click", (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          courseSections[id] = panel.dataset.collapsed !== "true";
+          arrangeCourseSections();
+          chrome.storage.local.set({ [COURSE_SECTIONS_KEY]: courseSections }).catch(() => {});
+        });
+        heading.append(toggle);
+      }
+      const collapsed = courseSections[id] === true;
+      panel.dataset.collapsed = String(collapsed);
+      toggle.setAttribute("aria-expanded", String(!collapsed));
+      toggle.setAttribute("aria-label", `${toggle.dataset.label}を${collapsed ? "展開" : "折りたたむ"}`);
+      const toggleText = collapsed ? "▸ 展開" : "▾ 折りたたむ";
+      if (toggle.textContent !== toggleText) toggle.textContent = toggleText;
+    }
+  }
+
+  function renderCourseRoomBanner(navigation, next) {
+    let banner = document.getElementById("studylog-course-room-banner");
+    if (!navigation) { banner?.remove(); return; }
+    const contents = document.querySelector("#div-class-contents");
+    if (!contents) { banner?.remove(); return; }
+    if (!banner) {
+      banner = document.createElement("aside");
+      banner.id = "studylog-course-room-banner";
+      banner.setAttribute("aria-label", "授業の教室");
+      banner.setAttribute("aria-live", "polite");
+      banner.addEventListener("change", (event) => {
+        if (!event.target.matches("[data-room-date]")) return;
+        document.querySelector("#studylog-course-navigation-date").value = event.target.value;
+        renderCompanion(document.getElementById(ROOT_ID));
+      });
+    }
+    if (contents.previousElementSibling !== banner) contents.before(banner);
+    const dateChoice = navigation.dates.length > 1 ? `<label>時間割の日付 <select data-room-date><option value="">日付を選択</option>${navigation.dates.map((date) => `<option value="${escapeHtml(date)}"${date === navigation.date ? " selected" : ""}>${escapeHtml(formatContextDate(date))}</option>`).join("")}</select></label>` : "";
+    const markup = `<div class="studylog-course-room-current">${currentLessonRoomMarkup(navigation)}${dateChoice}</div>${next ? `<a href="${escapeHtml(next.href)}"${lessonLinkAttributes(next.date, next.period)}><span>${escapeHtml(next.label)}</span><strong>${escapeHtml(next.roomLabel)}</strong><small class="studylog-course-teacher">${escapeHtml(next.teacherLabel)}</small>${next.movement ? `<small>${escapeHtml(next.movement)}</small>` : ""}</a>` : ""}`;
+    updateCourseNavigationMarkup(banner, markup);
   }
 
   function courseMap(snapshot) {
@@ -856,7 +1329,7 @@
     const meta = showTime
       ? `${PERIOD_TIMES[Number(slot.period)]?.start || ""} · ${slot.room ? `${slot.room}教室` : "教室未取得"}`
       : slot.room || "教室未取得";
-    return `<div class="studylog-context-line${exam ? " studylog-context-unit-exam" : ""}"><strong>${escapeHtml(slot.period)}限 ${escapeHtml(slot.courseName || courseName(snapshot, slot.classId))}${exam ? unitExamLabel() : ""}</strong><span>${escapeHtml(meta)}</span>${courseHref ? `<a class="studylog-context-course-link" href="${escapeHtml(courseHref)}">科目を開く</a>` : ""}</div>`;
+    return `<div class="studylog-context-line${exam ? " studylog-context-unit-exam" : ""}"><strong>${escapeHtml(slot.period)}限 ${escapeHtml(slot.courseName || courseName(snapshot, slot.classId))}${exam ? unitExamLabel() : ""}</strong><span>${escapeHtml(meta)}</span>${courseHref ? `<a class="studylog-context-course-link" href="${escapeHtml(courseHref)}"${lessonLinkAttributes(slot.date, slot.period)}>科目を開く</a>` : ""}</div>`;
   }
 
   function markUnitExamTimetable(snapshot) {
@@ -936,11 +1409,16 @@
     document.documentElement.toggleAttribute("data-studylog-show-portal-schedule-memo", preferences.showPortalScheduleMemo === true);
   }
 
+  function applyQuickMemoLabel(button) {
+    const label = `${button.dataset.memoLabel || ""}の共有メモ`;
+    button.setAttribute("aria-label", label);
+    button.title = label;
+  }
+
   async function renderQuickMemoButtons(snapshot) {
     if (isQuizScreen()) return;
     const table = document.querySelector(".top-timetable-table-td")?.closest("table");
     const wanted = new Set();
-    const keys = new Set();
     if (table) {
       const grid = tableGrid(table);
       const columns = readTimetableDates(table, grid, snapshot.timetableWeekStart?.startDate);
@@ -954,16 +1432,13 @@
           button.className = "studylog-memo-button";
           // 曜日ボタンはSVGだけにして、見出しの日付の読み取りを変えない。
           button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4H5v16h14v-9M10 14l1-4 7-7 3 3-7 7-4 1Z"/></svg>';
-          if (key.startsWith(`${QUICK_MEMO_PREFIX}course:`)) button.append("メモ");
           if (after) host.after(button);
           else host.append(button);
         }
         button.dataset.memoKey = key;
         button.dataset.memoLabel = label;
-        button.setAttribute("aria-label", `${label}の共有メモ`);
-        button.title = `${label}の共有メモ`;
+        applyQuickMemoLabel(button);
         wanted.add(button);
-        keys.add(key);
       };
       let dayBar = document.querySelector(".studylog-memo-day-bar");
       for (const [index, [columnIndex, column]] of [...columns].entries()) {
@@ -1016,13 +1491,28 @@
         addButton(host, `${QUICK_MEMO_PREFIX}course:${slot.classId}`, slot.courseName || courseName(snapshot, slot.classId));
       });
     }
+    // 授業ページでは配布物の保存ボタンの右に、同じ科目メモを開くボタンを置く。
+    const lessonAnchor = pageKind() === "class" ? document.querySelector(".studylog-download-button.studylog-download-directory") : null;
+    const lessonClassId = lessonAnchor ? String(readClassContext().classId || "") : "";
+    if (lessonAnchor && /^\d+$/.test(lessonClassId)) {
+      let button = document.querySelector(".studylog-memo-lesson");
+      if (!button) {
+        button = document.createElement("button");
+        button.type = "button";
+        button.className = "studylog-memo-button studylog-memo-lesson";
+        button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4H5v16h14v-9M10 14l1-4 7-7 3 3-7 7-4 1Z"/></svg>';
+      }
+      if (lessonAnchor.nextElementSibling !== button) lessonAnchor.after(button);
+      const key = `${QUICK_MEMO_PREFIX}course:${lessonClassId}`;
+      const label = courseName(snapshot, lessonClassId);
+      button.dataset.memoKey = key;
+      button.dataset.memoLabel = label;
+      applyQuickMemoLabel(button);
+      wanted.add(button);
+    }
     document.querySelectorAll(".studylog-memo-button").forEach((button) => { if (!wanted.has(button)) button.remove(); });
     document.querySelectorAll(".studylog-memo-day-bar > span").forEach((host) => { if (!host.querySelector("button")) host.remove(); });
     document.querySelectorAll(".studylog-memo-day-bar").forEach((bar) => { if (!bar.childElementCount) bar.remove(); });
-    if (keys.size) {
-      const stored = await chrome.storage.local.get([...keys]);
-      for (const key of keys) quickMemoTexts.set(key, typeof stored[key] === "string" ? stored[key] : "");
-    }
     if (quickMemoEditor && !quickMemoEditor.anchor.isConnected) {
       quickMemoEditor.anchor = [...wanted].find((button) => button.dataset.memoKey === quickMemoEditor.key) || quickMemoEditor.anchor;
       positionQuickMemo();
@@ -1151,6 +1641,37 @@
       openQuickMemo(button);
     } else if (quickMemoEditor && !event.composedPath().includes(quickMemoEditor.dialog)) closeQuickMemo();
   }, true);
+  // 授業回を特定できたときだけ移動先を差し替える。時間割のリンク自体は書き換えない（時間割の読み取りに使うため）。
+  const openTimetableLesson = (event) => {
+    const newTab = event.type === "auxclick" ? event.button === 1 : event.button === 0 && (event.ctrlKey || event.metaKey);
+    if (event.defaultPrevented || event.shiftKey || event.altKey || (!newTab && (event.type !== "click" || event.button !== 0))) return;
+    const link = event.target.closest?.('.top-timetable-table-td a[href*="/lms/class/"], a[data-studylog-lesson-date]');
+    const route = parseClassLink(link?.getAttribute("href"));
+    if (!link || isQuizScreen() || !route.classId || route.directoryId) return;
+    const date = link.dataset.studylogLessonDate;
+    if (!date && !["top", "schedule"].includes(pageScene())) return;
+    event.preventDefault();
+    const fallback = link.href;
+    (date ? resolveLessonHref(route.classId, date, link.dataset.studylogLessonPeriod) : timetableLessonTarget(link)).catch(() => null).then((target) => {
+      const url = target ? new URL(target, location.origin).href : fallback;
+      if (newTab || link.target === "_blank") window.open(url, "_blank", "noopener");
+      else location.assign(url);
+    });
+  };
+  document.addEventListener("click", openTimetableLesson, true);
+  document.addEventListener("auxclick", openTimetableLesson, true);
+  // ダッシュボードから開いた科目トップは、指定日の授業回フォルダへ移る。
+  (async () => {
+    const params = new URLSearchParams(location.search);
+    const route = parseClassLink(location.pathname);
+    if (params.get("studylogOpenLesson") !== "1" || !route.classId || route.directoryId || isQuizScreen()) return;
+    params.delete("studylogOpenLesson");
+    const rest = params.toString();
+    // 再読み込みや戻る操作で、もう一度移動しない。
+    history.replaceState(history.state, "", `${location.pathname}${rest ? `?${rest}` : ""}${location.hash}`);
+    const target = await resolveLessonHref(route.classId, params.get("studylogDate"), params.get("studylogPeriod")).catch(() => null);
+    if (target) location.replace(new URL(target, location.origin).href);
+  })();
   window.addEventListener("resize", positionQuickMemo);
   window.addEventListener("scroll", positionQuickMemo, true);
   window.addEventListener("beforeunload", (event) => {
@@ -1162,7 +1683,14 @@
   });
   chrome.storage.onChanged?.addListener((changes, area) => {
     if (area !== "local") return;
-    if (changes[PREFS_KEY]) updatePortalScheduleMemoVisibility(changes[PREFS_KEY].newValue || {});
+    if (changes[COURSE_SECTIONS_KEY]) {
+      courseSections = changes[COURSE_SECTIONS_KEY].newValue || {};
+      arrangeCourseSections();
+    }
+    if (changes[PREFS_KEY]) {
+      updatePortalScheduleMemoVisibility(changes[PREFS_KEY].newValue || {});
+      scheduleAttendanceWatch(5 * 1000);
+    }
     for (const [key, change] of Object.entries(changes)) {
       if (!key.startsWith(QUICK_MEMO_PREFIX)) continue;
       const value = typeof change.newValue === "string" ? change.newValue : "";
@@ -1248,7 +1776,7 @@
     if (!next) return `<div class="studylog-context-feature"><span>次の科目</span><strong>${todayOnly ? "次の授業はありません" : "判定できません"}</strong><small>${todayOnly ? "次の授業日は表示しません" : "次の授業日を含む時間割を収集してください"}</small></div>`;
     const time = PERIOD_TIMES[Number(next.period)];
     const exam = unitExamForSlot(snapshot, next);
-    return `<div class="studylog-context-feature studylog-context-next${exam ? " studylog-context-unit-exam" : ""}"><span>次の科目</span>${exam ? unitExamLabel() : ""}<strong>${escapeHtml(next.courseName || courseName(snapshot, next.classId))}</strong><small>${escapeHtml(next.period)}限 ${escapeHtml(time.start)} · ${escapeHtml(next.room ? `${next.room}教室` : "教室未取得")}</small></div>`;
+    return `<div class="studylog-context-feature studylog-context-next${exam ? " studylog-context-unit-exam" : ""}"><span>次の科目</span>${exam ? unitExamLabel() : ""}<strong>${escapeHtml(next.courseName || courseName(snapshot, next.classId))}</strong><small>${escapeHtml(next.period)}限 ${escapeHtml(time.start)} · ${escapeHtml(next.room ? `${next.room}教室` : "教室未取得")} · ${escapeHtml(lessonTeacherLabel([next]))}</small></div>`;
   }
 
   function progressBlock(snapshot, preferences, classIds = null) {
@@ -1577,12 +2105,15 @@
       : await Promise.all([readSnapshot(), readPreferences()]);
     updatePortalScheduleMemoVisibility(preferences);
     const scene = pageScene();
+    renderCalendarCourseShortcut(root, snapshot);
     const navigation = courseNavigationContext(snapshot);
+    renderCourseRoomBanner(navigation, adjacentCourseFromCurrentPage(snapshot, 1, navigation));
     root.querySelector("#studylog-course-navigation").hidden = !navigation;
+    updateCourseNavigationMarkup(root.querySelector("#studylog-current-course-room"), navigation ? currentLessonRoomMarkup(navigation) : "");
     const dateControl = root.querySelector("#studylog-course-navigation-choice");
     const dateSelector = root.querySelector("#studylog-course-navigation-date");
     dateControl.hidden = !navigation || navigation.dates.length < 2;
-    dateSelector.innerHTML = '<option value="">日付を選択</option>' + (navigation?.dates || []).map((date) => `<option value="${escapeHtml(date)}">${escapeHtml(formatContextDate(date))}</option>`).join("");
+    updateCourseNavigationMarkup(dateSelector, '<option value="">日付を選択</option>' + (navigation?.dates || []).map((date) => `<option value="${escapeHtml(date)}">${escapeHtml(formatContextDate(date))}</option>`).join(""));
     dateSelector.dataset.context = navigation?.contextKey || "";
     dateSelector.value = navigation?.date || "";
     let hasCourseLink = false;
@@ -1593,10 +2124,19 @@
       shortcut.hidden = !course;
       if (course) {
         shortcut.href = course.href;
-        shortcut.textContent = course.label;
+        shortcut.dataset.studylogLessonDate = course.date;
+        shortcut.dataset.studylogLessonPeriod = String(course.period || "");
+        shortcut.setAttribute("aria-label", `${course.label} · ${course.roomLabel} · ${course.teacherLabel}`);
+        shortcut.title = course.label;
+        const arrow = offset < 0 ? "M19 12H5m7-7-7 7 7 7" : "M5 12h14m-7-7 7 7-7 7";
+        updateCourseNavigationMarkup(shortcut, `<svg class="studylog-course-shortcut-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${arrow}"/></svg><div class="studylog-course-shortcut-content"><small class="studylog-course-shortcut-date">${escapeHtml(course.scheduleLabel)}</small><strong class="studylog-course-shortcut-name">${escapeHtml(course.name)}</strong><div class="studylog-course-shortcut-meta"><strong class="studylog-course-shortcut-room">${escapeHtml(course.roomLabel)}</strong><small class="studylog-course-teacher">${escapeHtml(course.teacherLabel)}</small>${course.movement ? `<small>${escapeHtml(course.movement)}</small>` : ""}</div></div>`);
       } else {
         shortcut.removeAttribute("href");
-        shortcut.textContent = "";
+        delete shortcut.dataset.studylogLessonDate;
+        delete shortcut.dataset.studylogLessonPeriod;
+        shortcut.removeAttribute("aria-label");
+        shortcut.removeAttribute("title");
+        updateCourseNavigationMarkup(shortcut, "");
       }
     }
     const navigationStatus = root.querySelector("#studylog-course-navigation-status");
@@ -1610,14 +2150,29 @@
     root.querySelector("#studylog-context-title").textContent = sceneTitle(scene);
     root.querySelector('[data-action="dashboard"][data-footer]').dataset.view = dashboardView(scene);
     const updated = snapshot.collectedAt ? new Date(snapshot.collectedAt).toLocaleString("ja-JP") : "未取得";
-    root.querySelector("#studylog-bridge-status").textContent = `最終取得: ${updated}`;
+    if (!collectingPastCourses) root.querySelector("#studylog-bridge-status").textContent = `最終取得: ${updated}`;
     markUnitExamTimetable(snapshot);
+    globalThis.StudylogBulkDownload?.render(snapshot, {
+      context: pageKind() === "class" ? readClassContext() : {},
+      columns: (() => {
+        const table = document.querySelector(".top-timetable-table-td")?.closest("table");
+        return table ? [...readTimetableDates(table, tableGrid(table), snapshot.timetableWeekStart?.startDate).values()] : [];
+      })(),
+      slots: document.querySelector(".top-timetable-table-td") ? readNormalizedTimetable(snapshot.timetableWeekStart?.startDate) : [],
+      academicYear: readAcademicYear(snapshot.academicYear),
+      fetchDirectories: fetchCourseDirectories,
+      fetchDates: fetchLessonDates,
+      fetchMaterials: (classId, directoryId, signal) => fetchAjaxHtml("glexa_ajax_class_content_list", { class_id: classId, directory_id: directoryId, view_type: "1" }, signal),
+      courseName: (classId) => courseName(snapshot, classId)
+    });
+    // 授業ページのメモボタンは配布物ボタンの右に置くため、配布物ボタンの後に描画する。
     await renderQuickMemoButtons(snapshot);
     renderInlineTaskControls(snapshot, preferences);
     root.dataset.ready = "true";
   }
 
   let automaticCollectionPromise;
+  let collectingPastCourses = false;
   let automaticCollectionRetryAt = 0;
   let forcedReportRefreshQueued = false;
   let statusRefreshTimer;
@@ -1634,8 +2189,9 @@
 
   function orderedClassIds(snapshot, academicYear, fallbackYear) {
     const currentClassId = readClassContext().classId;
+    const currentCourse = array(snapshot?.courses).find((course) => String(course.classId) === String(currentClassId));
     return [...new Set([
-      currentClassId,
+      !currentCourse || yearOf(currentCourse, fallbackYear) === Number(academicYear) ? currentClassId : undefined,
       ...itemsForYear(snapshot?.courses, academicYear, fallbackYear).map((course) => course.classId),
       ...itemsForYear(snapshot?.reports, academicYear, fallbackYear).map((report) => report.classId)
     ].filter(Boolean))];
@@ -1669,9 +2225,9 @@
     return plan.hasWork ? { snapshot, state, yearState, previousYear, academicYear, plan } : null;
   }
 
-  async function acquireAutomaticCollectionLease() {
+  async function acquireAutomaticCollectionLease(leaseMs = AUTO_COLLECT_RETRY_MS) {
     try {
-      const response = await chrome.runtime.sendMessage({ type: "studylog-bridge:auto-collection-acquire", leaseMs: AUTO_COLLECT_RETRY_MS });
+      const response = await chrome.runtime.sendMessage({ type: "studylog-bridge:auto-collection-acquire", leaseMs });
       if (response && typeof response.granted === "boolean") return response;
     } catch {
       // テスト環境や旧バックグラウンドでは、このタブ内の排他制御だけを使う。
@@ -1697,6 +2253,8 @@
       try {
         const collectedAt = new Date().toISOString();
         const reports = parseReportStatus(await fetchText("/portal/lmsinc/myReportStatus.php"));
+        // 一覧を読めなかった応答（ログイン切れ等）で保存済みの課題を消さない。
+        if (!reports.length && itemsForYear(snapshot.reports, academicYear, previousYear).length) throw new Error("課題一覧を読み取れませんでした");
         snapshot.reports = replaceYearItems(snapshot.reports, reports, academicYear, previousYear, (item) => `${item.academicYear}:${reportKey(item)}`);
         yearState.reportStatusCollectedAt = collectedAt;
         changes.reportStatusCollectedAt = collectedAt;
@@ -1709,7 +2267,8 @@
       try {
         const collectedAt = new Date().toISOString();
         const courses = parseSubjectStatus(await fetchText("/portal/lmsinc/mySubjectStatus.php"));
-        snapshot.courses = replaceYearItems(snapshot.courses, courses, academicYear, previousYear, (item) => `${item.academicYear}:${item.classId}`);
+        if (!courses.length) throw new Error("科目一覧を読み取れませんでした");
+        snapshot.courses = mergeBy(array(snapshot.courses), courses.map((item) => ({ ...item, academicYear })), (item) => `${item.academicYear}:${item.classId}`);
         yearState.subjectStatusCollectedAt = collectedAt;
         changes.subjectStatusCollectedAt = collectedAt;
         succeeded = true;
@@ -1720,9 +2279,9 @@
       try {
         const collectedAt = new Date().toISOString();
         const directories = await fetchCourseDirectories(plan.directoryClassId, academicYear);
-        const lessonDates = await fetchLessonDates(plan.directoryClassId, academicYear).catch(() => []);
+        const lessonDates = await fetchLessonDates(plan.directoryClassId, academicYear, undefined, directories).catch(() => []);
         const merged = mergeBy(directories, lessonDates, (entry) => `${entry.classId}:${entry.directoryId}`);
-        snapshot.directories = mergeBy(snapshot.directories, merged.map((item) => ({ ...item, academicYear })), (item) => `${item.classId}:${item.directoryId}`);
+        snapshot.directories = mergeBy(snapshot.directories, merged.map((item) => ({ ...item, academicYear })), (item) => `${item.academicYear}:${item.classId}:${item.directoryId}`);
         yearState.directoriesByClass = { ...(yearState.directoriesByClass || {}), [plan.directoryClassId]: collectedAt };
         changes.lastDirectoryCollectedAt = collectedAt;
         changes.lastDirectoryClassId = plan.directoryClassId;
@@ -1743,25 +2302,79 @@
       if (errors.length) state.lastError = errors[0].message;
       else delete state.lastError;
       await chrome.storage.local.set({ [STORAGE_KEY]: snapshot, [AUTO_COLLECT_STATE_KEY]: state });
+      startAttendanceWatchFromTop();
     }
     if (errors.length) throw errors[0];
     return snapshot;
   }
 
+  let reportFeedbackRunner;
+  let reportFeedbackProgress = () => {};
+
+  function reportFeedback() {
+    reportFeedbackRunner ||= StudylogReportFeedback.createRunner({
+      fetchText: (path) => fetchText(path, AbortSignal.timeout(20000)),
+      fetchAjaxHtml: (action, params) => fetchAjaxHtml(action, params, AbortSignal.timeout(20000)),
+      onProgress: (progress) => reportFeedbackProgress(progress)
+    });
+    return reportFeedbackRunner;
+  }
+
+  async function reportFeedbackDue(snapshot) {
+    try {
+      return await reportFeedback().hasWork(snapshot || await readSnapshot());
+    } catch {
+      return false;
+    }
+  }
+
+  // 返信の確認は自動取得とは別に失敗を扱う。返信が読めなくても、課題一覧の自動取得の再試行は起こさない。
+  async function runReportFeedback(root, snapshot) {
+    const status = root?.querySelector("#studylog-bridge-status");
+    try {
+      const current = snapshot || await readSnapshot();
+      if (!(await reportFeedback().hasWork(current))) return;
+      reportFeedbackProgress = ({ read, planned }) => { if (status) status.textContent = `先生の返信を確認中… ${read}/${planned}件`; };
+      const summary = await reportFeedback().runVisit(current);
+      if (status) {
+        status.textContent = summary.stoppedBy === "logged-out" ? "返信を確認できません。スタログにログインし直してください"
+          : summary.changed ? `先生の返信が${summary.changed}件あります。ダッシュボードで確認できます`
+            : "先生の返信を確認しました";
+      }
+    } catch (error) {
+      if (status) status.textContent = `返信を確認できませんでした: ${error.message}`;
+    }
+  }
+
+  async function captureReportResultPage() {
+    if (!/^\/lms\/plugin\/report\/result\/\d+/.test(location.pathname)) return;
+    try {
+      await reportFeedback().captureResultPage(document, location.pathname, await readSnapshot());
+    } catch {
+      // 表示中のページを保存できなくても、次の自動確認で読み直す。
+    }
+  }
+
   async function runAutomaticCollection(options = {}) {
     const forceReports = options?.forceReports === true;
     if (forceReports && automaticCollectionPromise) forcedReportRefreshQueued = true;
-    if (!automaticCollectionAllowed() || automaticCollectionPromise || Date.now() < automaticCollectionRetryAt) return automaticCollectionPromise;
+    if (!automaticCollectionAllowed() || collectingPastCourses || automaticCollectionPromise || Date.now() < automaticCollectionRetryAt) return automaticCollectionPromise;
     const context = await automaticCollectionDue(forceReports);
-    if (!context) return null;
+    const feedbackDue = await reportFeedbackDue(context?.snapshot);
+    if (!context && !feedbackDue) return null;
     const lease = await acquireAutomaticCollectionLease();
     if (!lease.granted) return null;
     const root = document.getElementById(ROOT_ID);
     automaticCollectionPromise = (async () => {
-      if (root) root.querySelector("#studylog-bridge-status").textContent = "自動取得中…";
       try {
-        const snapshot = await collectAutomatically(context);
-        await renderCompanion(root);
+        let snapshot = null;
+        if (context) {
+          if (root) root.querySelector("#studylog-bridge-status").textContent = "自動取得中…";
+          snapshot = await collectAutomatically(context);
+          await renderCompanion(root);
+        }
+        // 課題一覧を更新したあとで返信を確認する。新しく採点されたものを同じ訪問のうちに読むため。
+        await runReportFeedback(root, snapshot);
         return snapshot;
       } catch (error) {
         automaticCollectionRetryAt = Date.now() + AUTO_COLLECT_RETRY_MS;
@@ -1822,21 +2435,38 @@
         <div id="studylog-context-body"></div>
         <div class="studylog-bridge-actions">
           <button class="studylog-bridge-primary" type="button" data-action="collect">取得して保存</button>
+          ${pageKind() === "mypage" ? '<button type="button" data-action="collect-past">昔の科目も取得</button>' : ""}
           <button type="button" data-action="dashboard" data-footer>ダッシュボード</button>
           <button type="button" data-action="export">JSON</button>
         </div>
         <p id="studylog-bridge-status"></p>
         <div id="studylog-course-navigation" hidden>
+          <div id="studylog-current-course-room" class="studylog-course-room-current"></div>
           <p id="studylog-course-navigation-status" hidden></p>
           <label id="studylog-course-navigation-choice" hidden>時間割の日付 <select id="studylog-course-navigation-date"></select></label>
           <a id="studylog-previous-course" class="studylog-course-shortcut" hidden></a>
           <a id="studylog-next-course" class="studylog-course-shortcut" hidden></a>
         </div>
       </div>
-      <button id="studylog-bridge-toggle" type="button" aria-label="STUDYLOGメニューを開閉" aria-controls="studylog-bridge-panel" aria-expanded="false"><img class="studylog-context-icon" src="${chrome.runtime.getURL("icons/studylog.svg")}" alt="" aria-hidden="true"></button>`;
+      <div id="studylog-bridge-launchers">
+        <a id="studylog-calendar-course" hidden></a>
+        <button id="studylog-bridge-toggle" type="button" aria-label="STUDYLOGメニューを開閉" aria-controls="studylog-bridge-panel" aria-expanded="false"><img class="studylog-context-icon" src="${chrome.runtime.getURL("icons/studylog.svg")}" alt="" aria-hidden="true"></button>
+      </div>`;
     document.documentElement.append(root);
     root.querySelector("#studylog-course-navigation-date").addEventListener("change", () => renderCompanion(root));
     root.addEventListener("click", async (event) => {
+      const calendarCourse = event.target.closest("#studylog-calendar-course");
+      if (calendarCourse) {
+        event.preventDefault();
+        renderCalendarCourseShortcut(root, await readSnapshot());
+        if (!calendarCourse.hasAttribute("href")) return;
+        const url = new URL(calendarCourse.href);
+        const route = parseClassLink(url.pathname);
+        const target = route.directoryId ? null
+          : await resolveLessonHref(route.classId, url.searchParams.get("studylogDate"), calendarCourse.dataset.period);
+        location.assign(target ? new URL(target, location.origin).href : calendarCourse.href);
+        return;
+      }
       const action = event.target.closest("[data-action]")?.dataset.action;
       const panel = root.querySelector("#studylog-bridge-panel");
       if (event.target.closest("#studylog-bridge-toggle")) {
@@ -1851,14 +2481,42 @@
         root.querySelector("#studylog-bridge-toggle").focus();
         return;
       }
+      if (action === "collect-past") {
+        if (collectingPastCourses) return;
+        collectingPastCourses = true;
+        const buttons = root.querySelectorAll('[data-action="collect"], [data-action="collect-past"]');
+        buttons.forEach((button) => { button.disabled = true; });
+        const status = root.querySelector("#studylog-bridge-status");
+        status.textContent = "過年度の科目を取得中… この画面を開いたままお待ちください。";
+        try {
+          if (automaticCollectionPromise) await automaticCollectionPromise;
+          const result = await collectPastCourses((message) => { status.textContent = message; });
+          await renderCompanion(root);
+          status.textContent = `${result.count}科目を保存しました。${result.failed ? ` ${result.failed}科目は授業回・日付の取得が一部できませんでした。再度取得すると再試行できます。` : " ダッシュボードの科目カルテで年度ごとに確認できます。"}`;
+        } catch (error) { status.textContent = `取得できませんでした: ${error.message}`; }
+        finally {
+          collectingPastCourses = false;
+          buttons.forEach((button) => { button.disabled = false; });
+        }
+        return;
+      }
       if (action === "collect") {
+        if (collectingPastCourses) return;
         const button = event.target.closest("button");
         button.disabled = true;
         root.querySelector("#studylog-bridge-status").textContent = "取得中…";
         try {
-          const snapshot = automaticCollectionPromise ? await automaticCollectionPromise : await collect();
+          // 自動取得は1科目分しか授業回を読まないため、終わるのを待ってから全科目を取得し直す。
+          if (automaticCollectionPromise) await automaticCollectionPromise.catch(() => null);
+          const snapshot = await collect();
           if (!snapshot) throw new Error("取得を完了できませんでした");
           await renderCompanion(root);
+          const report = snapshot.lastCollectReport;
+          const missing = [...new Set([...(report?.failedClassIds || []), ...(report?.lessonDateFailedClassIds || [])])];
+          if (missing.length) {
+            const names = missing.map((classId) => array(snapshot.courses).find((course) => String(course.classId) === String(classId))?.name || classId);
+            root.querySelector("#studylog-bridge-status").textContent += `（${missing.length}科目は授業回・日付の一部を取得できませんでした: ${names.join("、")}。保存済みの情報は残しています）`;
+          }
         }
         catch (error) { root.querySelector("#studylog-bridge-status").textContent = `取得できませんでした: ${error.message}`; }
         finally { button.disabled = false; }
@@ -1980,11 +2638,13 @@
       lastQuizMode = quiz;
     }
     if (quiz) {
+      globalThis.StudylogQuizExport?.install();
+      globalThis.StudylogBulkDownload?.clear();
       if (quickMemoEditor) {
         saveQuickMemo(quickMemoEditor);
         quickMemoEditor.dialog.hidden = true;
       }
-      document.querySelectorAll(".studylog-memo-button, .studylog-memo-day-bar").forEach((element) => element.remove());
+      document.querySelectorAll(".studylog-memo-button, .studylog-memo-day-bar, #studylog-course-room-banner").forEach((element) => element.remove());
       document.getElementById(ROOT_ID)?.remove();
       if (isQuizDebugMode()) installQuizInspector();
       else document.getElementById(QUIZ_INSPECTOR_ROOT_ID)?.remove();
@@ -1992,7 +2652,9 @@
       return;
     }
 
+    globalThis.StudylogQuizExport?.clear();
     clearTimeout(quizAutoSaveTimer);
+    arrangeCourseSections();
     if (quickMemoEditor) quickMemoEditor.dialog.hidden = false;
     quizAutoSaveQueued = false;
     document.getElementById(QUIZ_INSPECTOR_ROOT_ID)?.remove();
@@ -2007,26 +2669,13 @@
   const ATTENDANCE_PROBE_LOG_LIMIT = 60;
 
   function attendanceWatchSettings(preferences) {
-    const stored = preferences?.attendanceWatch || {};
-    return {
-      enabled: Boolean(stored.enabled),
-      mode: stored.mode === "screen" ? "screen" : "entry",
-      channels: {
-        desktop: stored.channels?.desktop !== false,
-        sound: stored.channels?.sound !== false,
-        slack: Boolean(stored.channels?.slack),
-        discord: Boolean(stored.channels?.discord)
-      },
-      slackWebhookUrl: String(stored.slackWebhookUrl || stored.slack?.webhookUrl || ""),
-      discordWebhookUrl: String(stored.discordWebhookUrl || stored.discord?.webhookUrl || ""),
-      snoozedUntil: Number(stored.snoozedUntil || 0)
-    };
+    return StudylogAttendanceWatchRules.settings(preferences);
   }
 
   async function readAttendanceWatchState() {
     const stored = await chrome.storage.local.get(ATTENDANCE_WATCH_STATE_KEY);
     const state = stored[ATTENDANCE_WATCH_STATE_KEY] || {};
-    return { blocks: state.blocks || {}, probes: array(state.probes) };
+    return { ...state, blocks: state.blocks || {}, probes: array(state.probes) };
   }
 
   async function saveAttendanceWatchState(state) {
@@ -2096,6 +2745,7 @@
     const decision = StudylogAttendanceWatchRules.notification({
       blockState: state.blocks[block.key],
       viewingClass: viewingCourse(block.classId),
+      notifyWhileViewing: settings.notifyWhileViewing,
       channels: settings.channels,
       snoozedUntil: settings.snoozedUntil
     });
@@ -2134,6 +2784,7 @@
     const decision = StudylogAttendanceWatchRules.notification({
       blockState: {},
       viewingClass: viewing,
+      notifyWhileViewing: settings.notifyWhileViewing,
       channels: settings.channels,
       snoozedUntil: settings.snoozedUntil
     });
@@ -2165,6 +2816,7 @@
       reason: decision.reason,
       channels: [...decision.channels],
       viewingClass: viewing,
+      quiet: decision.quiet,
       courseName: courseName(snapshot, target),
       scheduledToday: Boolean(scheduled)
     };
@@ -2176,6 +2828,8 @@
     try {
       const [snapshot, preferences, state] = await Promise.all([readSnapshot(), readPreferences(), readAttendanceWatchState()]);
       const settings = attendanceWatchSettings(preferences);
+      // 推奨のentry方式は背景のalarmだけが監視する。screen方式のみ旧処理を残す。
+      if (settings.mode !== "screen") return;
       const beforePrune = Object.keys(state.blocks).length;
       state.blocks = StudylogAttendanceWatchRules.prune(state.blocks, StudylogAttendanceWatchRules.isoDay(new Date()));
       const plan = StudylogAttendanceWatchRules.plan({
@@ -2329,6 +2983,7 @@
 
   function observeCurrentPage() {
     const observer = new MutationObserver((mutations) => {
+      hideCourseNavigationWarning();
       if (pendingTimetableRequest) {
         const table = document.querySelector(".top-timetable-table-td")?.closest("table");
         // 同じ授業内容の週でも、表の再描画を観測できれば新しい週として取得する。
@@ -2337,7 +2992,7 @@
           && (node.closest("table") === table || (table && node.contains(table)))));
       }
       const outsideCompanion = mutations.some((mutation) => {
-        const ownUi = `#${ROOT_ID}, #${QUIZ_INSPECTOR_ROOT_ID}, #${QUICK_MEMO_ROOT_ID}, .studylog-memo-button, .studylog-memo-day-bar`;
+        const ownUi = `#${ROOT_ID}, #${QUIZ_INSPECTOR_ROOT_ID}, #${QUICK_MEMO_ROOT_ID}, #studylog-course-room-banner, .studylog-memo-button, .studylog-memo-day-bar, #studylog-bulk-download, .studylog-download-button, .studylog-download-day-bar`;
         if (mutation.target.closest?.(ownUi)) return false;
         const changedNodes = [...mutation.addedNodes, ...mutation.removedNodes];
         return !changedNodes.length || changedNodes.some((node) => !node.matches?.(ownUi));
@@ -2359,7 +3014,7 @@
         }
       }, 300);
     });
-    observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["directory_id", "href", "class"] });
+    observer.observe(document.documentElement, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["directory_id", "href", "class"] });
   }
 
   chrome.runtime.onMessage.addListener((message) => {
@@ -2426,16 +3081,26 @@
   });
 
   const initialize = () => {
+    hideCourseNavigationWarning();
+    chrome.storage.local.get(COURSE_SECTIONS_KEY).then((stored) => {
+      courseSections = stored[COURSE_SECTIONS_KEY] || {};
+      arrangeCourseSections();
+    }).catch(() => {});
     syncPageMode(true);
     observeCurrentPage();
     resumePendingStatusRefresh();
     window.setTimeout(() => {
-      captureCurrentPageAutomatically().catch(() => null).finally(runAutomaticCollection);
+      captureCurrentPageAutomatically().catch(() => null).then(captureReportResultPage).finally(runAutomaticCollection);
     }, 500);
     window.setInterval(() => runAutomaticCollection(), AUTO_COLLECT_INTERVAL_MS);
+    const refreshCalendarCourse = async () => {
+      if (["top", "schedule"].includes(pageScene())) renderCalendarCourseShortcut(document.getElementById(ROOT_ID), await readSnapshot());
+    };
+    window.setInterval(refreshCalendarCourse, 60 * 1000);
     scheduleAttendanceWatch(5 * 1000);
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState !== "visible") return;
+      refreshCalendarCourse();
       runAutomaticCollection();
       runAttendanceWatch();
     });

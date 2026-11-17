@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 
 const context = {};
 vm.createContext(context);
-vm.runInContext(fs.readFileSync("attendance-rules.js", "utf8"), context);
+vm.runInContext(fs.readFileSync("rules/attendance-rules.js", "utf8"), context);
 const rules = context.StudylogAttendanceRules;
 
 assert.equal(rules.threshold, 0.75);

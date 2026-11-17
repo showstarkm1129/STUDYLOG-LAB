@@ -5,7 +5,7 @@ const { chromium } = require("playwright");
 
 const root = path.resolve(__dirname, "..");
 const prefix = "studylogQuickMemoV1:";
-const scripts = ["date-rules.js", "attendance-rules.js", "attendance-watch-rules.js", "digest-rules.js", "task-rules.js", "auto-sync-rules.js", "content.js"];
+const scripts = ["rules/date-rules.js", "rules/attendance-rules.js", "rules/attendance-watch-rules.js", "rules/digest-rules.js", "rules/task-rules.js", "rules/auto-sync-rules.js", "content.js"];
 const calendar = (startDate = "2026-09-28", headings = true) => `<table id="div-top-timetable1" data-start-date="${startDate}">
   ${headings ? '<thead><tr><th>時限</th><th>月曜日</th><th>火曜日</th><th>水曜日</th></tr></thead>' : ""}
   <tbody><tr><th>1限</th><td class="top-timetable-table-td"><a href="/lms/class/10019/">簿記</a></td><td class="top-timetable-table-td"><a href="/lms/class/10019/">簿記</a></td><td class="top-timetable-table-td"><a href="/lms/class/20019/">簿記</a></td></tr>
@@ -149,7 +149,6 @@ const portalCalendar = () => `<style>
     assert.equal(await dialog.locator(".studylog-memo-preview a").count(), 1, "javascript links render as text");
     assert.equal(await dialog.locator(".studylog-memo-preview a").getAttribute("rel"), "noopener noreferrer");
     await close();
-    assert.equal(await button("weekday:1").getAttribute("data-has-memo"), "true");
     await button("weekday:2").click();
     assert.equal(await input.inputValue(), "", "weekday notes do not leak into other days");
     await close();
@@ -158,7 +157,6 @@ const portalCalendar = () => `<style>
     await input.fill("**簿記共通**\n- [x] 電卓を用意");
     await close(); // Closing flushes the debounce immediately.
     await saved("course:10019", "**簿記共通**\n- [x] 電卓を用意");
-    assert.equal(await button("course:10019").last().getAttribute("data-has-memo"), "true");
     await button("course:10019").last().click();
     assert.equal(await dialog.locator(".studylog-memo-preview strong").innerText(), "簿記共通");
     assert.equal(await dialog.locator('.studylog-memo-preview input[type="checkbox"]').isChecked(), true);
@@ -171,7 +169,6 @@ const portalCalendar = () => `<style>
 
     await page.evaluate(markup => { document.querySelector("#div-top-timetable1").outerHTML = markup; }, calendar("2026-10-05"));
     await button("weekday:1").waitFor();
-    await page.waitForFunction(() => document.querySelector('.studylog-memo-button[data-memo-key="studylogQuickMemoV1:weekday:1"]')?.dataset.hasMemo === "true");
     await button("weekday:1").click();
     assert.equal(await input.inputValue(), mondayMemo, "the next Monday reuses the memo");
     await close();
@@ -181,7 +178,10 @@ const portalCalendar = () => `<style>
     await button("weekday:1").click();
     assert.equal(await input.inputValue(), mondayMemo, "notes survive a reload");
     await close();
-    assert.deepEqual(await page.evaluate(() => chrome.storage.local.get("studylogBridgeSnapshotV1").then(result => result.studylogBridgeSnapshotV1.timetableSlots.map(slot => [slot.date, slot.period, slot.courseName]))), originalDates, "memo controls do not contaminate date, period or course collection");
+    // 時間割は週をまたいで蓄積される（mergeTimetableSlots）ので、最初の週の分だけを比べる。
+    const collectedSlots = await page.evaluate(() => chrome.storage.local.get("studylogBridgeSnapshotV1").then(result => result.studylogBridgeSnapshotV1.timetableSlots.map(slot => [slot.date, slot.period, slot.courseName])));
+    assert.deepEqual(collectedSlots.filter(([date]) => date < "2026-10-05"), originalDates, "memo controls do not contaminate date, period or course collection");
+    assert(collectedSlots.every(([date, period, name]) => /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isInteger(period) && name && !/メモ/.test(name)), "no slot picks up memo control text");
     assert.match(page.url(), /\/lms\/$/, "memo editing keeps the calendar URL");
 
     // A second calendar tab receives changes without reloading.
@@ -199,7 +199,6 @@ const portalCalendar = () => `<style>
     await other.locator("[data-memo-retry]").waitFor({ state: "visible" });
     await input.fill("外部から新しい保存");
     await saved("course:10019", "外部から新しい保存");
-    await other.waitForFunction(() => document.querySelector('.studylog-memo-button[data-memo-key="studylogQuickMemoV1:course:10019"]')?.title.includes("外部から新しい保存"));
     assert.equal(await other.locator("#studylog-quick-memo textarea").inputValue(), "別タブで入力中の本文", "storage changes do not overwrite a dirty draft");
     await other.evaluate(() => { window.__memoFailSave = false; });
     await other.locator("[data-memo-retry]").click();
@@ -232,13 +231,12 @@ const portalCalendar = () => `<style>
     await saved("course:10019", "最後の本文");
     await page.evaluate(() => { window.__memoSaveDelay = 0; });
 
-    // Clearing a memo removes its marker everywhere.
+    // Clearing a memo empties it.
     await button("course:10019").first().click();
     await dialog.locator('[data-memo-mode="edit"]').click();
     await input.fill("");
     await close();
-    assert.equal(await button("course:10019").first().getAttribute("data-has-memo"), "false");
-    assert.equal(await button("course:10019").last().getAttribute("data-has-memo"), "false");
+    await saved("course:10019", "");
 
     // A calendar without heading cells still offers weekday memos above the table.
     await page.evaluate(markup => { document.querySelector("#div-top-timetable1").outerHTML = markup; }, calendar("2026-10-05", false));
@@ -344,8 +342,9 @@ const portalCalendar = () => `<style>
           if (button.left < bounds.left || button.right > bounds.right || button.top < bounds.top || button.bottom > bounds.bottom) errors.push(`cell ${index}: button escaped its cell`);
           if (Math.min(button.right,label.right) > Math.max(button.left,label.left) && Math.min(button.bottom,label.bottom) > Math.max(button.top,label.top)) errors.push(`cell ${index}: button overlaps course/continuation`);
           if (button.top < label.bottom + 4) errors.push(`cell ${index}: memo is not below the course name`);
-          if (button.width < 64 || button.height < 44) errors.push(`cell ${index}: memo target is too small`);
-          if (memo.textContent.trim() !== 'メモ') errors.push(`cell ${index}: memo has no visible label`);
+          const weekdayMemo = document.querySelector('.week-data > .studylog-memo-button').getBoundingClientRect();
+          if (button.width !== weekdayMemo.width || button.height !== weekdayMemo.height) errors.push(`cell ${index}: memo size differs from weekday memo`);
+          if (memo.textContent.trim() !== '' || !memo.querySelector('svg')) errors.push(`cell ${index}: memo is not an icon button`);
           if (getComputedStyle(memo).pointerEvents === 'none') errors.push(`cell ${index}: Tree Ivy disabled memo clicks`);
           for (const [x,y] of [[button.left+4,button.top+4], [button.right-4,button.bottom-4], [button.left+button.width/2,button.top+button.height/2]]) {
             if (x >= 0 && x < innerWidth && y >= 0 && y < innerHeight && document.elementFromPoint(x,y)?.closest('.studylog-memo-button') !== memo) errors.push(`cell ${index}: memo click target is covered`);

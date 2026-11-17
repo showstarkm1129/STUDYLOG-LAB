@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 
 const context = {};
 vm.createContext(context);
-vm.runInContext(fs.readFileSync("date-rules.js", "utf8"), context);
+vm.runInContext(fs.readFileSync("rules/date-rules.js", "utf8"), context);
 const rules = context.StudylogDateRules;
 const lesson = (value, academicYear = 2026) => rules.fromText(value, { academicYear, compact: true });
 

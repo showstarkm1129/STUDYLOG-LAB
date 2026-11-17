@@ -1,3 +1,6 @@
+import "./rules/attendance-watch-rules.js";
+import "./rules/download-rules.js";
+
 function isQuizUrl(value) {
   try {
     const url = new URL(value);
@@ -41,6 +44,228 @@ const ATTENDANCE_NOTIFICATION_PREFIX = "studylog-attendance-";
 const OFFSCREEN_DOCUMENT = "offscreen.html";
 const attendanceNotificationUrls = new Map();
 
+const PORTAL_ORIGIN = "https://portal.iwasaki.ac.jp";
+const ATTENDANCE_ALARM = "studylog-attendance-watch";
+const ATTENDANCE_SESSION_KEY = "studylogAttendanceWatchSessionV1";
+const ATTENDANCE_STATE_KEY = "studylogAttendanceWatchStateV1";
+const SNAPSHOT_KEY = "studylogBridgeSnapshotV1";
+const PREFS_KEY = "studylogDashboardPreferencesV1";
+const watchRules = globalThis.StudylogAttendanceWatchRules;
+let attendanceWork = Promise.resolve();
+function queueAttendanceWork(run) {
+  const next = attendanceWork.then(run);
+  attendanceWork = next.catch(() => {});
+  return next;
+}
+
+async function attendanceSession() {
+  return (await chrome.storage.session.get(ATTENDANCE_SESSION_KEY))[ATTENDANCE_SESSION_KEY] || null;
+}
+
+async function ensureAttendanceWatchAlarm(delayMs) {
+  const session = await attendanceSession();
+  const stored = await chrome.storage.local.get(PREFS_KEY);
+  const settings = watchRules.settings(stored[PREFS_KEY]);
+  if (!session || !settings.enabled || settings.mode === "screen") {
+    await chrome.alarms.clear(ATTENDANCE_ALARM);
+    return;
+  }
+  if (delayMs !== undefined || !(await chrome.alarms.get(ATTENDANCE_ALARM))) {
+    // 繰り返しも残し、通信途中にWorkerが終了しても次回の確認を失わない。
+    await chrome.alarms.create(ATTENDANCE_ALARM, {
+      when: Date.now() + Math.max(30 * 1000, delayMs || 60 * 1000),
+      periodInMinutes: 1
+    });
+  }
+}
+
+async function startAttendanceWatch(sender) {
+  const url = new URL(sender.url || sender.tab?.url || "about:blank");
+  if (!sender.tab || sender.frameId !== 0 || url.origin !== PORTAL_ORIGIN || !/^\/lms\/?$/.test(url.pathname)) {
+    return { ok: false };
+  }
+  const previous = await attendanceSession();
+  if (previous?.error) {
+    const stored = await chrome.storage.local.get(ATTENDANCE_STATE_KEY);
+    const state = stored[ATTENDANCE_STATE_KEY];
+    if (state?.blocks) {
+      for (const block of Object.values(state.blocks)) {
+        block.failures = 0;
+        block.backoffUntil = 0;
+      }
+      await chrome.storage.local.set({ [ATTENDANCE_STATE_KEY]: state });
+    }
+  }
+  await chrome.storage.session.set({ [ATTENDANCE_SESSION_KEY]: { startedAt: previous?.startedAt || new Date().toISOString() } });
+  await ensureAttendanceWatchAlarm(30 * 1000);
+  return { ok: true };
+}
+
+async function requestBackgroundAttendance(classId) {
+  if (!/^\d+$/.test(String(classId || ""))) throw new Error("科目を特定できませんでした。");
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 16 * 1000);
+  try {
+    const response = await fetch(`${PORTAL_ORIGIN}/lms/`, {
+      method: "POST",
+      credentials: "include",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+        "X-Requested-With": "XMLHttpRequest"
+      },
+      body: new URLSearchParams({ action: "glexa_modal_entry_form", class_id: String(classId), is_ajax: "1" }).toString(),
+      signal: controller.signal
+    });
+    if (!response.ok || response.redirected) throw new Error("受付状態を取得できません。スタログのトップページでログインを確認してください。");
+    let result;
+    try { result = await response.json(); }
+    catch { throw new Error("想定と違う応答です。スタログのトップページでログインを確認してください。"); }
+    // ログインHTML、失敗応答、配列などを空の受付状態として扱わない。
+    if (![true, 1, "1"].includes(result?.success) || !result.data || typeof result.data !== "object" || Array.isArray(result.data)
+      || (result.data.is_accepted !== null && typeof result.data.is_accepted === "object")) {
+      throw new Error("受付状態を確認できません。スタログのトップページでログインを確認してください。");
+    }
+    const isAccepted = String(result.data.is_accepted ?? "");
+    return { isAccepted, screenState: watchRules.classifyEntry({ isAccepted, hasData: true }) };
+  } catch (error) {
+    if (controller.signal.aborted) throw new Error("受付状態の問い合わせが時間切れになりました。");
+    if (error instanceof TypeError) throw new Error("スタログに接続できません。通信環境を確認してください。");
+    throw error;
+  } finally { clearTimeout(timeout); }
+}
+
+async function viewingAttendanceCourse(classId) {
+  try {
+    const tabs = await chrome.tabs.query({ active: true, url: `${PORTAL_ORIGIN}/lms/class/*` });
+    for (const tab of tabs) {
+      const match = new URL(tab.url).pathname.match(/^\/lms\/class\/(?:grade\/)?(\d+)(?:\/|$)/);
+      if (match?.[1] === String(classId) && (await chrome.windows.get(tab.windowId)).focused) return true;
+    }
+  } catch { /* 確認中にタブが閉じられても、通知そのものは止めない。 */ }
+  return false;
+}
+
+function attendanceCourseName(snapshot, classId) {
+  return snapshot?.courses?.find((course) => String(course.classId) === String(classId))?.name
+    || snapshot?.timetableSlots?.find((slot) => String(slot.classId) === String(classId))?.courseName
+    || `科目 ${classId}`;
+}
+
+async function recordBackgroundAttendanceProbe(state, entry) {
+  // 診断の記録も残しながら、本番の通知済み状態を保存する。
+  const stored = await chrome.storage.local.get(ATTENDANCE_STATE_KEY);
+  const latest = stored[ATTENDANCE_STATE_KEY] || {};
+  await chrome.storage.local.set({
+    [ATTENDANCE_STATE_KEY]: {
+      ...latest,
+      blocks: state.blocks,
+      probes: [...(latest.probes || []), { at: new Date().toISOString(), ...entry }].slice(-60)
+    }
+  });
+}
+
+async function runBackgroundAttendanceWatch() {
+  let lease;
+  try {
+    const session = await attendanceSession();
+    const stored = await chrome.storage.local.get([SNAPSHOT_KEY, PREFS_KEY, ATTENDANCE_STATE_KEY]);
+    const settings = watchRules.settings(stored[PREFS_KEY]);
+    if (!session || !settings.enabled || settings.mode === "screen") {
+      await ensureAttendanceWatchAlarm();
+      return;
+    }
+    const snapshot = stored[SNAPSHOT_KEY] || {};
+    const state = { blocks: watchRules.prune(stored[ATTENDANCE_STATE_KEY]?.blocks, watchRules.isoDay(new Date())) };
+    const plan = watchRules.plan({ slots: snapshot.timetableSlots, periodTimes: watchRules.periodTimes, state: state.blocks, snoozedUntil: settings.snoozedUntil });
+    if (!plan.watching) return;
+    lease = await acquireAutoCollectionLease(60 * 1000);
+    if (!lease.granted) return;
+    const block = plan.block;
+    let result;
+    try {
+      result = await requestBackgroundAttendance(block.classId);
+      state.blocks[block.key] = watchRules.afterCheck(state.blocks[block.key], { ok: true });
+    } catch (error) {
+      state.blocks[block.key] = watchRules.afterCheck(state.blocks[block.key], { ok: false });
+      const detail = String(error.message).slice(0, 160);
+      await recordBackgroundAttendanceProbe(state, { classId: block.classId, blockKey: block.key, mode: "entry", outcome: "error", detail });
+      await chrome.storage.session.set({ [ATTENDANCE_SESSION_KEY]: { ...session, error: detail } });
+      return;
+    }
+    // 問い合わせ中の設定変更・今日の停止も通知前に反映する。
+    const latestPrefs = await chrome.storage.local.get(PREFS_KEY);
+    const current = watchRules.settings(latestPrefs[PREFS_KEY]);
+    const stillEnabled = current.enabled && current.mode === "entry" && current.snoozedUntil <= Date.now();
+    const open = result.screenState === "open" && stillEnabled;
+    if (open) {
+      const decision = watchRules.notification({
+        blockState: state.blocks[block.key],
+        viewingClass: await viewingAttendanceCourse(block.classId),
+        notifyWhileViewing: current.notifyWhileViewing,
+        channels: current.channels,
+        snoozedUntil: current.snoozedUntil
+      });
+      state.blocks[block.key].detectedAt = new Date().toISOString();
+      if (decision.notify) state.blocks[block.key].notifiedAt = state.blocks[block.key].detectedAt;
+      // 送信より先に保存し、Worker再起動やタブ再表示による二重通知を防ぐ。
+      await recordBackgroundAttendanceProbe(state, { classId: block.classId, blockKey: block.key, mode: "entry", screenState: result.screenState, outcome: "open" });
+      if (decision.notify) await announceAttendance({
+        channels: decision.channels,
+        courseName: attendanceCourseName(snapshot, block.classId),
+        periodLabel: `${block.periods.join("・")}限`,
+        url: `${PORTAL_ORIGIN}/lms/class/${block.classId}/`,
+        slackWebhookUrl: current.slackWebhookUrl,
+        discordWebhookUrl: current.discordWebhookUrl
+      });
+    } else {
+      await recordBackgroundAttendanceProbe(state, { classId: block.classId, blockKey: block.key, mode: "entry", screenState: result.screenState, outcome: "quiet" });
+    }
+    await chrome.storage.session.set({ [ATTENDANCE_SESSION_KEY]: { startedAt: session.startedAt } });
+    await ensureAttendanceWatchAlarm(Math.max(plan.intervalMs, plan.nextDelayMs));
+  } finally {
+    if (lease?.granted) await releaseAutoCollectionLease(lease.leaseId);
+  }
+}
+
+async function backgroundAttendanceProbe(classId) {
+  const result = await requestBackgroundAttendance(classId);
+  return { classId, background: true, entryCheck: { ok: true, state: result.screenState, isAccepted: result.isAccepted } };
+}
+
+async function rehearseBackgroundAttendance(classId) {
+  const probe = await requestBackgroundAttendance(classId);
+  const stored = await chrome.storage.local.get([SNAPSHOT_KEY, PREFS_KEY, ATTENDANCE_STATE_KEY]);
+  const snapshot = stored[SNAPSHOT_KEY] || {};
+  const settings = watchRules.settings(stored[PREFS_KEY]);
+  const scheduled = watchRules.blocks(snapshot.timetableSlots, watchRules.periodTimes, watchRules.isoDay(new Date())).find((block) => block.classId === String(classId));
+  const courseName = attendanceCourseName(snapshot, classId);
+  const decision = watchRules.notification({
+    viewingClass: await viewingAttendanceCourse(classId),
+    notifyWhileViewing: settings.notifyWhileViewing,
+    channels: settings.channels,
+    snoozedUntil: settings.snoozedUntil
+  });
+  if (decision.notify) await announceAttendance({
+    courseName: `【予行演習】${courseName}`,
+    periodLabel: scheduled ? `${scheduled.periods.join("・")}限` : "予行演習",
+    url: `${PORTAL_ORIGIN}/lms/class/${classId}/`,
+    channels: decision.channels,
+    slackWebhookUrl: settings.slackWebhookUrl,
+    discordWebhookUrl: settings.discordWebhookUrl
+  });
+  await recordBackgroundAttendanceProbe({ blocks: stored[ATTENDANCE_STATE_KEY]?.blocks || {} }, { classId, mode: "entry", screenState: probe.screenState, outcome: "rehearsal" });
+  return { ...probe, ...decision, courseName, scheduledToday: Boolean(scheduled) };
+}
+
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === ATTENDANCE_ALARM) queueAttendanceWork(runBackgroundAttendanceWatch).catch(() => {});
+});
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === "local" && changes[PREFS_KEY]) queueAttendanceWork(() => ensureAttendanceWatchAlarm(30 * 1000)).catch(() => {});
+});
+// sessionはブラウザ終了時に消える。前の起動のalarmが残っていても監視を再開しない。
+queueAttendanceWork(ensureAttendanceWatchAlarm).catch(() => {});
+
 async function hasPermission(query) {
   try {
     return await chrome.permissions.contains(query);
@@ -70,9 +295,10 @@ async function clearAttendanceBadge() {
 
 async function showAttendanceNotification({ courseName, periodLabel, url, silent, test }) {
   if (!chrome.notifications || !(await hasPermission({ permissions: ["notifications"] }))) return false;
-  const notificationId = `${ATTENDANCE_NOTIFICATION_PREFIX}${Date.now()}`;
+  const notificationId = `${ATTENDANCE_NOTIFICATION_PREFIX}${crypto.randomUUID()}`;
   attendanceNotificationUrls.set(notificationId, url);
   try {
+    await chrome.storage.session.set({ [notificationId]: url });
     await chrome.notifications.create(notificationId, {
       type: "basic",
       iconUrl: chrome.runtime.getURL("icons/studylog-128.png"),
@@ -85,6 +311,7 @@ async function showAttendanceNotification({ courseName, periodLabel, url, silent
     return true;
   } catch {
     attendanceNotificationUrls.delete(notificationId);
+    await chrome.storage.session.remove(notificationId);
     return false;
   }
 }
@@ -178,14 +405,21 @@ async function announceAttendance(message, { test = false } = {}) {
 
 if (chrome.notifications) {
   chrome.notifications.onClicked.addListener((notificationId) => {
-    const url = attendanceNotificationUrls.get(notificationId);
-    if (!url) return;
-    attendanceNotificationUrls.delete(notificationId);
-    chrome.notifications.clear(notificationId).catch(() => {});
-    clearAttendanceBadge().catch(() => {});
-    chrome.tabs.create({ url }).catch(() => {});
+    if (!notificationId.startsWith(ATTENDANCE_NOTIFICATION_PREFIX)) return;
+    chrome.storage.session.get(notificationId).then(async (stored) => {
+      const url = stored[notificationId] || attendanceNotificationUrls.get(notificationId);
+      if (!url) return;
+      await chrome.tabs.create({ url });
+      await chrome.notifications.clear(notificationId);
+      await clearAttendanceBadge();
+      attendanceNotificationUrls.delete(notificationId);
+      await chrome.storage.session.remove(notificationId);
+    }).catch(() => {});
   });
-  chrome.notifications.onClosed.addListener((notificationId) => attendanceNotificationUrls.delete(notificationId));
+  chrome.notifications.onClosed.addListener((notificationId) => {
+    attendanceNotificationUrls.delete(notificationId);
+    if (notificationId.startsWith(ATTENDANCE_NOTIFICATION_PREFIX)) chrome.storage.session.remove(notificationId).catch(() => {});
+  });
 }
 
 chrome.action.onClicked.addListener((tab) => {
@@ -194,7 +428,115 @@ chrome.action.onClicked.addListener((tab) => {
   openDashboard().catch(() => {});
 });
 
+// 配布物の一括保存・小テストのCSV保存は、Chromeの既定のダウンロードフォルダーの下へ chrome.downloads で保存する。
+// 1件ずつ順に処理し、Chrome が決めた名前（Content-Disposition）に命名規則を当ててから保存する。
+const DownloadRules = globalThis.StudylogDownloadRules;
+let downloadTail = Promise.resolve();
+let activeDownload = null;
+
+function queueDownload(task) {
+  const run = downloadTail.then(task, task);
+  downloadTail = run.catch(() => {});
+  return run;
+}
+
+async function runDownload(request) {
+  const directory = DownloadRules.joinPath(request.directory || []);
+  const fixedName = request.filename ? DownloadRules.limitName(DownloadRules.safeName(request.filename)) : "";
+  const job = { id: null, error: "", canceled: false };
+  activeDownload = job;
+  const terminal = new Map();
+  let finish;
+  const done = new Promise((resolve) => { finish = resolve; });
+  const onChanged = (delta) => {
+    const state = delta.state?.current;
+    const danger = delta.danger?.current;
+    let result = null;
+    if (state === "complete") result = { state };
+    else if (state === "interrupted") result = { state, error: delta.error?.current || "" };
+    // 危険なファイルとして保留されると完了しないため、利用者に任せて次へ進む。
+    else if (danger && !["safe", "accepted"].includes(danger)) result = { state: "dangerous", error: danger };
+    if (!result) return;
+    terminal.set(delta.id, result);
+    if (delta.id === job.id) finish(result);
+  };
+  const onDetermine = (item, suggest) => {
+    if (item.byExtensionId !== chrome.runtime.id || job.named || (job.id !== null && item.id !== job.id)) { suggest(); return; }
+    job.named = true;
+    if (request.rejectHtml && DownloadRules.isUnexpectedHtml({ mime: item.mime, fallback: request.fallbackName })) {
+      job.error = DownloadRules.HTML_ERROR;
+      suggest();
+      chrome.downloads.cancel(item.id).catch(() => {});
+      return;
+    }
+    const name = fixedName || DownloadRules.withPrefix(request.prefix, DownloadRules.chooseName({ suggested: item.filename, url: item.finalUrl || item.url, fallback: request.fallbackName }));
+    suggest({ filename: [directory, name].filter(Boolean).join("/"), conflictAction: "uniquify" });
+  };
+  chrome.downloads.onChanged.addListener(onChanged);
+  chrome.downloads.onDeterminingFilename.addListener(onDetermine);
+  try {
+    job.id = await chrome.downloads.download({
+      url: request.url,
+      ...(fixedName ? { filename: [directory, fixedName].filter(Boolean).join("/") } : {}),
+      conflictAction: "uniquify",
+      saveAs: false
+    });
+    if (job.canceled) chrome.downloads.cancel(job.id).catch(() => {});
+    if (terminal.has(job.id)) finish(terminal.get(job.id));
+    const result = await done;
+    if (result.state === "complete") {
+      const [item] = await chrome.downloads.search({ id: job.id });
+      return { ok: true, id: job.id, filename: String(item?.filename || "").split(/[\\/]/).pop() };
+    }
+    if (result.state === "dangerous") return { ok: false, id: job.id, error: "Chromeが確認待ちにしました。Chromeのダウンロード一覧で保存を許可してください。" };
+    return { ok: false, id: job.id, canceled: job.canceled, error: job.error || DownloadRules.errorMessage(result.error) };
+  } catch (error) {
+    return { ok: false, error: `保存を開始できませんでした。${error?.message || error}` };
+  } finally {
+    chrome.downloads.onChanged.removeListener(onChanged);
+    chrome.downloads.onDeterminingFilename.removeListener(onDetermine);
+    if (activeDownload === job) activeDownload = null;
+  }
+}
+
+function cancelDownload() {
+  const job = activeDownload;
+  if (!job) return;
+  job.canceled = true;
+  if (job.id !== null) chrome.downloads.cancel(job.id).catch(() => {});
+}
+
+// File System Access API で保存していたころの共有状態は使わないため消す。
+chrome.runtime.onInstalled?.addListener(() => {
+  chrome.storage.local.remove("studylogSavePermissionV1").catch(() => {});
+});
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message?.type === "studylog-bridge:download") {
+    queueDownload(() => runDownload(message)).then(sendResponse, (error) => sendResponse({ ok: false, error: String(error?.message || error) }));
+    return true;
+  }
+  if (message?.type === "studylog-bridge:download-cancel") cancelDownload();
+  if (message?.type === "studylog-bridge:download-show") {
+    (Number.isInteger(message.id) ? Promise.resolve(chrome.downloads.show(message.id)) : Promise.resolve(chrome.downloads.showDefaultFolder())).catch(() => {});
+  }
+  if (message?.type === "studylog-bridge:download-settings") chrome.tabs.create({ url: "chrome://settings/downloads" }).catch(() => {});
+  if (message?.type === "studylog-bridge:attendance-start") {
+    queueAttendanceWork(() => startAttendanceWatch(sender)).then(sendResponse, () => sendResponse({ ok: false }));
+    return true;
+  }
+  if (message?.type === "studylog-bridge:attendance-status") {
+    attendanceSession().then((session) => sendResponse({ active: Boolean(session), error: session?.error || "" }), () => sendResponse({ active: false }));
+    return true;
+  }
+  if (message?.type === "studylog-bridge:attendance-background-probe") {
+    backgroundAttendanceProbe(message.classId).then((result) => sendResponse({ ok: true, result }), (error) => sendResponse({ ok: false, error: error.message }));
+    return true;
+  }
+  if (message?.type === "studylog-bridge:attendance-background-rehearse") {
+    queueAttendanceWork(() => rehearseBackgroundAttendance(message.classId)).then((result) => sendResponse({ ok: true, result }), (error) => sendResponse({ ok: false, error: error.message }));
+    return true;
+  }
   if (message?.type === "studylog-bridge:open-dashboard") openDashboard(message.view).catch(() => {});
   if (message?.type === "studylog-bridge:page-mode" && sender.tab?.id) {
     const action = message.quiz ? chrome.action.disable(sender.tab.id) : chrome.action.enable(sender.tab.id);

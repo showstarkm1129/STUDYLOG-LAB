@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 
 const context = { Date, Math, URL };
 context.globalThis = context;
-vm.runInNewContext(fs.readFileSync("attendance-watch-rules.js", "utf8"), context);
+vm.runInNewContext(fs.readFileSync("rules/attendance-watch-rules.js", "utf8"), context);
 const rules = context.StudylogAttendanceWatchRules;
 
 const periodTimes = {
@@ -71,6 +71,9 @@ assert.deepEqual([...rules.notification({ channels: { discord: true } }).channel
 const viewing = rules.notification({ viewingClass: true, channels: { desktop: true, sound: true, slack: true } });
 assert.deepEqual([...viewing.channels], ["badge"], "no sound while the student is already on the course page");
 assert.equal(viewing.quiet, true);
+const viewingWithNotifications = rules.notification({ viewingClass: true, notifyWhileViewing: true, channels: { desktop: true, sound: true, slack: true, discord: true } });
+assert.deepEqual([...viewingWithNotifications.channels], ["badge", "desktop", "sound", "slack", "discord"], "the setting keeps every notification channel active while viewing");
+assert.equal(viewingWithNotifications.quiet, false);
 assert.equal(rules.notification({ blockState: { notifiedAt: "x" }, channels: { desktop: true } }).notify, false);
 assert.equal(rules.notification({ snoozedUntil: Date.now() + 1000, channels: { desktop: true } }).notify, false);
 assert.deepEqual([...rules.notification({ channels: {} }).channels], ["badge"], "the badge is always available");
