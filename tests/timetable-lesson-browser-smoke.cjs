@@ -195,9 +195,11 @@ const snapshot = {
     assert.equal(new URL(page.url()).searchParams.get("studylogDate"), "2026-11-13");
     assert.equal(new URL(page.url()).searchParams.get("studylogOpenLesson"), null);
 
-    // Ctrl+クリックは新しいタブで授業回を開く。
+    // Ctrl+クリック（macOSではCmd+クリック）は新しいタブで授業回を開く。
+    // macOSのChromeはControl+クリックをコンテキストメニューとして扱い、clickを発火しない。
     await visitTop();
-    const [popup] = await Promise.all([page.waitForEvent("popup"), page.click("#wed", { modifiers: ["Control"] })]);
+    const newTabModifier = process.platform === "darwin" ? "Meta" : "Control";
+    const [popup] = await Promise.all([page.waitForEvent("popup"), page.click("#wed", { modifiers: [newTabModifier] })]);
     await popup.waitForURL("**/lms/class/**");
     assert.equal(new URL(popup.url()).pathname, "/lms/class/10183/150111/");
     assert.equal(new URL(page.url()).pathname, "/lms/");
