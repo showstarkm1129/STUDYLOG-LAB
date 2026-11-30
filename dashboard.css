@@ -1017,3 +1017,38 @@ kbd { background: var(--surface-strong); border: 1px solid var(--line); border-r
   .feedback-task-row { grid-template-columns: auto minmax(0, 1fr); }
   .feedback-task-row > .completion-state { justify-items: start; }
 }
+
+/* 授業回ごとの状況・行の左右で操作を分ける */
+.task-row.has-lesson-pick { grid-template-columns: auto minmax(88px, auto) minmax(0, 1fr) auto auto auto; }
+.task-row.lesson-row { align-items: start; grid-template-columns: auto minmax(0, 1fr) auto auto auto; }
+.lesson-row > .task-check, .lesson-row > .lesson-state, .lesson-row > .task-actions, .lesson-row > .lesson-pick { align-self: center; }
+[data-split-row] { cursor: pointer; position: relative; }
+[data-split-row]::after { border-radius: inherit; content: ""; inset: 0; pointer-events: none; position: absolute; transition: background 120ms; }
+[data-split-row][data-hover-half="left"]::after { background: linear-gradient(to right, color-mix(in srgb, var(--icon-ink) 9%, transparent) 50%, transparent 50%); }
+[data-split-row][data-hover-half="right"]::after { background: linear-gradient(to right, transparent 50%, color-mix(in srgb, var(--brand) 13%, transparent) 50%); }
+.task-row.is-picked { border-color: var(--brand); box-shadow: inset -4px 0 0 var(--brand); }
+.lesson-pick { align-items: center; display: inline-flex; gap: 6px; justify-content: flex-end; min-width: 60px; }
+.lesson-pick input { accent-color: var(--brand); cursor: pointer; height: 18px; margin: 0; width: 18px; }
+.lesson-download-button { align-items: center; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; color: var(--icon-ink); cursor: pointer; display: inline-flex; height: 32px; justify-content: center; padding: 0; width: 32px; }
+.lesson-download-button svg { fill: none; height: 18px; stroke: currentColor; stroke-width: 1.7; width: 18px; }
+.lesson-download-button:hover { background: var(--brand-soft); border-color: var(--brand); color: var(--brand); }
+.lesson-download-button:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.lesson-reports { display: grid; gap: 4px; list-style: none; margin: 6px 0 0; padding: 0; }
+.lesson-reports li { align-items: center; display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.lesson-reports .kind-pill, .lesson-reports .status-pill, .lesson-reports [class$="-pill"] { font-size: 11px; }
+.lesson-report-title { flex: 1 1 160px; font-size: 13px; min-width: 0; overflow-wrap: anywhere; }
+.lesson-report-title a { color: inherit; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
+.lesson-report-title a:hover { text-decoration-color: currentColor; }
+.lesson-state { color: var(--muted); font-size: 12px; font-weight: 700; white-space: nowrap; }
+.lesson-state.is-pending { color: var(--brand); }
+.lesson-save-bar { align-items: center; border: 1px dashed var(--line); border-radius: 11px; color: var(--muted); display: flex; flex-wrap: wrap; font-size: 13px; gap: 8px 12px; margin: 0 0 10px; padding: 8px 12px; }
+.lesson-save-bar.has-selection { background: var(--brand-soft); border-color: var(--brand); border-style: solid; color: inherit; font-weight: 700; }
+@media (max-width: 920px) {
+  .task-row.has-lesson-pick, .task-row.lesson-row { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .task-row.has-lesson-pick > .lesson-pick { grid-column: 3; grid-row: 1 / span 4; align-self: center; }
+  .task-row.lesson-row > .task-check { grid-row: 1 / span 3; align-self: start; }
+  .task-row.lesson-row > .row-main, .task-row.lesson-row > .lesson-state, .task-row.lesson-row > .task-actions { grid-column: 2; justify-self: start; }
+}
+@media (max-width: 760px) {
+  .task-row.has-lesson-pick > :last-child { display: inline-flex; }
+}

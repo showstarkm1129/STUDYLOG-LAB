@@ -8,6 +8,8 @@
   const Rules = globalThis.StudylogDownloadRules;
   const safeName = value => Rules.safeName(value);
   let active;
+  // リンクを解決するスタログのオリジン。ダッシュボード（拡張機能のページ）から開くときは helpers.origin で渡す。
+  let ORIGIN = location.origin;
   // File System Access API で保存していたころの保存先の記憶は使わないため消す。
   try { indexedDB.deleteDatabase("studylog-bulk-download"); } catch { /* 消せなくても保存には影響しない。 */ }
 
@@ -28,14 +30,14 @@
         const url = new URL(link.getAttribute("href"), baseUrl);
         const key = url.searchParams.get("fileKey");
         const label = fileLabel(link);
-        if (url.origin === location.origin && url.pathname === "/portal/lmsinc/gxFileView.php" && key && label && !names.has(key)) names.set(key, label);
+        if (url.origin === ORIGIN && url.pathname === "/portal/lmsinc/gxFileView.php" && key && label && !names.has(key)) names.set(key, label);
       } catch { /* 無効なリンクは対象外。 */ }
     }
     const items = new Map();
     for (const link of links) {
       try {
         const url = new URL(link.getAttribute("href"), baseUrl);
-        if (url.origin !== location.origin || !/^https?:$/.test(url.protocol)) continue;
+        if (url.origin !== ORIGIN || !/^https?:$/.test(url.protocol)) continue;
         if (/\/(?:quiz|report|survey)\//i.test(url.pathname)) continue;
         const downloadable = link.hasAttribute("download") || /\/lms\/(?:file|download)\//i.test(url.pathname)
           || /\/lms\/content\/\d+\/(?:file|download)\//i.test(url.pathname)
@@ -67,8 +69,8 @@
         const url = new URL(href, baseUrl);
         if (!/^https?:$/.test(url.protocol)) return;
         if (/\/portal\/lmsinc\/gxFileView\.php$/i.test(url.pathname)) return;
-        const wrapper = url.origin === location.origin && /\/lms\/content\/\d+\/(?:url|link)\//i.test(url.pathname);
-        if (url.origin === location.origin && !wrapper) return;
+        const wrapper = url.origin === ORIGIN && /\/lms\/content\/\d+\/(?:url|link)\//i.test(url.pathname);
+        if (url.origin === ORIGIN && !wrapper) return;
         if (items.has(url.href)) return;
         title = !title || /^https?:\/\//i.test(title) ? url.hostname : title;
         items.set(url.href, { url: url.href, title, filename: `${safeName(title.replace(/\.(?:url|html)$/i, ""))}.html`, kind: wrapper ? "url-page" : "url" });
@@ -208,23 +210,29 @@
 
   async function open(anchor, scope, snapshot, helpers) {
     close();
+    ORIGIN = helpers.origin || location.origin;
     const yearItems = items => array(items).filter(item => !item.academicYear || Number(item.academicYear) === helpers.academicYear);
     const slots = unique([...yearItems(snapshot.timetableSlots), ...helpers.slots], item => `${item.date}:${item.classId}:${item.period}`);
     const directories = yearItems(snapshot.directories);
+    // ダッシュボードの授業回一覧から開いた場合は、指定された授業回だけを取得する。日付・科目・授業回の手順は使わない。
+    const lessonScope = scope.lessons ? unique(array(scope.lessons).filter(item => item.classId && item.directoryId).map(item => ({
+      classId: String(item.classId), directoryId: String(item.directoryId), title: item.title || "",
+      date: StudylogDateRules.validIsoDate(item.date) ? item.date : "@undated"
+    })), item => `${item.classId}:${item.directoryId}`) : null;
     const scheduledDates = [...new Set(slots.filter(item => item.classId === scope.classId && item.directoryId === scope.directoryId && StudylogDateRules.validIsoDate(item.date)).map(item => item.date))];
     const currentDate = scope.date || directories.find(item => item.classId === scope.classId && item.directoryId === scope.directoryId)?.lessonDate
       || (scheduledDates.length === 1 ? scheduledDates[0] : undefined);
-    const initialDate = currentDate || "@current";
-    const dates = new Set([initialDate]);
+    const initialDate = lessonScope ? lessonScope[0]?.date || "@undated" : currentDate || "@current";
+    const dates = new Set(lessonScope ? lessonScope.map(item => item.date) : [initialDate]);
     const courses = unique([...yearItems(snapshot.courses), ...slots.map(item => ({ classId: item.classId, name: item.courseName })), ...(scope.classId ? [{ classId: scope.classId, name: helpers.courseName(scope.classId) }] : [])].filter(item => item.classId), item => item.classId);
-    const initialClasses = scope.classId ? [scope.classId] : slots.filter(item => item.date === scope.date).map(item => item.classId);
+    const initialClasses = lessonScope ? lessonScope.map(item => item.classId) : scope.classId ? [scope.classId] : slots.filter(item => item.date === scope.date).map(item => item.classId);
     const classes = new Set(initialClasses);
     const courseName = classId => slots.find(item => item.classId === classId && item.courseName)?.courseName || helpers.courseName(classId);
     const dialog = document.createElement("dialog");
     dialog.id = "studylog-bulk-download";
     dialog.setAttribute("aria-labelledby", "studylog-download-title");
     dialog.innerHTML = `
-      <header><div><p class="studylog-download-kicker">HANDOUT QUEST / PAPER EDITION</p><h2 id="studylog-download-title">${scope.directoryId ? "この回の配布物を保存" : "配布物を一括保存"}</h2></div><button type="button" data-close aria-label="閉じる">×</button></header>
+      <header><div><p class="studylog-download-kicker">HANDOUT QUEST / PAPER EDITION</p><h2 id="studylog-download-title">${lessonScope ? lessonScope.length === 1 ? "この回の配布物を保存" : `選択した${lessonScope.length}回の配布物を保存` : scope.directoryId ? "この回の配布物を保存" : "配布物を一括保存"}</h2></div><button type="button" data-close aria-label="閉じる">×</button></header>
       <nav aria-label="一括保存の手順" class="studylog-download-steps">${["日付", "科目", "授業回", "配布物", "保存先"].map((label, index) => `<button type="button" data-step="${index}"><span>${index + 1}</span>${label}</button>`).join("")}</nav>
       <p data-selection-summary class="studylog-download-summary"></p>
       <div class="studylog-download-next"><p data-next role="status" aria-live="polite"></p></div>
@@ -253,14 +261,14 @@
       <p role="status" aria-live="polite" data-status></p><details data-error-details hidden><summary>取得・保存の詳細</summary><ul data-errors></ul></details>
       <footer><button type="button" data-back hidden>戻る</button><span data-count></span><button type="button" data-cancel hidden>処理を中止</button><button type="button" data-forward>科目へ進む</button><button type="button" data-save hidden disabled>選択した配布物を保存</button></footer>`;
     document.documentElement.append(dialog);
-    const state = { dialog, anchor, dates, classes, step: scope.directoryId ? 3 : 0, items: [], lessons: [], directoryCache: new Map(), roundChoices: new Map(), pendingRounds: [], lastDownloadId: null, busy: false, loaded: false, completed: false };
+    const state = { dialog, anchor, dates, classes, step: scope.directoryId || lessonScope ? 3 : 0, items: [], lessons: [], directoryCache: new Map(), roundChoices: new Map(), pendingRounds: [], lastDownloadId: null, busy: false, loaded: false, completed: false };
     active = state;
     const query = selector => dialog.querySelector(selector);
     const status = message => { query("[data-status]").textContent = message; };
     const selected = () => state.items.filter(item => item.selected);
     const groupKey = item => query("[data-group]").value === "course" ? item.classId : item.date;
     const groupLabel = key => query("[data-group]").value === "course" ? courseName(key) : key === "@current" ? "日付未確認" : key;
-    const dateLabel = date => date === "@current" ? "現在の授業（日付未確認）" : new Intl.DateTimeFormat("ja-JP", { year: "numeric", month: "numeric", day: "numeric", weekday: "short", timeZone: "UTC" }).format(new Date(`${date}T00:00:00Z`));
+    const dateLabel = date => date === "@current" ? "現在の授業（日付未確認）" : date === "@undated" ? "日付未確認" : new Intl.DateTimeFormat("ja-JP", { year: "numeric", month: "numeric", day: "numeric", weekday: "short", timeZone: "UTC" }).format(new Date(`${date}T00:00:00Z`));
     const folderName = () => query("[data-folder-input]").value.trim();
     // ダウンロードフォルダーの中の保存先。例: スタログ/数学_101/
     const directoryOf = item => {
@@ -270,7 +278,7 @@
     };
     const prefixOf = item => {
       const mode = query("[data-naming]").value;
-      return [mode.includes("date") && item.date !== "@current" ? item.date : "", mode.includes("course") ? safeName(courseName(item.classId)).slice(0, 80) : ""].filter(Boolean).join("_");
+      return [mode.includes("date") && StudylogDateRules.validIsoDate(item.date) ? item.date : "", mode.includes("course") ? safeName(courseName(item.classId)).slice(0, 80) : ""].filter(Boolean).join("_");
     };
     const saveName = (item, filename = item.filename) => Rules.withPrefix(prefixOf(item), filename);
     const update = () => {
@@ -282,7 +290,7 @@
       dialog.querySelectorAll("[data-page]").forEach(el => { el.hidden = Number(el.dataset.page) !== state.step; });
       let stepNumber = 0;
       dialog.querySelectorAll("[data-step]").forEach(el => {
-        el.hidden = el.dataset.step === "2" && !state.pendingRounds.length;
+        el.hidden = (el.dataset.step === "2" && !state.pendingRounds.length) || (lessonScope && Number(el.dataset.step) < 3);
         if (!el.hidden) el.querySelector("span").textContent = ++stepNumber;
         if (Number(el.dataset.step) === state.step) el.setAttribute("aria-current", "step"); else el.removeAttribute("aria-current");
       });
@@ -293,7 +301,7 @@
       query("[data-path-preview]").textContent = ["ダウンロード", ...(count ? directoryOf(selected()[0]) : [folderName()]).map(name => String(name || "").trim()).filter(Boolean).map(name => Rules.safeName(name, "_"))].join(" / ");
       query("[data-show-folder]").hidden = state.lastDownloadId === null;
       query("[data-url-note]").hidden = !selected().some(item => item.kind === "url");
-      query("[data-back]").hidden = state.step === 0;
+      query("[data-back]").hidden = state.step === 0 || (lessonScope && state.step === 3);
       query("[data-forward]").hidden = state.step === 4;
       query("[data-save]").hidden = state.step !== 4;
       query("[data-forward]").textContent = ["科目へ進む", "授業回・配布物を確認", "配布物へ進む", "保存先へ進む"][state.step] || "";
@@ -338,7 +346,8 @@
     const dateCourses = date => new Set([
       ...slots.filter(item => item.date === date).map(item => item.classId),
       ...[...directories, ...[...state.directoryCache.values()].flat()].filter(item => item.lessonDate === date).map(item => item.classId),
-      ...(scope.classId && date === initialDate ? [scope.classId] : [])
+      ...(scope.classId && date === initialDate ? [scope.classId] : []),
+      ...(lessonScope || []).filter(item => item.date === date).map(item => item.classId)
     ].filter(Boolean));
     const renderCourses = (selectNew = false) => {
       const previous = new Set([...dialog.querySelectorAll("[data-class]")].map(input => input.dataset.class));
@@ -419,8 +428,9 @@
       const lessons = [];
       status("日付に対応する授業と配布物を取得しています…");
       try {
-        if (scope.directoryId && classes.has(scope.classId) && dates.has(initialDate)) targets.push({ ...scope, date: initialDate });
-        for (const classId of classes) {
+        if (lessonScope) targets.push(...lessonScope);
+        else if (scope.directoryId && classes.has(scope.classId) && dates.has(initialDate)) targets.push({ ...scope, date: initialDate });
+        for (const classId of lessonScope ? [] : classes) {
           if (signal.aborted) break;
           // 授業回から開いた場合、同日の別の回を初期対象に混ぜない。
           const isCurrentRound = date => scope.directoryId && classId === scope.classId && date === initialDate;
@@ -470,12 +480,12 @@
           const lesson = { ...target, message: "" };
           lessons.push(lesson);
           try {
-            const onPage = helpers.context.classId === target.classId && helpers.context.directoryId === target.directoryId;
+            const onPage = location.origin === ORIGIN && helpers.context.classId === target.classId && helpers.context.directoryId === target.directoryId;
             const doc = onPage ? document : new DOMParser().parseFromString(await helpers.fetchMaterials(target.classId, target.directoryId, signal), "text/html");
             if (signal.aborted) break;
             if (doc.querySelector('input[type="password"]')) throw new Error("スタログに再ログインしてください。");
             const onError = error => { lesson.message = "一部の配布物を取得できませんでした。再取得できます。"; errors.push(`${target.date} ${courseName(target.classId)}: ${error}`); };
-            const baseUrl = new URL(href, location.origin).href;
+            const baseUrl = new URL(href, ORIGIN).href;
             const materialItems = [...await resolveFileItems(doc, baseUrl, signal, onError), ...await resolveUrlItems(doc, baseUrl, signal, onError)];
             for (const item of materialItems) {
               const key = `${target.date}:${target.classId}:${item.url}`;
@@ -621,9 +631,9 @@
     // フォルダー分けを使っている人だけ、最初から開いておく。
     query("[data-folder-options]").open = Boolean(folderName()) || query("[data-group]").value !== "none";
     update();
-    if (scope.directoryId) await load();
+    if (scope.directoryId || lessonScope) await load();
     else scheduleLoad();
   }
 
-  globalThis.StudylogBulkDownload = { render, clear };
+  globalThis.StudylogBulkDownload = { render, clear, open };
 })();
