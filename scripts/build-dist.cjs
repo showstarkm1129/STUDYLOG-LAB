@@ -1,7 +1,13 @@
 #!/usr/bin/env node
-// 拡張機能の配布用フォルダ dist/studylog-bridge/ を作る。
+// 拡張機能の配布用フォルダ dist/studylog-bridge/ と zip を作る。
 // manifest.json と拡張ページから参照をたどり、実際に使うファイルだけをコピーする。
 // 参照先が存在しない場合は失敗する。
+//
+// 使い方:
+//   npm run package                     … フォルダと zip を作る（node scripts/build-dist.cjs と同じ）
+//   npm run build                       … フォルダだけ作る（--no-zip）
+//   scripts/build-dist.command          … macOS でダブルクリックして zip を作る
+//   scripts/build-dist.cmd              … Windows でダブルクリックして zip を作る
 "use strict";
 
 const fs = require("fs");
@@ -121,7 +127,18 @@ function collectFiles() {
   return [...files].sort();
 }
 
+// コミットしていない変更も配布物に入るため、あれば知らせる（止めはしない）。
+function warnUncommitted() {
+  try {
+    const status = execFileSync("git", ["status", "--porcelain", "--untracked-files=no"], { cwd: ROOT, encoding: "utf8" }).trimEnd();
+    if (status) console.warn(`注意: コミットしていない変更があります。この状態のまま配布物に入ります。\n${status.split("\n").map((l) => `  ${l}`).join("\n")}`);
+  } catch {
+    // git が無い環境では確認しない。
+  }
+}
+
 function main() {
+  warnUncommitted();
   const files = collectFiles();
   fs.rmSync(OUT, { recursive: true, force: true });
   for (const file of files) {
@@ -132,7 +149,7 @@ function main() {
   const total = files.reduce((sum, f) => sum + fs.statSync(path.join(ROOT, f)).size, 0);
   console.log(`dist/studylog-bridge/ に ${files.length} ファイル (${(total / 1024).toFixed(0)} KB) をコピーしました。`);
 
-  if (process.argv.includes("--zip")) {
+  if (!process.argv.includes("--no-zip")) {
     const { version } = JSON.parse(fs.readFileSync(path.join(ROOT, "manifest.json"), "utf8"));
     const zip = path.join(OUT_DIR, `studylog-bridge-${version}.zip`);
     fs.rmSync(zip, { force: true });
@@ -144,6 +161,7 @@ function main() {
       execFileSync("zip", ["-r", "-q", zip, "."], { cwd: OUT, stdio: "inherit" });
     }
     console.log(`${path.relative(ROOT, zip)} (${(fs.statSync(zip).size / 1024).toFixed(0)} KB) を作りました。`);
+    console.log(`保存場所: ${zip}`);
   }
 }
 

@@ -47,3 +47,21 @@
 - カレンダーを凝視しなくても、次の授業を把握、移動も楽チン。[使い方](docs/course-navigation.md#次の授業を確認する)
 - Slack、DiscordのWebhookを使って出席コード受付開始時に通知を送信。トップページで時間割を取得したあとは、スタログのタブを閉じてもChrome終了まで監視を継続します。[使い方](docs/attendance-watch.md#使い方) / [Slack連携](docs/slack-link.md#利用者の手順) / [Discord連携](docs/discord-link.md#利用者の手順)
 - 科目画面で効率的なレイアウトに変更します。
+
+---
+
+## 配布用の zip を作る
+
+実行した時点のファイルから、拡張機能に必要なものだけを集めて `dist/studylog-bridge-{バージョン}.zip` を作ります（Node.js が必要です）。
+
+- macOS: Finder で `scripts/build-dist.command` をダブルクリック
+- Windows: エクスプローラーで `scripts/build-dist.cmd` をダブルクリック
+- ターミナル: `npm run package`（zip を作らずフォルダだけ作るときは `npm run build`）
+
+コミットしていない変更もそのまま入ります。配布前に `manifest.json` の `version` を上げてください。
+
+### 他の環境で読み込む
+
+1. zip を展開する
+2. Chrome で `chrome://extensions` を開き、「デベロッパー モード」をオンにする
+3. 「パッケージ化されていない拡張機能を読み込む」で、展開したフォルダを選ぶ
