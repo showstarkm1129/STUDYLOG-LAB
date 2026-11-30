@@ -49,8 +49,8 @@ const server = http.createServer((req, res) => {
     }, { snapshot, store });
     await page.goto(`http://127.0.0.1:${server.address().port}/dashboard.html?view=tasks&now=2026-11-10T08:00:00`);
     await page.click('[data-task-filter="feedback"]');
-    // 科目で絞り込む（課題一覧の絞り込みとは別に覚える）。
-    await page.selectOption('[data-task-view-select="feedbackCourse"]', "1");
+    // 科目で絞り込む（絞り込みは課題ページの全項目で共通）。
+    await page.selectOption('[data-task-view-select="course"]', "1");
     const inbox = page.locator('[data-dashboard-card="pending-overview"]');
     const groups = async () => inbox.locator("details.task-group").evaluateAll((nodes) => nodes.map((node) => `${node.dataset.taskGroup}:${node.querySelectorAll(".task-row").length}`));
     assert.deepEqual(await groups(), ["feedback:unread:1", "feedback:read:1", "feedback:waiting:1"]);
@@ -80,13 +80,15 @@ const server = http.createServer((req, res) => {
     await inbox.locator("[data-feedback-read-all]").click();
     assert.deepEqual(await groups(), ["feedback:read:2", "feedback:waiting:1"]);
     assert.equal(await page.locator('[data-task-filter="feedback"]').innerText(), "返信 1", "another course's unread reply stays unread");
-    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("studylogDashboardPreferencesV1")).taskView.course), "", "the task list filter is untouched");
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("studylogDashboardPreferencesV1")).taskView.course), "1", "the reply tab shares the task list filter");
+    await page.click('[data-task-filter="pending"]');
+    assert.equal(await page.locator('[data-task-view-select="course"]').inputValue(), "1", "the same course filter is kept on the other tabs");
 
     // 再読み込み後も手動の印と絞り込みが残る。解除すると全科目に戻る。
     await page.reload();
     await page.click('[data-task-filter="feedback"]');
     assert.deepEqual(await groups(), ["feedback:read:2", "feedback:waiting:1"]);
-    await inbox.locator("[data-feedback-view-reset]").click();
+    await inbox.locator("[data-task-view-reset]").click();
     assert.deepEqual(await groups(), ["feedback:unread:1", "feedback:read:2", "feedback:waiting:1"]);
     assert.match(await inbox.locator(".task-view-note").innerText(), /^11\/10/);
     assert.deepEqual(errors, []);

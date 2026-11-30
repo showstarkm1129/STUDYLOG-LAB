@@ -5,6 +5,9 @@
   const PREFS_KEY = "studylogDashboardPreferencesV1";
   const AUTO_COLLECT_STATE_KEY = "studylogBridgeAutoCollectV1";
   const PORTAL_ORIGIN = "https://portal.iwasaki.ac.jp";
+  // 課題ページの項目のうち、日付別・科目別の区切りを持つもの。授業回は最初から科目別にする。
+  const TASK_GROUPED_TABS = Object.freeze(["lessons", "pending", "manual", "not-required"]);
+  const TASK_TAB_DEFAULT_GROUPS = Object.freeze({ lessons: "course", pending: "date", manual: "date", "not-required": "date" });
   const BUILTIN_PAGES = StudylogDashboardLayout.BUILTIN_PAGES;
   const SIZE_SPECS = StudylogDashboardLayout.SIZE_SPECS;
   const DASHBOARD_ICONS = StudylogDashboardIcons.ICONS;
@@ -20,6 +23,7 @@
     "next-candidates": { name: "次に確認する候補", description: "今日の科目にある未対応の項目を、今日・最近過ぎたもの・近い日付の順に最大3件表示します。日付は実施日を使い、実施日が無い項目は授業日を使います。大サイズでは8件まで表示し、今日の科目だけで足りないときは「ほかの科目の未対応」で埋めます。" },
     "completion-ring": { name: "課題の整理率リング", description: "選択した今日の科目にある課題のうち、スタログで完了したもの・Dで60%以上のもの・手動完了を整理済みとして集計します。「対応不要」は分母から除きます。カードの幅に余裕があるときは、完了の内訳（スタログ上・D判定で補講・手動）も並べます。" },
     "attendance-alert": { name: "出席アラート", description: "出席と公欠を出席扱いとして全科目の割合をまとめ、欠席できる余裕が2回以下の科目数も示します。中サイズでは余裕の少ない3科目を並べ、押すと科目の詳細が開きます。必要出席数は総授業数の75%を生徒に有利な整数へ切り捨てます。" },
+    "lesson-overview": { name: "授業回ごとの状況", description: "未対応などで絞り込まず、取得済みの授業回を並べ、各回の課題とスタログ上の状態を表示します。最初は科目別に区切ります。「資料を保存」でその回の配布物をすべて選んだ保存画面が開きます。複数の回にチェックを入れて「選択した回の資料を保存」を押すと、まとめて保存できます。" },
     "pending-inbox": { name: "未完了インボックス", description: "スタログで未対応の課題やテストを一か所に集めた一覧です。日付別・科目別に区切り、昇順・降順や科目・種類・状態で絞り込めます。チェックで手動完了にでき、不要な項目は「対応不要」にして一覧と整理率から外せます。" },
     "absence-safety": { name: "欠席セーフティ残量", description: "各科目で今後あと何回休めるかを示します。必要出席数は総授業数の75%を切り捨て、公欠は出席扱い、休講は授業数に含めない前提です。" },
     "absence-simulator": { name: "欠席シミュレーター", description: "科目と今後休む回数を選ぶと、残りをすべて出席した場合の最終的な出席扱い率と、端数を生徒に有利にした必要出席数を満たすかを試算します。実際の出席記録は変更しません。" },
@@ -39,7 +43,7 @@
     lastPageId: "home",
     startPageId: "home",
     showPortalScheduleMemo: false,
-    taskView: { group: "date", order: "asc", course: "", kind: "", status: "", collapsed: {} },
+    taskView: { groups: { ...TASK_TAB_DEFAULT_GROUPS }, orders: {}, course: "", kind: "", status: "", collapsed: {} },
     attendanceWatch: {
       enabled: false,
       mode: "entry",
@@ -58,6 +62,7 @@
     prefs: { ...defaultPreferences },
     view: "home",
     taskFilter: "pending",
+    lessonSelection: new Set(),
     showArchivedAttendance: false,
     showArchivedCourses: false,
     simulatorCourseId: null,
@@ -114,17 +119,28 @@
     };
   }
 
+  // 科目・種類・状態の絞り込みは課題ページの全項目で共通にする。区切り方と並び順は項目ごとに覚える。
+  // 以前の group / order（全項目で共通だった値）は、授業回以外の項目の初期値として引き継ぐ。
   function normalizeTaskView(stored = {}) {
     const collapsed = stored?.collapsed && typeof stored.collapsed === "object"
-      ? Object.fromEntries(Object.entries(stored.collapsed).filter(([, value]) => typeof value === "boolean").slice(-200))
+      ? Object.fromEntries(Object.entries(stored.collapsed).filter(([, value]) => typeof value === "boolean").slice(-300))
       : {};
+    const legacyGroup = stored?.group === "course" ? "course" : "date";
+    const legacyOrder = stored?.order === "desc" ? "desc" : "asc";
+    const groups = {};
+    const orders = {};
+    TASK_GROUPED_TABS.forEach((tab) => {
+      const group = stored?.groups?.[tab];
+      const order = stored?.orders?.[tab];
+      groups[tab] = group === "course" || group === "date" ? group : stored?.group && tab !== "lessons" ? legacyGroup : TASK_TAB_DEFAULT_GROUPS[tab];
+      orders[tab] = order === "desc" || order === "asc" ? order : stored?.order && tab !== "lessons" ? legacyOrder : "asc";
+    });
     return {
-      group: stored?.group === "course" ? "course" : "date",
-      order: stored?.order === "desc" ? "desc" : "asc",
+      groups,
+      orders,
       course: String(stored?.course || ""),
       kind: String(stored?.kind || ""),
       status: String(stored?.status || ""),
-      feedbackCourse: String(stored?.feedbackCourse || ""),
       collapsed
     };
   }
@@ -477,7 +493,7 @@
     return `<span class="status-pill ${type}">${esc(report.status || "状態なし")}</span>`;
   }
 
-  function renderTaskRows(items, { limit = Infinity, showBadges = true } = {}) {
+  function renderTaskRows(items, { limit = Infinity, showBadges = true, lessonPick = false } = {}) {
     if (!items.length) return `<div class="empty-inline">該当する項目はありません。</div>`;
     return `<div class="task-list">${items.slice(0, limit).map((rawReport) => {
       const report = rawReport.context ? rawReport : enrichReport(rawReport);
@@ -492,14 +508,26 @@
       const contextLabel = report.context.date ? `${report.context.label} ${formatDate(report.context.date)}` : "日付なし";
       const actionLabel = manual ? "チェックを外して未整理へ戻す" : notRequired ? "対応不要のため完了操作はできません" : digestDone ? "ダイジェスト6割以上のため完了" : deferred ? "ダイジェスト実施後に補講の要否を判定" : portalDone ? "スタログ上で完了済み" : "チェックして手動完了にする";
       const notRequiredLabel = notRequired ? "対応不要を解除" : "対応不要にする";
-      return `<div class="task-row${manual ? " is-manual" : ""}${notRequired ? " is-not-required" : ""}">
+      const pickKey = lessonPick && report.directoryId && String(report.directoryId) !== "0" ? lessonKey(String(report.classId), report.directoryId) : "";
+      const split = lessonPick ? ` data-split-row${locked && !manual ? "" : ` data-split-left="${esc(report.key)}"`}${pickKey ? ` data-split-right="${esc(pickKey)}"` : ""}` : "";
+      const picked = pickKey && state.lessonSelection.has(pickKey);
+      return `<div class="task-row${manual ? " is-manual" : ""}${notRequired ? " is-not-required" : ""}${lessonPick ? " has-lesson-pick" : ""}${picked ? " is-picked" : ""}"${split}>
         <button class="task-check${manual ? " is-manual" : digestDone ? " is-digest-done" : deferred ? " is-deferred" : portalDone ? " is-portal-done" : ""}" data-manual-toggle="${esc(report.key)}" type="button" aria-pressed="${manual}" aria-label="${actionLabel}" title="${actionLabel}"${locked && !manual ? " disabled" : ""}>✓</button>
         ${showBadges && !manual && !notRequired && !portalDone && !digestDone && !deferred ? taskBadges(report) : `<span class="kind-pill">${esc(report.kind || "項目")}</span>`}
         <div class="row-main"><strong>${esc(report.title || "名称なし")}</strong><span>${esc(courseName(report.classId))} · ${esc(report.kind || "項目")} · <span class="task-date${report.context.source === "lesson" ? " is-lesson-date" : ""}">${esc(contextLabel)}</span></span></div>
         ${reportStatus(report)}
         <div class="task-actions">${!portalDone && !digestDone && !deferred ? `<button class="not-required-button${notRequired ? " is-active" : ""}" data-not-required-toggle="${esc(report.key)}" type="button">${notRequiredLabel}</button>` : ""}${link ? `<a class="secondary-button" href="${esc(link)}" target="_blank" rel="noreferrer">開く</a>` : ""}</div>
+        ${lessonPick ? pickKey ? lessonPickControl(pickKey, `${courseName(report.classId)} ${report.title || "名称なし"}の授業回`) : `<span class="lesson-pick" aria-hidden="true"></span>` : ""}
       </div>`;
     }).join("")}</div>`;
+  }
+
+  const DOWNLOAD_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>';
+
+  // 行の右側に置く、保存する回の選択とその回の資料の保存（ダウンロードアイコン）。
+  function lessonPickControl(key, label) {
+    const selected = state.lessonSelection.has(key);
+    return `<span class="lesson-pick"><input type="checkbox" data-lesson-select="${esc(key)}"${selected ? " checked" : ""} aria-label="${esc(label)}をまとめて保存する回に選ぶ" title="まとめて保存する回に選ぶ"><button class="lesson-download-button" data-lesson-save="${esc(key)}" type="button" aria-label="${esc(label)}の資料を保存" title="この回の資料を保存">${DOWNLOAD_ICON}</button></span>`;
   }
 
   function featureInfo(key) {
@@ -835,28 +863,21 @@
   }
 
   // 課題一覧と同じく、区切り（未読・既読・採点待ち）ごとに折りたためる。開閉は課題一覧の設定に一緒に保存する。
-  // 返信タブの科目の絞り込み。課題一覧の絞り込みとは別に覚える。
-  function feedbackCourseFilter(items) {
-    const course = taskView().feedbackCourse;
-    return course ? items.filter((item) => String(item.classId) === course) : items;
-  }
-
-  function feedbackCourseControls(allEntries, allWaiting) {
-    const selected = taskView().feedbackCourse;
-    const courses = [...new Map([...allEntries, ...allWaiting].map((item) => [String(item.classId), courseName(item.classId)])).entries()]
-      .map(([value, label]) => ({ value, label }))
-      .sort((a, b) => a.label.localeCompare(b.label, "ja"));
-    const entries = selected && !courses.some((entry) => entry.value === selected) ? [...courses, { value: selected, label: courseName(selected) }] : courses;
-    return `<div class="task-view-bar"><select data-task-view-select="feedbackCourse" aria-label="科目で絞り込み">${taskViewOptions(entries, selected, "すべての科目")}</select>${selected ? `<button class="quiet-button" data-feedback-view-reset type="button">絞り込みを解除</button>` : ""}</div>`;
+  // 絞り込みは課題ページの全項目で共通。返信は科目と種類で絞り込み、状態は採点待ちの項目にだけ当てる。
+  function feedbackFilter(items) {
+    const view = taskView();
+    return items.filter((item) => (!view.course || String(item.classId) === view.course)
+      && (!view.kind || (item.kind || "レポート") === view.kind)
+      && (!view.status || !item.status || item.status === view.status));
   }
 
   function renderFeedbackPanel() {
     const allEntries = feedbackEntries();
     const allWaiting = feedbackWaiting();
-    const entries = feedbackCourseFilter(allEntries);
+    const entries = feedbackFilter(allEntries);
     const unread = entries.filter((entry) => entry.unread);
     const read = entries.filter((entry) => !entry.unread);
-    const waiting = feedbackCourseFilter(allWaiting);
+    const waiting = feedbackFilter(allWaiting);
     const groups = [
       { id: "feedback:unread", label: "未読", items: unread, rows: () => renderFeedbackTaskRows(unread), action: unread.length ? `<button class="quiet-button task-group-bulk" data-feedback-read-all type="button" title="未読の${unread.length}件をすべて既読にします">すべて既読にする</button>` : "" },
       { id: "feedback:read", label: "既読", items: read, rows: () => renderFeedbackTaskRows(read), defaultCollapsed: true },
@@ -864,8 +885,8 @@
     ].filter((group) => group.items.length);
     const total = allEntries.length + allWaiting.length;
     const shown = entries.length + waiting.length;
-    const note = `${feedbackCourseControls(allEntries, allWaiting)}<p class="task-view-note">${shown === total ? "" : `${shown} / ${total}件を表示中 · `}${esc(feedbackStatusLine())}</p>`;
-    if (!groups.length) return `${note}<div class="widget-task-scroll"><div class="empty-inline">${esc(total ? "この科目の返信はありません。" : feedbackEmptyMessage())}</div></div>`;
+    const note = `${taskViewControls({ grouping: false })}<p class="task-view-note">${shown === total ? "" : `${shown} / ${total}件を表示中 · `}${esc(feedbackStatusLine())}</p>`;
+    if (!groups.length) return `${note}<div class="widget-task-scroll"><div class="empty-inline">${esc(total ? "絞り込みに該当する返信はありません。" : feedbackEmptyMessage())}</div></div>`;
     return `${note}<div class="widget-task-scroll"><div class="task-groups">${groups.map((group) => `<details class="task-group" data-task-group="${esc(group.id)}"${isTaskGroupCollapsed(group) ? "" : " open"}><summary><strong>${esc(group.label)}</strong><span class="task-group-count">${group.items.length}件</span><span class="task-group-meta"></span>${group.action || ""}</summary>${group.rows()}</details>`).join("")}</div></div>`;
   }
 
@@ -993,16 +1014,27 @@
       </div>`;
   }
 
-  function taskView() {
-    return state.prefs.taskView;
+  // 今開いている項目の区切り方・並び順と、共通の絞り込みをまとめて返す。
+  function taskView(tab = state.taskFilter) {
+    const view = state.prefs.taskView;
+    return { ...view, group: view.groups[tab] || "date", order: view.orders[tab] || "asc" };
   }
 
   async function updateTaskView(changes, { rerender = true } = {}) {
-    state.prefs.taskView = normalizeTaskView({ ...taskView(), ...changes });
+    const current = state.prefs.taskView;
+    const { group, order, ...rest } = changes;
+    const tab = state.taskFilter;
+    state.prefs.taskView = normalizeTaskView({
+      ...current,
+      ...rest,
+      groups: group ? { ...current.groups, [tab]: group } : current.groups,
+      orders: order ? { ...current.orders, [tab]: order } : current.orders
+    });
     await savePreferences({ rerender });
   }
 
   function taskSourceItems() {
+    if (state.taskFilter === "lessons") return array(state.snapshot?.reports).map(enrichReport);
     if (state.taskFilter === "manual") return manualTasks();
     if (state.taskFilter === "not-required") return notRequiredTasks();
     return pendingTasks();
@@ -1052,7 +1084,7 @@
     return `<div class="task-groups">${groups.map((group) => {
       const meta = taskView().group === "course" ? nearDateSummary(group.items) : "";
       const action = bulk ? `<button class="quiet-button task-group-bulk" data-bulk-manual="${esc(group.id)}" type="button" title="この区切りの${group.items.length}件をすべて手動完了にします">すべて手動完了</button>` : "";
-      return `<details class="task-group" data-task-group="${esc(group.id)}"${isTaskGroupCollapsed(group) ? "" : " open"}><summary><strong>${esc(group.label)}</strong><span class="task-group-count">${group.items.length}件</span><span class="task-group-meta">${esc(meta)}</span>${action}</summary>${renderTaskRows(group.items, { showBadges: state.taskFilter === "pending" })}</details>`;
+      return `<details class="task-group" data-task-group="${esc(group.id)}"${isTaskGroupCollapsed(group) ? "" : " open"}><summary><strong>${esc(group.label)}</strong><span class="task-group-count">${group.items.length}件</span><span class="task-group-meta">${esc(meta)}</span>${action}</summary>${renderTaskRows(group.items, { showBadges: state.taskFilter === "pending", lessonPick: true })}</details>`;
     }).join("")}</div>`;
   }
 
@@ -1061,23 +1093,263 @@
     return `<option value="">${esc(allLabel)}</option>${list.map((entry) => `<option value="${esc(entry.value)}"${entry.value === selected ? " selected" : ""}>${esc(entry.label)}</option>`).join("")}`;
   }
 
-  function taskViewControls(source) {
+  // 絞り込みの選択肢は、どの項目でも同じものを出す（取得済みの全課題から作る）。
+  function taskViewControls({ grouping = true } = {}) {
     const view = taskView();
+    const source = array(state.snapshot?.reports);
     const unique = (values) => [...new Set(values)].sort((a, b) => a.localeCompare(b, "ja")).map((value) => ({ value, label: value }));
-    const courses = [...new Map(source.map((report) => [String(report.classId), courseName(report.classId)])).entries()]
+    const courses = [...new Map([...source, ...array(state.snapshot?.courses)].map((item) => [String(item.classId), courseName(item.classId)])).entries()]
       .map(([value, label]) => ({ value, label }))
       .sort((a, b) => a.label.localeCompare(b.label, "ja"));
     const courseEntries = view.course && !courses.some((entry) => entry.value === view.course) ? [...courses, { value: view.course, label: courseName(view.course) }] : courses;
     const chip = (attribute, value, label, active, title = "") => `<button class="filter-chip${active ? " is-active" : ""}" ${attribute}="${value}" type="button" aria-pressed="${active}"${title ? ` title="${esc(title)}"` : ""}>${esc(label)}</button>`;
     const filtered = view.course || view.kind || view.status;
     return `<div class="task-view-bar">
-      <span class="task-view-segment" role="group" aria-label="区切り方">${chip("data-task-view-group", "date", "日付別", view.group === "date")}${chip("data-task-view-group", "course", "科目別", view.group === "course")}</span>
-      <span class="task-view-segment" role="group" aria-label="日付の並び順">${chip("data-task-view-order", "asc", "昇順", view.order === "asc", "古い日付から")}${chip("data-task-view-order", "desc", "降順", view.order === "desc", "新しい日付から")}</span>
+      ${grouping ? `<span class="task-view-segment" role="group" aria-label="区切り方">${chip("data-task-view-group", "date", "日付別", view.group === "date")}${chip("data-task-view-group", "course", "科目別", view.group === "course")}</span>
+      <span class="task-view-segment" role="group" aria-label="日付の並び順">${chip("data-task-view-order", "asc", "昇順", view.order === "asc", "古い日付から")}${chip("data-task-view-order", "desc", "降順", view.order === "desc", "新しい日付から")}</span>` : ""}
       <select data-task-view-select="course" aria-label="科目で絞り込み">${taskViewOptions(courseEntries, view.course, "すべての科目")}</select>
       <select data-task-view-select="kind" aria-label="種類で絞り込み">${taskViewOptions(unique(source.map((report) => report.kind || "項目")), view.kind, "すべての種類")}</select>
       <select data-task-view-select="status" aria-label="状態で絞り込み">${taskViewOptions(unique(source.map((report) => report.status || "状態なし")), view.status, "すべての状態")}</select>
       ${filtered ? `<button class="quiet-button" data-task-view-reset type="button">絞り込みを解除</button>` : ""}
     </div>`;
+  }
+
+  // ── 授業回ごとの状況 ─────────────────────────────────────────
+  // 未対応などで絞り込まず、授業回ごとにその回の課題と状態を並べる。資料の保存もここから開く。
+  const LESSON_BUCKET_LABELS = Object.freeze({ overdue: "過ぎた授業回" });
+
+  function lessonKey(classId, directoryId) {
+    return `${classId}:${directoryId}`;
+  }
+
+  function lessonLink(lesson) {
+    return lesson.directoryId ? `${PORTAL_ORIGIN}/lms/class/${encodeURIComponent(lesson.classId)}/${encodeURIComponent(lesson.directoryId)}/` : "";
+  }
+
+  function lessonTitle(lesson) {
+    if (lesson.orphan) return "授業回に紐付かない項目";
+    return lesson.title || (lesson.lessonNumber ? `第${lesson.lessonNumber}回` : `授業回 ${lesson.directoryId}`);
+  }
+
+  function allLessons() {
+    const courses = courseStats();
+    const known = new Set(courses.map((course) => String(course.classId)));
+    const lessons = new Map();
+    courses.forEach((course) => course.directories.forEach((directory) => {
+      if (!directory.directoryId || String(directory.directoryId) === "0") return;
+      const classId = String(directory.classId);
+      const key = lessonKey(classId, directory.directoryId);
+      if (lessons.has(key)) return;
+      const date = parseDate(directory.lessonDate, directory.academicYear || course.academicYear);
+      const days = date ? Math.round((startOfDay(date) - startOfDay(dashboardNow())) / DAY) : null;
+      lessons.set(key, { key, classId, directoryId: String(directory.directoryId), title: directory.title || "", lessonNumber: directory.lessonNumber, lessonDate: directory.lessonDate || "", archived: course.archived, context: { date }, days, bucket: dateBucket(days), reports: [] });
+    }));
+    array(state.snapshot?.reports).forEach((raw) => {
+      const report = enrichReport(raw);
+      const classId = String(report.classId);
+      if (!known.has(classId)) return;
+      const key = lessonKey(classId, report.directoryId);
+      if (report.directoryId && lessons.has(key)) { lessons.get(key).reports.push(report); return; }
+      const orphanKey = `${classId}:@none`;
+      if (!lessons.has(orphanKey)) lessons.set(orphanKey, { key: orphanKey, classId, directoryId: "", orphan: true, archived: courses.find((course) => String(course.classId) === classId)?.archived, context: { date: null }, days: null, bucket: "none", reports: [] });
+      lessons.get(orphanKey).reports.push(report);
+    });
+    return [...lessons.values()];
+  }
+
+  // 科目は共通の絞り込みで選ぶ。種類・状態を選んだときは、該当する課題がある回だけを残す。
+  function filteredLessons() {
+    const view = taskView();
+    return allLessons()
+      .filter((lesson) => view.course ? lesson.classId === view.course : !lesson.archived)
+      .map((lesson) => ({ ...lesson, reports: applyTaskFilters(lesson.reports) }))
+      .filter((lesson) => (!view.kind && !view.status) ? true : lesson.reports.length);
+  }
+
+  function compareLessons(order) {
+    const direction = order === "desc" ? -1 : 1;
+    const number = (lesson) => Number(lesson.lessonNumber) || 0;
+    return (a, b) => Number(Boolean(a.orphan)) - Number(Boolean(b.orphan))
+      || (!a.context.date || !b.context.date ? Number(!a.context.date) - Number(!b.context.date) : direction * (a.context.date - b.context.date))
+      || direction * (number(a) - number(b))
+      || lessonTitle(a).localeCompare(lessonTitle(b), "ja");
+  }
+
+  function groupLessons(lessons, view = taskView()) {
+    const sorted = [...lessons].sort(compareLessons(view.order));
+    if (view.group === "course") {
+      const groups = new Map();
+      sorted.forEach((lesson) => {
+        if (!groups.has(lesson.classId)) groups.set(lesson.classId, { id: `lesson-course:${lesson.classId}`, label: courseName(lesson.classId), items: [] });
+        groups.get(lesson.classId).items.push(lesson);
+      });
+      return [...groups.values()].sort((a, b) => a.label.localeCompare(b.label, "ja"));
+    }
+    const dated = DATE_BUCKETS.filter((bucket) => bucket.id !== "none");
+    const buckets = [...(view.order === "desc" ? [...dated].reverse() : dated), DATE_BUCKETS.find((bucket) => bucket.id === "none")];
+    return buckets
+      .map((bucket) => ({ id: `lesson-date:${bucket.id}`, label: LESSON_BUCKET_LABELS[bucket.id] || bucket.label, defaultCollapsed: Boolean(bucket.collapsed), items: sorted.filter((lesson) => lesson.bucket === bucket.id) }))
+      .filter((group) => group.items.length);
+  }
+
+  function lessonReportStatus(report) {
+    if (isNotRequired(report)) return `<span class="not-required-pill">対応不要</span>`;
+    const digest = digestResolution(report);
+    if (digest.state === "auto-complete") return `<span class="digest-pill">Dで補講完了</span>`;
+    if (digest.state === "deferred") return `<span class="deferred-pill">補講は判定待ち</span>`;
+    if (isPortalDone(report)) return `<span class="status-pill done">${esc(report.status || "完了")}</span>`;
+    if (isManualComplete(report)) return `<span class="manual-pill">手動で完了</span>`;
+    const type = isPortalPending(report) ? "pending" : isWaiting(report) ? "waiting" : "done";
+    return `<span class="status-pill ${type}">${esc(report.status || "状態なし")}</span>`;
+  }
+
+  function lessonSummary(lesson) {
+    if (!lesson.reports.length) return `<span class="lesson-state is-empty">課題なし</span>`;
+    const pending = lesson.reports.filter(isEffectivelyPending).length;
+    return pending
+      ? `<span class="lesson-state is-pending">未対応 ${pending}件</span>`
+      : `<span class="lesson-state is-done">${lesson.reports.length}件 整理済み</span>`;
+  }
+
+  // 授業回の行の左のチェックは、その回の課題の手動完了をまとめて切り替える。
+  function lessonManualState(lesson) {
+    const pending = lesson.reports.filter(isEffectivelyPending);
+    const manual = lesson.reports.filter(isManualComplete);
+    if (pending.length) return { action: "complete", label: `この回の未対応${pending.length}件をまとめて手動完了にする`, done: false };
+    if (manual.length) return { action: "undo", label: `この回の手動完了${manual.length}件をまとめて解除する`, done: true };
+    return { action: "", label: lesson.reports.length ? "この回に手動で完了にできる課題はありません" : "この回に課題はありません", done: lesson.reports.length > 0 };
+  }
+
+  function renderLessonRows(lessons) {
+    return `<div class="task-list lesson-list">${lessons.map((lesson) => {
+      const link = lessonLink(lesson);
+      const selectable = !lesson.orphan;
+      const selected = selectable && state.lessonSelection.has(lesson.key);
+      const manual = lessonManualState(lesson);
+      const date = lesson.context.date ? `授業日 ${formatDate(lesson.context.date)}` : "授業日未取得";
+      const reports = lesson.reports.length
+        ? `<ul class="lesson-reports">${lesson.reports.map((report) => {
+          const href = reportLink(report);
+          return `<li><span class="kind-pill">${esc(report.kind || "項目")}</span><span class="lesson-report-title">${href ? `<a href="${esc(href)}" target="_blank" rel="noreferrer">${esc(report.title || "名称なし")}</a>` : esc(report.title || "名称なし")}</span>${lessonReportStatus(report)}</li>`;
+        }).join("")}</ul>`
+        : "";
+      const label = `${courseName(lesson.classId)} ${lessonTitle(lesson)}`;
+      const split = ` data-split-row${manual.action ? ` data-split-left-lesson="${esc(lesson.key)}"` : ""}${selectable ? ` data-split-right="${esc(lesson.key)}"` : ""}`;
+      return `<div class="task-row lesson-row has-lesson-pick${selected ? " is-picked" : ""}" data-lesson-key="${esc(lesson.key)}"${split}>
+        <button class="task-check${manual.done ? " is-manual" : ""}" data-lesson-manual="${esc(lesson.key)}" type="button" aria-pressed="${manual.action === "undo"}" aria-label="${esc(manual.label)}" title="${esc(manual.label)}"${manual.action ? "" : " disabled"}>✓</button>
+        <div class="row-main"><strong>${esc(lessonTitle(lesson))}</strong><span>${esc(courseName(lesson.classId))} · ${esc(date)}</span>${reports}</div>
+        ${lessonSummary(lesson)}
+        <div class="task-actions">${link ? `<a class="secondary-button" href="${esc(link)}" target="_blank" rel="noreferrer">開く</a>` : ""}</div>
+        ${selectable ? lessonPickControl(lesson.key, label) : `<span class="lesson-pick" aria-hidden="true"></span>`}
+      </div>`;
+    }).join("")}</div>`;
+  }
+
+  async function toggleLessonManual(key) {
+    const lesson = filteredLessons().find((item) => item.key === key) || allLessons().find((item) => item.key === key);
+    if (!lesson) return;
+    const manualState = lessonManualState(lesson);
+    if (!manualState.action) return;
+    const completed = new Set(state.prefs.manualCompleted);
+    const targets = manualState.action === "complete" ? lesson.reports.filter(isEffectivelyPending) : lesson.reports.filter(isManualComplete);
+    targets.forEach((report) => manualState.action === "complete" ? completed.add(report.key) : completed.delete(report.key));
+    state.prefs.manualCompleted = [...completed];
+    await savePreferences({ rerender: true });
+    toast(manualState.action === "complete" ? `${targets.length}件を手動完了にしました` : `${targets.length}件の手動完了を解除しました`);
+  }
+
+  function renderLessonGroups(lessons) {
+    const groups = groupLessons(lessons);
+    if (!groups.length) return `<div class="empty-inline">該当する授業回はありません。授業回は「取得して保存」で集めます。</div>`;
+    return `<div class="task-groups">${groups.map((group) => {
+      const selectable = group.items.filter((lesson) => !lesson.orphan);
+      const allSelected = selectable.length && selectable.every((lesson) => state.lessonSelection.has(lesson.key));
+      const pending = group.items.reduce((total, lesson) => total + lesson.reports.filter(isEffectivelyPending).length, 0);
+      const action = selectable.length ? `<button class="quiet-button task-group-bulk" data-lesson-select-group="${esc(group.id)}" data-select="${allSelected ? "off" : "on"}" type="button">${allSelected ? "選択を外す" : "この区切りを選択"}</button>` : "";
+      return `<details class="task-group" data-task-group="${esc(group.id)}"${isTaskGroupCollapsed(group) ? "" : " open"}><summary><strong>${esc(group.label)}</strong><span class="task-group-count">${selectable.length}回</span><span class="task-group-meta">${pending ? `未対応 ${pending}件` : ""}</span>${action}</summary>${renderLessonRows(group.items)}</details>`;
+    }).join("")}</div>`;
+  }
+
+  function renderLessonSaveBar() {
+    const count = selectedLessons().length;
+    return `<div class="lesson-save-bar${count ? " has-selection" : ""}"><span>${count ? `${count}回を選択中` : "行の右半分を押すか右端のチェックで回を選ぶと、まとめて資料を保存できます"}</span>${count ? `<button class="primary-button" data-lesson-save-selected type="button">選択した${count}回の資料を保存</button><button class="quiet-button" data-lesson-clear type="button">選択を解除</button>` : ""}</div>`;
+  }
+
+  // 課題の行から選んだ回が授業回の一覧に無い場合も、科目と回のIDだけで保存できるようにする。
+  function lessonsByKeys(keys) {
+    const lessons = new Map(allLessons().map((lesson) => [lesson.key, lesson]));
+    return keys.map((key) => {
+      if (lessons.has(key)) return lessons.get(key);
+      const [classId, directoryId] = String(key).split(":");
+      return classId && directoryId && directoryId !== "@none" ? { key, classId, directoryId, title: "", lessonDate: "" } : null;
+    }).filter((lesson) => lesson && !lesson.orphan);
+  }
+
+  function selectedLessons() {
+    return lessonsByKeys([...state.lessonSelection]);
+  }
+
+  function setLessonSelection(keys, selected) {
+    keys.forEach((key) => selected ? state.lessonSelection.add(key) : state.lessonSelection.delete(key));
+    render();
+  }
+
+  function unwrapAjaxHtml(body) {
+    try {
+      const data = JSON.parse(body);
+      if (typeof data === "string") return data;
+      if (typeof data?.html === "string") return data.html;
+      if (typeof data?.result?.html === "string") return data.result.html;
+    } catch {
+      // HTML 断片はそのまま扱う。
+    }
+    return body;
+  }
+
+  // 授業画面と同じ教材一覧APIを読むだけで、受講操作は行わない。
+  async function fetchLessonMaterials(classId, directoryId, signal) {
+    const response = await fetch(`${PORTAL_ORIGIN}/lms/`, {
+      method: "POST",
+      credentials: "include",
+      signal,
+      headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
+      body: new URLSearchParams({ action: "glexa_ajax_class_content_list", class_id: String(classId), directory_id: String(directoryId), view_type: "1" })
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return unwrapAjaxHtml(await response.text());
+  }
+
+  function splitHalf(row, clientX) {
+    const rect = row.getBoundingClientRect();
+    return clientX < rect.left + rect.width / 2 ? "left" : "right";
+  }
+
+  // カーソルのある側の半分を強調する。その側に操作が無いときは強調しない。
+  function updateSplitHover(event) {
+    const row = event.target.closest?.("[data-split-row]");
+    document.querySelectorAll("[data-hover-half]").forEach((item) => { if (item !== row) item.removeAttribute("data-hover-half"); });
+    if (!row) return;
+    const half = splitHalf(row, event.clientX);
+    const active = half === "left" ? row.dataset.splitLeft || row.dataset.splitLeftLesson : row.dataset.splitRight;
+    if (active) row.dataset.hoverHalf = half;
+    else row.removeAttribute("data-hover-half");
+  }
+
+  // 既存の一括保存の画面を「配布物」の手順から開く。指定した回の配布物はすべて選択済みになる。
+  function openLessonDownload(lessons, anchor) {
+    if (!lessons.length) return;
+    if (!globalThis.StudylogBulkDownload?.open) { toast("資料の保存画面を開けませんでした"); return; }
+    const helpers = {
+      origin: PORTAL_ORIGIN,
+      academicYear: Number(state.snapshot?.academicYear) || academicYearOf({}),
+      courseName,
+      fetchMaterials: fetchLessonMaterials,
+      context: {},
+      slots: [],
+      columns: []
+    };
+    const scope = { lessons: lessons.map((lesson) => ({ classId: lesson.classId, directoryId: lesson.directoryId, title: lessonTitle(lesson), date: lesson.lessonDate })) };
+    globalThis.StudylogBulkDownload.open(anchor, scope, state.snapshot || {}, helpers).catch((error) => toast(`配布物を取得できませんでした。${error.message}`));
   }
 
   async function bulkManualComplete(groupId) {
@@ -1099,16 +1371,24 @@
     const source = taskSourceItems();
     const items = applyTaskFilters(source);
     const headings = {
+      lessons: ["授業回ごとの状況", "未対応などで絞り込まず、各回の課題とスタログ上の状態を並べます。資料もここから保存できます"],
       pending: ["スタログ上で未対応の項目", "未提出・未完了・未回答・未受験・未実施をまとめています。実施日が無い項目は授業日で区切ります"],
       manual: ["手動で完了した項目", "チェックを外すと未対応の一覧へ戻ります"],
       "not-required": ["対応不要にした項目", "解除すると未対応の一覧へ戻ります"]
     };
     const heading = headings[state.taskFilter] || headings.pending;
     const feedbackUnread = feedbackEntries().filter((entry) => entry.unread).length;
-    const filter = `<div class="filter-bar"><button class="filter-chip${state.taskFilter === "pending" ? " is-active" : ""}" data-task-filter="pending" type="button">未対応 ${pending.length}</button><button class="filter-chip${state.taskFilter === "manual" ? " is-active" : ""}" data-task-filter="manual" type="button">手動完了 ${manualCount}</button><button class="filter-chip${state.taskFilter === "not-required" ? " is-active" : ""}" data-task-filter="not-required" type="button">対応不要 ${notRequiredCount}</button><button class="filter-chip${state.taskFilter === "feedback" ? " is-active" : ""}${feedbackUnread ? " has-unread" : ""}" data-task-filter="feedback" type="button">返信 ${feedbackUnread}</button>${state.taskFilter === "pending" && possibleNotRequiredCount ? `<button class="secondary-button" data-mark-possible-not-required type="button">「対応不要の可能性」を一括で対応不要にする（${possibleNotRequiredCount}件）</button>` : ""}</div>`;
+    const lessonCount = allLessons().filter((lesson) => !lesson.orphan && !lesson.archived).length;
+    const filter = `<div class="filter-bar"><button class="filter-chip${state.taskFilter === "lessons" ? " is-active" : ""}" data-task-filter="lessons" type="button">授業回 ${lessonCount}</button><button class="filter-chip${state.taskFilter === "pending" ? " is-active" : ""}" data-task-filter="pending" type="button">未対応 ${pending.length}</button><button class="filter-chip${state.taskFilter === "manual" ? " is-active" : ""}" data-task-filter="manual" type="button">手動完了 ${manualCount}</button><button class="filter-chip${state.taskFilter === "not-required" ? " is-active" : ""}" data-task-filter="not-required" type="button">対応不要 ${notRequiredCount}</button><button class="filter-chip${state.taskFilter === "feedback" ? " is-active" : ""}${feedbackUnread ? " has-unread" : ""}" data-task-filter="feedback" type="button">返信 ${feedbackUnread}</button>${state.taskFilter === "pending" && possibleNotRequiredCount ? `<button class="secondary-button" data-mark-possible-not-required type="button">「対応不要の可能性」を一括で対応不要にする（${possibleNotRequiredCount}件）</button>` : ""}</div>`;
     if (state.taskFilter === "feedback") return `${cardHead("先生からの返信", "提出したレポートに付いた評価コメントと得点です。既読はこの拡張機能の中だけで記録します", "report-feedback")}${filter}${renderFeedbackPanel()}`;
+    if (state.taskFilter === "lessons") {
+      const lessons = filteredLessons();
+      const view = taskView();
+      const note = view.course || view.kind || view.status ? `<p class="task-view-note">${lessons.filter((lesson) => !lesson.orphan).length}回を表示中</p>` : "";
+      return `${cardHead(heading[0], heading[1], "lesson-overview")}${filter}${taskViewControls()}${note}${renderLessonSaveBar()}<div class="widget-task-scroll">${renderLessonGroups(lessons)}</div>`;
+    }
     const shown = items.length === source.length ? "" : `<p class="task-view-note">${items.length} / ${source.length}件を表示中</p>`;
-    return `${cardHead(heading[0], heading[1], "pending-inbox")}${filter}${taskViewControls(source)}${shown}<div class="widget-task-scroll">${renderTaskGroups(items, { bulk: state.taskFilter === "pending" })}</div>`;
+    return `${cardHead(heading[0], heading[1], "pending-inbox")}${filter}${taskViewControls()}${shown}${renderLessonSaveBar()}<div class="widget-task-scroll">${renderTaskGroups(items, { bulk: state.taskFilter === "pending" })}</div>`;
   }
 
   function renderTasks() {
@@ -2957,6 +3237,8 @@
     });
     window.addEventListener("resize", () => positionFeatureInfo(activeFeatureInfoButton));
     document.addEventListener("scroll", () => positionFeatureInfo(activeFeatureInfoButton), true);
+    document.addEventListener("mousemove", updateSplitHover);
+    document.addEventListener("mouseleave", () => document.querySelectorAll("[data-hover-half]").forEach((item) => item.removeAttribute("data-hover-half")));
     document.addEventListener("click", (event) => {
       const backdrop = event.target.closest?.("dialog.modal");
       if (backdrop && event.target === backdrop) return backdrop.close();
@@ -2997,9 +3279,8 @@
       if (readAll) {
         // 折りたたみの見出しの中のボタンなので、開閉させない。
         event.preventDefault();
-        return setFeedbackReadState(feedbackCourseFilter(feedbackEntries()).filter((entry) => entry.unread).map((entry) => entry.key), "read");
+        return setFeedbackReadState(feedbackFilter(feedbackEntries()).filter((entry) => entry.unread).map((entry) => entry.key), "read");
       }
-      if (event.target.closest("[data-feedback-view-reset]")) return updateTaskView({ feedbackCourse: "" });
       if (event.target.closest("[data-open-feedback]") && !state.layoutEditMode) {
         state.view = "tasks";
         state.taskFilter = "feedback";
@@ -3011,6 +3292,28 @@
       if (taskOrder) return updateTaskView({ order: taskOrder.dataset.taskViewOrder });
       const taskReset = event.target.closest("[data-task-view-reset]");
       if (taskReset) return updateTaskView({ course: "", kind: "", status: "" });
+      const lessonSave = event.target.closest("[data-lesson-save]");
+      if (lessonSave) return openLessonDownload(lessonsByKeys([lessonSave.dataset.lessonSave]), lessonSave);
+      const lessonManual = event.target.closest("[data-lesson-manual]");
+      if (lessonManual) return toggleLessonManual(lessonManual.dataset.lessonManual);
+      // 行の左半分は手動完了の操作、右半分は保存する回の選択。ボタン・リンク・入力欄はそれぞれの操作を優先する。
+      const splitRow = event.target.closest("[data-split-row]");
+      if (splitRow && !event.target.closest("button, a, input, select, label, summary")) {
+        const half = splitHalf(splitRow, event.clientX);
+        if (half === "left" && splitRow.dataset.splitLeft) return toggleManual(splitRow.dataset.splitLeft);
+        if (half === "left" && splitRow.dataset.splitLeftLesson) return toggleLessonManual(splitRow.dataset.splitLeftLesson);
+        if (half === "right" && splitRow.dataset.splitRight) return setLessonSelection([splitRow.dataset.splitRight], !state.lessonSelection.has(splitRow.dataset.splitRight));
+      }
+      const lessonSaveSelected = event.target.closest("[data-lesson-save-selected]");
+      if (lessonSaveSelected) return openLessonDownload(selectedLessons(), lessonSaveSelected);
+      if (event.target.closest("[data-lesson-clear]")) { state.lessonSelection.clear(); return render(); }
+      const lessonGroup = event.target.closest("[data-lesson-select-group]");
+      if (lessonGroup) {
+        // 折りたたみの見出しの中のボタンなので、開閉させない。
+        event.preventDefault();
+        const group = groupLessons(filteredLessons()).find((item) => item.id === lessonGroup.dataset.lessonSelectGroup);
+        return setLessonSelection((group?.items || []).filter((lesson) => !lesson.orphan).map((lesson) => lesson.key), lessonGroup.dataset.select === "on");
+      }
       const bulkManual = event.target.closest("[data-bulk-manual]");
       if (bulkManual) { event.preventDefault(); return bulkManualComplete(bulkManual.dataset.bulkManual); }
       const manual = event.target.closest("[data-manual-toggle]");
@@ -3122,6 +3425,7 @@
     }, true);
     document.addEventListener("change", (event) => {
       if (event.target.matches("[data-task-view-select]")) return updateTaskView({ [event.target.dataset.taskViewSelect]: event.target.value });
+      if (event.target.matches("[data-lesson-select]")) return setLessonSelection([event.target.dataset.lessonSelect], event.target.checked);
       if (event.target.matches("[data-completion-course]")) return setCompletionCourseSelection(event.target.dataset.completionCourse, event.target.checked);
       if (event.target.id === "sim-course") {
         state.simulatorCourseId = event.target.value;
