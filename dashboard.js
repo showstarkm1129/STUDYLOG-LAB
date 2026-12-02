@@ -1190,6 +1190,7 @@
       <select data-task-view-select="kind" aria-label="種類で絞り込み">${taskViewOptions(unique(source.map((report) => report.kind || "項目")), view.kind, "すべての種類")}</select>
       <select data-task-view-select="status" aria-label="状態で絞り込み">${taskViewOptions(unique(source.map((report) => report.status || "状態なし")), view.status, "すべての状態")}</select>
       ${filtered ? `<button class="quiet-button" data-task-view-reset type="button">絞り込みを解除</button>` : ""}
+      <button class="quiet-button task-view-quiz-export" data-quiz-bulk-export type="button" title="科目を選び、クイズの解答をまとめてCSVに保存します">クイズの解答をCSV保存</button>
     </div>`;
   }
 
@@ -1435,6 +1436,20 @@
     };
     const scope = { lessons: lessons.map((lesson) => ({ classId: lesson.classId, directoryId: lesson.directoryId, title: lessonTitle(lesson), date: lesson.lessonDate })) };
     globalThis.StudylogBulkDownload.open(anchor, scope, state.snapshot || {}, helpers).catch((error) => toast(`配布物を取得できませんでした。${error.message}`));
+  }
+
+  // 科目の成績一覧からクイズの結果を読む画面を開く。科目は今の絞り込みを初期値にする。
+  function openQuizBulkExport(anchor) {
+    if (!globalThis.StudylogQuizBulkExport?.open) { toast("CSV保存の画面を開けませんでした"); return; }
+    const source = array(state.snapshot?.reports);
+    const courses = [...new Map([...source, ...array(state.snapshot?.courses)].filter((item) => item.classId).map((item) => [String(item.classId), courseName(item.classId)])).entries()]
+      .map(([value, label]) => ({ value, label }))
+      .sort((a, b) => a.label.localeCompare(b.label, "ja"));
+    const knownTests = source.filter((report) => /クイズ|テスト|試験|quiz|test/i.test(report.kind || ""));
+    // 授業日は取得済みの授業回から出す。CSV用に年月日、画面用に短い表記を渡す。
+    const isoDate = (date) => date ? `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}` : "";
+    const lessons = allLessons().filter((lesson) => !lesson.orphan).map((lesson) => ({ classId: lesson.classId, directoryId: lesson.directoryId, title: lesson.title, date: isoDate(lesson.context.date), dateLabel: lesson.context.date ? formatDate(lesson.context.date) : "" }));
+    globalThis.StudylogQuizBulkExport.open({ courses, course: taskView().course, knownTests, lessons, items: source, origin: PORTAL_ORIGIN, anchor });
   }
 
   async function bulkManualComplete(groupId) {
@@ -3389,6 +3404,8 @@
         if (half === "left" && splitRow.dataset.splitLeftLesson) return toggleLessonManual(splitRow.dataset.splitLeftLesson);
         if (half === "right" && splitRow.dataset.splitRight) return setLessonSelection([splitRow.dataset.splitRight], !state.lessonSelection.has(splitRow.dataset.splitRight));
       }
+      const quizBulkExport = event.target.closest("[data-quiz-bulk-export]");
+      if (quizBulkExport) return openQuizBulkExport(quizBulkExport);
       const lessonSaveSelected = event.target.closest("[data-lesson-save-selected]");
       if (lessonSaveSelected) return openLessonDownload(selectedLessons(), lessonSaveSelected);
       if (event.target.closest("[data-lesson-clear]")) { state.lessonSelection.clear(); return render(); }

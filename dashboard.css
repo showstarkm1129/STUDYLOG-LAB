@@ -568,6 +568,7 @@ kbd { background: var(--surface-strong); border: 1px solid var(--line); border-r
 
 .task-view-bar { align-items: center; display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 12px; }
 .task-view-segment { display: inline-flex; gap: 4px; }
+.task-view-quiz-export { margin-left: auto; }
 .task-view-bar select { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; color: var(--ink); font-size: 10px; max-width: 190px; padding: 7px 9px; }
 .task-view-note { color: var(--muted); font-size: 9px; margin: -4px 0 10px; }
 .task-groups { display: grid; gap: 10px; }
