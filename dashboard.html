@@ -9,6 +9,7 @@
     <link rel="stylesheet" href="dashboard.css">
     <link rel="stylesheet" href="bulk-download.css">
     <link rel="stylesheet" href="quiz-bulk-export.css">
+    <link rel="stylesheet" href="notices.css">
   </head>
   <body>
     <div class="app-shell">
@@ -30,6 +31,7 @@
 
         <div class="sidebar-foot">
           <div class="privacy-note"><span aria-hidden="true">●</span> データはこの端末内だけ</div>
+          <button class="quiet-button full-width notices-open-button" id="open-notices-dialog" type="button">お知らせ<span class="notices-badge" id="notices-badge" hidden></span></button>
           <button class="quiet-button full-width" id="open-display-settings-dialog" type="button">表示設定</button>
           <button class="quiet-button full-width" id="open-attendance-watch-dialog" type="button">出席確認の見張り</button>
           <button class="quiet-button full-width" id="open-connection-dialog" type="button">サービス連携</button>
@@ -126,6 +128,23 @@
           <span><strong>スタログ標準のメモボタンを表示する</strong><small>カレンダーの日付・曜日の右にある、スタログ標準のメモボタンを表示します。</small></span>
         </label>
         <p class="help-text">変更は自動保存され、開いているスタログのカレンダーにも反映されます。</p>
+      </div>
+    </dialog>
+
+    <dialog id="notices-dialog" class="modal wide-modal" aria-labelledby="notices-title">
+      <div class="modal-card">
+        <header>
+          <div>
+            <p class="eyebrow">NOTICES</p>
+            <h2 id="notices-title">お知らせ</h2>
+          </div>
+          <button class="icon-button" data-close-dialog="notices-dialog" type="button" aria-label="閉じる">×</button>
+        </header>
+        <div id="notices-dialog-body"></div>
+        <footer class="notices-footer">
+          <span id="notices-status"></span>
+          <button class="quiet-button" id="notices-refresh" type="button">今すぐ確認</button>
+        </footer>
       </div>
     </dialog>
 
@@ -243,6 +262,8 @@
     <script src="rules/download-rules.js"></script>
     <script src="bulk-download.js"></script>
     <script src="quiz-bulk-export.js"></script>
+    <script src="rules/notice-rules.js"></script>
+    <script src="notices.js"></script>
     <script src="dashboard.js"></script>
   </body>
 </html>

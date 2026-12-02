@@ -1053,3 +1053,24 @@ kbd { background: var(--surface-strong); border: 1px solid var(--line); border-r
 @media (max-width: 760px) {
   .task-row.has-lesson-pick > :last-child { display: inline-flex; }
 }
+
+/* お知らせ */
+.notices-open-button { align-items: center; display: flex; gap: 6px; justify-content: center; }
+.notices-badge { background: var(--accent); border-radius: 999px; color: #fff; font-size: 9px; font-weight: 800; line-height: 1; min-width: 17px; padding: 3px 5px; text-align: center; }
+.notices-badge[hidden] { display: none; }
+.notices-list { display: grid; gap: 10px; list-style: none; margin: 0; padding: 0; }
+.notice-item { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; position: relative; }
+.notice-item.is-unread { background: var(--brand-soft); border-color: transparent; }
+.notice-item.is-important { box-shadow: inset 4px 0 0 var(--danger); }
+.notice-item.is-version { box-shadow: inset 4px 0 0 var(--good); }
+.notice-meta { align-items: center; color: var(--muted); display: flex; flex-wrap: wrap; font-size: 10px; gap: 6px; margin-bottom: 5px; }
+.notice-tag { border-radius: 999px; font-size: 9px; font-weight: 800; padding: 2px 7px; }
+.notice-tag.is-new { background: var(--brand); color: #fff; }
+.notice-tag.is-important { background: var(--danger-soft); color: var(--danger); }
+.notice-tag.is-version { background: var(--good-soft); color: var(--good); }
+.notice-item h3 { font-size: 14px; margin: 0; overflow-wrap: anywhere; }
+.notice-item p { color: var(--muted); font-size: 12px; line-height: 1.65; margin: 6px 0 0; overflow-wrap: anywhere; white-space: pre-line; }
+.notice-link { display: inline-flex; margin-top: 10px; text-decoration: none; }
+.notices-empty { align-items: center; color: var(--muted); display: flex; flex-direction: column; font-size: 11px; gap: 4px; padding: 28px 10px; text-align: center; }
+.notices-empty strong { color: var(--ink); font-size: 13px; }
+.notices-footer { align-items: center; border-top: 1px solid var(--line); color: var(--muted); display: flex; font-size: 10px; gap: 10px; justify-content: space-between; margin-top: 16px; padding-top: 12px; }

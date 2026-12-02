@@ -3548,6 +3548,113 @@
     current.querySelector(".custom-widget-content").innerHTML = renderNextCourseWidget(size);
   }
 
+  // お知らせ一覧。開いた時点の未読に「新着」を付け、開いたらすべて既読にする。
+  // 取得とポップアップは notices.js が受け持ち、ここでは一覧とサイドバーの未読数だけを扱う。
+  const NoticeRules = globalThis.StudylogNoticeRules;
+  let noticeHighlightIds = new Set();
+
+  function noticesAvailable() {
+    return Boolean(NoticeRules && globalThis.StudylogNotices && globalThis.chrome?.storage?.local && chrome.storage.onChanged);
+  }
+
+  async function refreshNoticeBadge() {
+    if (!noticesAvailable()) return;
+    const { notices, state: noticeState } = await StudylogNotices.load();
+    const count = NoticeRules.unread(notices, noticeState).length;
+    const badge = $("#notices-badge");
+    badge.hidden = !count;
+    badge.textContent = count > 99 ? "99+" : String(count);
+    $("#open-notices-dialog").setAttribute("aria-label", count ? `お知らせ（未読${count}件）` : "お知らせ");
+  }
+
+  function noticeStatusText(cache) {
+    if (cache.error && !cache.fetchedAt) return "お知らせを確認できませんでした。ネットにつながっているか確かめてください。";
+    if (cache.error) return `最終確認: ${formatDateTime(cache.fetchedAt)}（その後の確認に失敗しました）`;
+    if (cache.fetchedAt) return `最終確認: ${formatDateTime(cache.fetchedAt)}`;
+    return "まだ確認していません。";
+  }
+
+  function renderNoticeItem(item) {
+    const tags = [
+      noticeHighlightIds.has(item.id) ? `<span class="notice-tag is-new">新着</span>` : "",
+      item.important ? `<span class="notice-tag is-important">重要</span>` : "",
+      item.kind === "version" ? `<span class="notice-tag is-version">アップデート</span>` : ""
+    ].join("");
+    const date = item.date ? `<time datetime="${esc(item.date)}">${esc(NoticeRules.formatDate(item.date))}</time>` : "";
+    const link = item.url ? `<a class="secondary-button notice-link" href="${esc(item.url)}" target="_blank" rel="noopener noreferrer">${esc(item.urlLabel || "リンクを開く")}</a>` : "";
+    const classes = ["notice-item", noticeHighlightIds.has(item.id) ? "is-unread" : "", item.important ? "is-important" : "", item.kind === "version" ? "is-version" : ""].filter(Boolean).join(" ");
+    return `<li class="${classes}">
+      ${tags || date ? `<div class="notice-meta">${tags}${date}</div>` : ""}
+      <h3>${esc(item.title)}</h3>
+      ${item.body ? `<p>${esc(item.body)}</p>` : ""}
+      ${link}
+    </li>`;
+  }
+
+  async function renderNoticesDialog() {
+    const { notices, cache } = await StudylogNotices.load();
+    $("#notices-dialog-body").innerHTML = notices.length
+      ? `<ol class="notices-list">${notices.map(renderNoticeItem).join("")}</ol>`
+      : `<div class="notices-empty"><strong>お知らせはまだありません</strong><span>新しいお知らせが届くと、スタログやダッシュボードを開いたときに右下でお知らせします。</span></div>`;
+    $("#notices-status").textContent = noticeStatusText(cache);
+  }
+
+  // 開いている一覧に出ている未読は、その場で既読にする（「新着」の印は閉じるまで残す）。
+  async function readVisibleNotices() {
+    const { notices, state: noticeState } = await StudylogNotices.load();
+    const unread = NoticeRules.unread(notices, noticeState).map((item) => item.id);
+    unread.forEach((id) => noticeHighlightIds.add(id));
+    await renderNoticesDialog();
+    if (unread.length) await StudylogNotices.markRead(unread);
+  }
+
+  async function openNoticesDialog() {
+    if (!noticesAvailable()) return;
+    noticeHighlightIds = new Set();
+    await readVisibleNotices();
+    const dialog = $("#notices-dialog");
+    if (!dialog.open) dialog.showModal();
+  }
+
+  async function refreshNoticesNow() {
+    const button = $("#notices-refresh");
+    button.disabled = true;
+    button.textContent = "確認中…";
+    try {
+      const result = await StudylogNotices.requestRefresh({ manual: true });
+      if (!result?.ok) toast("お知らせを確認できませんでした");
+      else if (!result.fetched) toast("少し前に確認したばかりです。1分ほどおいてください");
+      else toast("お知らせを確認しました");
+      await readVisibleNotices();
+    } finally {
+      button.disabled = false;
+      button.textContent = "今すぐ確認";
+    }
+  }
+
+  function installNotices() {
+    if (!noticesAvailable()) {
+      $("#open-notices-dialog").hidden = true;
+      return;
+    }
+    $("#open-notices-dialog").addEventListener("click", () => openNoticesDialog().catch(() => {}));
+    $("#notices-refresh").addEventListener("click", () => refreshNoticesNow().catch(() => {}));
+    $("#notices-dialog").addEventListener("close", () => { noticeHighlightIds = new Set(); });
+    chrome.storage.onChanged.addListener((changes, areaName) => {
+      if (areaName !== "local" || !(changes[NoticeRules.CACHE_KEY] || changes[NoticeRules.STATE_KEY])) return;
+      refreshNoticeBadge().catch(() => {});
+      if ($("#notices-dialog").open) readVisibleNotices().catch(() => {});
+    });
+    StudylogNotices.mount({ surface: "dashboard", openList: () => openNoticesDialog().catch(() => {}) });
+    refreshNoticeBadge().catch(() => {});
+    const params = new URLSearchParams(location.search);
+    if (params.get("notices") === "1") {
+      params.delete("notices");
+      history.replaceState(history.state, "", `${location.pathname}${params.size ? `?${params}` : ""}${location.hash}`);
+      openNoticesDialog().catch(() => {});
+    }
+  }
+
   function installStorageSync() {
     if (!globalThis.chrome?.storage?.onChanged) return;
     chrome.storage.onChanged.addListener((changes, areaName) => {
@@ -3591,6 +3698,12 @@
     $("#data-quality-help").innerHTML = featureInfo("data-quality");
     installEvents();
     installStorageSync();
+    try {
+      installNotices();
+    } catch (error) {
+      // お知らせが使えなくても、ダッシュボード本体は開く。
+      console.warn(error);
+    }
     updateDataSummary();
     render();
     setInterval(refreshNextCourseCard, 30_000);

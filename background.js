@@ -1,5 +1,6 @@
 import "./rules/attendance-watch-rules.js";
 import "./rules/download-rules.js";
+import "./rules/notice-rules.js";
 
 function isQuizUrl(value) {
   try {
@@ -9,9 +10,10 @@ function isQuizUrl(value) {
   catch { return false; }
 }
 
-async function openDashboard(view) {
+async function openDashboard(view, { notices = false } = {}) {
   const url = new URL(chrome.runtime.getURL("dashboard.html"));
   if (["home", "tasks", "attendance", "courses"].includes(view)) url.searchParams.set("view", view);
+  if (notices) url.searchParams.set("notices", "1");
   await chrome.tabs.create({ url: url.href });
 }
 
@@ -511,7 +513,76 @@ chrome.runtime.onInstalled?.addListener(() => {
   chrome.storage.local.remove("studylogSavePermissionV1").catch(() => {});
 });
 
+// お知らせ（リポジトリの notices.json）を取りに行く。スタログやダッシュボードを開くたびに頼まれるが、
+// 実際に取りに行くのは前回から6時間（失敗した後は30分）たったときだけ。取得結果は storage に置き、
+// 各ページは storage の変化を見てポップアップを出す。
+const NoticeRules = globalThis.StudylogNoticeRules;
+let noticeRefresh = null;
+
+async function refreshNotices({ manual = false } = {}) {
+  const cache = (await chrome.storage.local.get(NoticeRules.CACHE_KEY))[NoticeRules.CACHE_KEY] || {};
+  const now = Date.now();
+  if (!NoticeRules.shouldFetch(cache, now, { manual })) return { ok: true, fetched: false };
+  await chrome.storage.local.set({ [NoticeRules.CACHE_KEY]: { ...cache, lastAttemptAt: now } });
+  try {
+    const response = await fetch(NoticeRules.SOURCE_URL, { cache: "no-cache", credentials: "omit", signal: AbortSignal.timeout(10_000) });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const data = NoticeRules.parse(JSON.parse(await response.text()));
+    if (!data) throw new Error("notices.json の形が違います");
+    // 取得している間にページ側が通知済みを書き込んでいることがあるので、読み直してから合わせる。
+    const latestState = (await chrome.storage.local.get(NoticeRules.STATE_KEY))[NoticeRules.STATE_KEY];
+    await chrome.storage.local.set({
+      [NoticeRules.CACHE_KEY]: { data, fetchedAt: now, lastAttemptAt: now, error: "" },
+      [NoticeRules.STATE_KEY]: NoticeRules.reconcileState(latestState, data)
+    });
+    return { ok: true, fetched: true };
+  } catch (error) {
+    // 取れなかったときは前回の内容を残し、画面には何も出さない。
+    await chrome.storage.local.set({ [NoticeRules.CACHE_KEY]: { ...cache, lastAttemptAt: now, error: String(error?.message || error) } });
+    return { ok: false, fetched: false };
+  }
+}
+
+function queueNoticeRefresh(options) {
+  noticeRefresh ||= refreshNotices(options).finally(() => { noticeRefresh = null; });
+  return noticeRefresh;
+}
+
+// Microsoft サインインの中断画面から登録画面へ移るとき、「スタログのサインインだった」ことを
+// タブ単位で引き継ぐ。ホストが変わるため sessionStorage では渡せず、他のタブと混ざらないよう
+// タブ ID ごとに分けて持つ。印はスキップを押した時点で消し、押さなくても短時間で失効する。
+const MS_SIGNIN_MARKS_KEY = "studylogMsSigninTabMarksV1";
+const MS_SIGNIN_MARK_TTL_MS = 2 * 60 * 1000;
+const MS_SIGNIN_INTERRUPT_HOSTS = ["login.microsoftonline.com", "login.microsoft.com", "login.windows.net"];
+const MS_SIGNIN_REGISTRATION_HOSTS = ["mysignins.microsoft.com", "account.activedirectory.windowsazure.com"];
+
+async function handleMsSigninMark(message, sender) {
+  const tabId = sender.tab?.id;
+  if (!Number.isInteger(tabId) || sender.frameId !== 0) return { ok: false, marked: false };
+  let host = "";
+  try { host = new URL(sender.url || "").hostname.toLowerCase(); } catch { /* 判定できなければ扱わない */ }
+  const now = Date.now();
+  const stored = (await chrome.storage.session.get(MS_SIGNIN_MARKS_KEY))[MS_SIGNIN_MARKS_KEY] || {};
+  const marks = Object.fromEntries(Object.entries(stored).filter(([, at]) => now - Number(at) < MS_SIGNIN_MARK_TTL_MS));
+  let marked = false;
+  if (message.action === "set" && MS_SIGNIN_INTERRUPT_HOSTS.includes(host)) {
+    marks[tabId] = now;
+    marked = true;
+  } else if (message.action === "check" && MS_SIGNIN_REGISTRATION_HOSTS.includes(host)) {
+    // 登録画面は内部で読み込み直すことがあるため、確かめるだけでは消さない。
+    marked = tabId in marks;
+  } else if (message.action === "clear") {
+    delete marks[tabId];
+  }
+  await chrome.storage.session.set({ [MS_SIGNIN_MARKS_KEY]: marks });
+  return { ok: true, marked };
+}
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message?.type === "studylog-bridge:ms-signin-mark") {
+    handleMsSigninMark(message, sender).then(sendResponse, () => sendResponse({ ok: false, marked: false }));
+    return true;
+  }
   if (message?.type === "studylog-bridge:download") {
     queueDownload(() => runDownload(message)).then(sendResponse, (error) => sendResponse({ ok: false, error: String(error?.message || error) }));
     return true;
@@ -537,7 +608,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     queueAttendanceWork(() => rehearseBackgroundAttendance(message.classId)).then((result) => sendResponse({ ok: true, result }), (error) => sendResponse({ ok: false, error: error.message }));
     return true;
   }
-  if (message?.type === "studylog-bridge:open-dashboard") openDashboard(message.view).catch(() => {});
+  if (message?.type === "studylog-bridge:open-dashboard") openDashboard(message.view, { notices: message.notices === true }).catch(() => {});
+  if (message?.type === "studylog-bridge:notices-refresh") {
+    queueNoticeRefresh({ manual: message.manual === true }).then(sendResponse, () => sendResponse({ ok: false, fetched: false }));
+    return true;
+  }
   if (message?.type === "studylog-bridge:page-mode" && sender.tab?.id) {
     const action = message.quiz ? chrome.action.disable(sender.tab.id) : chrome.action.enable(sender.tab.id);
     action.catch(() => {});
