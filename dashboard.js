@@ -224,12 +224,15 @@
     return new Date(`${date}T${time ? `${String(time[1]).padStart(2, "0")}:${String(time[2]).padStart(2, "0")}` : "00:00"}:00`);
   }
 
+  const DATE_FORMATS = {
+    short: new Intl.DateTimeFormat("ja-JP", { month: "numeric", day: "numeric", weekday: "short" }),
+    long: new Intl.DateTimeFormat("ja-JP", { year: "numeric", month: "long", day: "numeric", weekday: "short" })
+  };
+
   function formatDate(value, long = false) {
     const date = parseDate(value);
     if (!date) return "日付なし";
-    return new Intl.DateTimeFormat("ja-JP", long
-      ? { year: "numeric", month: "long", day: "numeric", weekday: "short" }
-      : { month: "numeric", day: "numeric", weekday: "short" }).format(date);
+    return DATE_FORMATS[long ? "long" : "short"].format(date);
   }
 
   function formatDateTime(value) {
@@ -258,15 +261,82 @@
   function isWaiting(report) { return /未採点|採点待/.test(report?.status || ""); }
   function isPortalDone(report) { return !isPortalPending(report) && /完了|提出済|回答済|受験済/.test(report?.status || ""); }
 
-  function reportKey(report) {
-    return StudylogTaskRules.reportKey(report);
+  // 集計の使い回し。課題1件ごとに全課題を見直すと件数の2乗で重くなるため、
+  // 元データ（snapshot・手動完了・対応不要の配列）と日付が変わるまで、表や集計結果を保持する。
+  const memo = { snapshot: undefined, manual: undefined, notRequired: undefined, day: undefined, minute: undefined, values: new Map() };
+
+  function memoDay() {
+    const minute = Math.floor(Date.now() / 60000);
+    if (memo.minute !== minute) {
+      memo.minute = minute;
+      memo.day = startOfDay(dashboardNow()).getTime();
+    }
+    return memo.day;
   }
 
-  function manualSet() { return new Set(state.prefs.manualCompleted); }
+  function cached(name, compute) {
+    const snapshot = state.snapshot;
+    const manual = state.prefs.manualCompleted;
+    const notRequired = state.prefs.notRequired;
+    const day = memoDay();
+    if (memo.snapshot !== snapshot || memo.manual !== manual || memo.notRequired !== notRequired || memo.values.day !== day) {
+      memo.snapshot = snapshot;
+      memo.manual = manual;
+      memo.notRequired = notRequired;
+      memo.values = new Map();
+      memo.values.day = day;
+    }
+    if (!memo.values.has(name)) memo.values.set(name, compute());
+    return memo.values.get(name);
+  }
+
+  const reportKeys = new WeakMap();
+  function reportKey(report) {
+    if (!report || typeof report !== "object") return StudylogTaskRules.reportKey(report);
+    let key = reportKeys.get(report);
+    if (key === undefined) {
+      key = StudylogTaskRules.reportKey(report);
+      reportKeys.set(report, key);
+    }
+    return key;
+  }
+
+  function manualSet() { return cached("manualSet", () => new Set(state.prefs.manualCompleted)); }
+  function notRequiredKeys() { return cached("notRequiredKeys", () => new Set(array(state.prefs.notRequired))); }
   function isManualComplete(report) { return manualSet().has(reportKey(report)); }
-  function isNotRequired(report) { return isPortalPending(report) && StudylogTaskRules.isNotRequired(report, state.prefs); }
-  function notRequiredMatch(report) { return StudylogTaskRules.notRequiredMatch(report, array(state.snapshot?.reports), state.prefs); }
-  function digestResolution(report) { return StudylogDigestRules.resolution(report, array(state.snapshot?.reports)); }
+  function isNotRequired(report) { return isPortalPending(report) && notRequiredKeys().has(reportKey(report)); }
+  // 類似判定の相手は「対応不要」にした課題だけなので、先に絞った一覧を渡す。
+  function notRequiredMatch(report) {
+    const results = cached("notRequiredMatch", () => new Map());
+    const key = reportKey(report);
+    if (!results.has(key)) {
+      const candidates = cached("notRequiredCandidates", () => array(state.snapshot?.reports).filter((item) => notRequiredKeys().has(reportKey(item))));
+      results.set(key, StudylogTaskRules.notRequiredMatch(report, candidates, state.prefs));
+    }
+    return results.get(key);
+  }
+  // ダイジェストの判定は同じ授業回の課題だけを見ればよいので、授業回ごとの一覧を渡す。
+  function lessonReports(report) {
+    const index = cached("lessonReports", () => {
+      const map = new Map();
+      array(state.snapshot?.reports).forEach((item) => {
+        const id = `${String(item?.classId || "")}:${String(item?.directoryId || "")}`;
+        if (!map.has(id)) map.set(id, []);
+        map.get(id).push(item);
+      });
+      return map;
+    });
+    return index.get(`${String(report?.classId || "")}:${String(report?.directoryId || "")}`) || [];
+  }
+  function digestResolution(report) {
+    const results = cached("digestResolution", () => new WeakMap());
+    let result = results.get(report);
+    if (!result) {
+      result = StudylogDigestRules.resolution(report, lessonReports(report));
+      results.set(report, result);
+    }
+    return result;
+  }
   function isDigestAutoComplete(report) { return digestResolution(report).state === "auto-complete"; }
   function isDigestDeferred(report) { return digestResolution(report).state === "deferred"; }
   function isEffectivelyDone(report) { return !isNotRequired(report) && (isPortalDone(report) || isManualComplete(report) || isDigestAutoComplete(report)); }
@@ -288,7 +358,7 @@
   }
 
   function courseMap() {
-    return new Map(array(state.snapshot?.courses).map((course) => [String(course.classId), course]));
+    return cached("courseMap", () => new Map(array(state.snapshot?.courses).map((course) => [String(course.classId), course])));
   }
 
   function courseName(classId) {
@@ -301,7 +371,7 @@
   }
 
   function directoryMap() {
-    return new Map(array(state.snapshot?.directories).map((item) => [`${item.classId}:${item.directoryId}`, item]));
+    return cached("directoryMap", () => new Map(array(state.snapshot?.directories).map((item) => [`${item.classId}:${item.directoryId}`, item])));
   }
 
   function reportContext(report) {
@@ -358,7 +428,12 @@
     return now >= archiveAt;
   }
 
+  // 呼び出し側が並べ替えるので、毎回新しい配列で返す。
   function courseStats() {
+    return [...cached("courseStats", computeCourseStats)];
+  }
+
+  function computeCourseStats() {
     const reports = array(state.snapshot?.reports);
     const directories = array(state.snapshot?.directories);
     return array(state.snapshot?.courses).map((course) => {
@@ -403,9 +478,13 @@
   // 課題の日付は実施日を基準にし、実施日が無い場合は授業日で代用する（reportContext）。
   // 点数や優先度は付けず、日付と科目で区切って並べる。
   function enrichReport(report) {
+    const enriched = cached("enriched", () => new WeakMap());
+    if (enriched.has(report)) return enriched.get(report);
     const context = reportContext(report);
-    const days = context.date ? Math.round((startOfDay(context.date) - startOfDay(dashboardNow())) / DAY) : null;
-    return { ...report, key: reportKey(report), context, days, bucket: dateBucket(days), possibleNotRequired: notRequiredMatch(report) };
+    const days = context.date ? Math.round((startOfDay(context.date) - memoDay()) / DAY) : null;
+    const result = { ...report, key: reportKey(report), context, days, bucket: dateBucket(days), possibleNotRequired: notRequiredMatch(report) };
+    enriched.set(report, result);
+    return result;
   }
 
   function startOfDay(date) {
@@ -457,7 +536,7 @@
   }
 
   function pendingTasks() {
-    return array(state.snapshot?.reports).filter(isEffectivelyPending).map(enrichReport).sort(compareByNearness);
+    return [...cached("pendingTasks", () => array(state.snapshot?.reports).filter(isEffectivelyPending).map(enrichReport).sort(compareByNearness))];
   }
 
   function manualTasks() {
@@ -1132,6 +1211,10 @@
   }
 
   function allLessons() {
+    return [...cached("allLessons", computeAllLessons)];
+  }
+
+  function computeAllLessons() {
     const courses = courseStats();
     const known = new Set(courses.map((course) => String(course.classId)));
     const lessons = new Map();
@@ -1141,7 +1224,7 @@
       const key = lessonKey(classId, directory.directoryId);
       if (lessons.has(key)) return;
       const date = parseDate(directory.lessonDate, directory.academicYear || course.academicYear);
-      const days = date ? Math.round((startOfDay(date) - startOfDay(dashboardNow())) / DAY) : null;
+      const days = date ? Math.round((startOfDay(date) - memoDay()) / DAY) : null;
       lessons.set(key, { key, classId, directoryId: String(directory.directoryId), title: directory.title || "", lessonNumber: directory.lessonNumber, lessonDate: directory.lessonDate || "", archived: course.archived, context: { date }, days, bucket: dateBucket(days), reports: [] });
     }));
     array(state.snapshot?.reports).forEach((raw) => {
@@ -1325,9 +1408,11 @@
   }
 
   // カーソルのある側の半分を強調する。その側に操作が無いときは強調しない。
+  let splitHoverRow = null;
   function updateSplitHover(event) {
-    const row = event.target.closest?.("[data-split-row]");
-    document.querySelectorAll("[data-hover-half]").forEach((item) => { if (item !== row) item.removeAttribute("data-hover-half"); });
+    const row = event.target.closest?.("[data-split-row]") || null;
+    if (splitHoverRow && splitHoverRow !== row) splitHoverRow.removeAttribute("data-hover-half");
+    splitHoverRow = row;
     if (!row) return;
     const half = splitHalf(row, event.clientX);
     const active = half === "left" ? row.dataset.splitLeft || row.dataset.splitLeftLesson : row.dataset.splitRight;
