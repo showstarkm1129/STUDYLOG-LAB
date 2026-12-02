@@ -1,0 +1,144 @@
+/* お知らせのポップアップ。スタログとダッシュボードの両方で読み込むので、ページ側の指定に左右されないよう値を書き切る。 */
+#studylog-notice-root {
+  --sl-notice-ink: #20231f;
+  --sl-notice-muted: #6e746c;
+  --sl-notice-line: #e1e2db;
+  --sl-notice-surface: #ffffff;
+  --sl-notice-soft: #f8f8f5;
+  --sl-notice-accent: #3157d5;
+  --sl-notice-accent-soft: #e9edff;
+  /* スタログでは右下の Studylog ボタン（44px）と次の授業の表示の上に重ねる。 */
+  bottom: 74px;
+  color: var(--sl-notice-ink);
+  display: grid;
+  font-family: Inter, "BIZ UDPGothic", "Yu Gothic UI", "Hiragino Kaku Gothic ProN", -apple-system, "Segoe UI", sans-serif;
+  font-size: 13px;
+  gap: 10px;
+  line-height: 1.5;
+  pointer-events: none;
+  position: fixed;
+  right: 18px;
+  width: min(340px, calc(100vw - 36px));
+  z-index: 2147483646;
+}
+
+#studylog-notice-root.sl-notice-root--dashboard { bottom: 22px; right: 22px; width: min(340px, calc(100vw - 44px)); }
+
+#studylog-notice-root *,
+#studylog-notice-root *::before,
+#studylog-notice-root *::after { box-sizing: border-box; }
+
+#studylog-notice-root .sl-notice-toast {
+  animation: sl-notice-in .24s ease-out;
+  background: var(--sl-notice-surface);
+  border: 1px solid var(--sl-notice-line);
+  border-radius: 14px;
+  box-shadow: 0 12px 32px rgba(24, 28, 22, .16), 0 2px 6px rgba(24, 28, 22, .06);
+  overflow: hidden;
+  padding: 12px 14px 14px;
+  pointer-events: auto;
+  position: relative;
+}
+
+#studylog-notice-root .sl-notice-toast::before {
+  background: var(--sl-notice-accent);
+  bottom: 0;
+  content: "";
+  left: 0;
+  position: absolute;
+  top: 0;
+  width: 4px;
+}
+
+#studylog-notice-root .sl-notice-toast.is-version { --sl-notice-accent: #23865f; --sl-notice-accent-soft: #e4f5ed; }
+#studylog-notice-root .sl-notice-toast.is-important { --sl-notice-accent: #c24147; --sl-notice-accent-soft: #fdebed; }
+
+#studylog-notice-root .sl-notice-head { align-items: center; display: flex; gap: 8px; margin-bottom: 4px; }
+
+#studylog-notice-root .sl-notice-label {
+  background: var(--sl-notice-accent-soft);
+  border-radius: 999px;
+  color: var(--sl-notice-accent);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: .04em;
+  padding: 2px 8px;
+}
+
+#studylog-notice-root .sl-notice-date { color: var(--sl-notice-muted); font-size: 11px; }
+
+#studylog-notice-root .sl-notice-close {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  color: var(--sl-notice-muted);
+  cursor: pointer;
+  display: flex;
+  font: inherit;
+  font-size: 18px;
+  height: 28px;
+  justify-content: center;
+  line-height: 1;
+  margin: -4px -6px -4px auto;
+  padding: 0;
+  width: 28px;
+}
+
+#studylog-notice-root .sl-notice-close:hover { background: var(--sl-notice-soft); color: var(--sl-notice-ink); }
+
+#studylog-notice-root .sl-notice-title { display: block; font-size: 14px; font-weight: 800; margin: 2px 0 0; overflow-wrap: anywhere; }
+
+#studylog-notice-root .sl-notice-body {
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  color: var(--sl-notice-muted);
+  display: -webkit-box;
+  font-size: 12px;
+  margin: 4px 0 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+#studylog-notice-root .sl-notice-list { color: var(--sl-notice-muted); font-size: 12px; list-style: none; margin: 6px 0 0; padding: 0; }
+#studylog-notice-root .sl-notice-list li { overflow: hidden; padding-left: 12px; position: relative; text-overflow: ellipsis; white-space: nowrap; }
+#studylog-notice-root .sl-notice-list li::before { background: var(--sl-notice-line); border-radius: 50%; content: ""; height: 5px; left: 2px; position: absolute; top: .62em; width: 5px; }
+#studylog-notice-root .sl-notice-list li.is-important { color: #c24147; font-weight: 700; }
+#studylog-notice-root .sl-notice-list li.is-important::before { background: #c24147; }
+#studylog-notice-root .sl-notice-list li.sl-notice-more { font-size: 11px; }
+#studylog-notice-root .sl-notice-list li.sl-notice-more::before { display: none; }
+
+#studylog-notice-root .sl-notice-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+
+#studylog-notice-root .sl-notice-button {
+  background: var(--sl-notice-surface);
+  border: 1px solid var(--sl-notice-line);
+  border-radius: 9px;
+  color: var(--sl-notice-ink);
+  cursor: pointer;
+  display: inline-flex;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 6px 11px;
+  text-decoration: none;
+}
+
+#studylog-notice-root .sl-notice-button:hover { border-color: var(--sl-notice-accent); color: var(--sl-notice-accent); }
+#studylog-notice-root .sl-notice-button--primary { background: var(--sl-notice-accent); border-color: var(--sl-notice-accent); color: #fff; }
+#studylog-notice-root .sl-notice-button--primary:hover { color: #fff; filter: brightness(1.08); }
+#studylog-notice-root .sl-notice-button:focus-visible,
+#studylog-notice-root .sl-notice-close:focus-visible { outline: 2px solid var(--sl-notice-accent); outline-offset: 2px; }
+
+#studylog-notice-root .sl-notice-timer { background: var(--sl-notice-soft); bottom: 0; height: 3px; left: 0; position: absolute; right: 0; }
+#studylog-notice-root .sl-notice-timer span { animation: sl-notice-timer linear forwards; background: var(--sl-notice-accent); display: block; height: 100%; opacity: .45; transform-origin: left; }
+#studylog-notice-root .sl-notice-toast:hover .sl-notice-timer span,
+#studylog-notice-root .sl-notice-toast:focus-within .sl-notice-timer span { animation-play-state: paused; }
+
+@keyframes sl-notice-in { from { opacity: 0; transform: translateY(10px); } }
+@keyframes sl-notice-timer { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+
+@media (prefers-reduced-motion: reduce) {
+  #studylog-notice-root .sl-notice-toast { animation: none; }
+}

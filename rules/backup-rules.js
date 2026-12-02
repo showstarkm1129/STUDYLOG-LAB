@@ -23,7 +23,8 @@
     "studylogSavePermissionV1",
     "studylogBridgeStatusRefreshV1",
     "studylogQuizTraceV1",
-    "studylogBridgeDebug"
+    "studylogBridgeDebug",
+    "studylogNoticesCacheV1"
   ]);
 
   const CATEGORIES = Object.freeze([

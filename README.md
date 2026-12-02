@@ -48,6 +48,7 @@
 - カレンダーを凝視しなくても、次の授業を把握、移動も楽チン。[使い方](docs/course-navigation.md#次の授業を確認する)
 - Slack、DiscordのWebhookを使って出席コード受付開始時に通知を送信。トップページで時間割を取得したあとは、スタログのタブを閉じてもChrome終了まで監視を継続します。[使い方](docs/attendance-watch.md#使い方) / [Slack連携](docs/slack-link.md#利用者の手順) / [Discord連携](docs/discord-link.md#利用者の手順)
 - 科目画面で効率的なレイアウトに変更します。
+- 新しいバージョンや大事な変更を、スタログ・ダッシュボードの右下でお知らせします。見逃したものはダッシュボード左下の「お知らせ」から読めます。お知らせを取りに行くとき、GitHub の `notices.json` を読みます（送る情報はありません）。[書き方](docs/notices.md)
 
 ---
 
