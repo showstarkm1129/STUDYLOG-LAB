@@ -1,0 +1,270 @@
+/* クイズ受験画面の入力補助。GLEXAの .area-middle { width:500px; height:6em } などより強くするため、クラスを重ねて指定する。 */
+
+.studylog-quiz-field {
+  position: relative;
+  display: block;
+  max-width: 100%;
+  margin: 2px 0 4px;
+}
+.studylog-quiz-field--text.studylog-quiz-field--small { width: min(100%, 20em); }
+.studylog-quiz-field--text.studylog-quiz-field--middle { width: min(100%, 40em); }
+.studylog-quiz-field--text.studylog-quiz-field--large { width: min(100%, 60em); }
+.studylog-quiz-field--area { width: min(100%, 60em); }
+
+.studylog-quiz-field > .studylog-quiz-input.studylog-quiz-input {
+  display: block;
+  box-sizing: border-box;
+  /* 狭い画面では quiz.css の .quiz-do .table-quiz input[type="text"] { max-width:13em } が勝つため !important にする。 */
+  width: 100% !important;
+  max-width: none !important;
+  margin: 0;
+}
+.studylog-quiz-field--text > .studylog-quiz-input.studylog-quiz-input {
+  height: 36px;
+  padding: 4px 4.8em 4px 10px;
+  font-size: 15px;
+}
+.studylog-quiz-field--area > .studylog-quiz-input.studylog-quiz-input {
+  /* 入力に合わせて伸び、手でも縦に広げられる。 */
+  field-sizing: content;
+  height: auto;
+  min-height: 9em;
+  max-height: 75vh;
+  padding: 8px 10px 1.9em;
+  font-size: 15px;
+  line-height: 1.6;
+  resize: vertical;
+  overflow-y: auto;
+}
+.studylog-quiz-field--area.studylog-quiz-field--small > .studylog-quiz-input.studylog-quiz-input { min-height: 5em; }
+.studylog-quiz-field--area.studylog-quiz-field--large > .studylog-quiz-input.studylog-quiz-input { min-height: 14em; }
+
+.studylog-quiz-count {
+  position: absolute;
+  right: 10px;
+  bottom: 6px;
+  color: #a3aaa6;
+  font: 12px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  user-select: none;
+  white-space: nowrap;
+}
+.studylog-quiz-field--area > .studylog-quiz-count { right: 22px; }
+.studylog-quiz-field--text > .studylog-quiz-count {
+  top: 50%;
+  bottom: auto;
+  transform: translateY(-50%);
+}
+
+/* 1行の欄（中・大）: 元の欄は見えないまま残し、折り返す欄を表示する。送信されるのは元の欄。 */
+.studylog-quiz-field > input.studylog-quiz-input.studylog-quiz-mirrored {
+  position: absolute !important;
+  top: 0;
+  left: 0;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  opacity: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  pointer-events: none;
+}
+.studylog-quiz-field > textarea.studylog-quiz-mirror.studylog-quiz-input {
+  field-sizing: content;
+  height: auto;
+  min-height: 36px;
+  max-height: 40vh;
+  padding: 6px 4.8em 6px 10px;
+  font-size: 15px;
+  line-height: 1.5;
+  resize: none;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+.studylog-quiz-field--mirror > .studylog-quiz-count {
+  top: auto;
+  bottom: 9px;
+  transform: none;
+}
+
+/* 穴埋めは文中のまま、入力に合わせて広がる。 */
+input.question_fill.studylog-quiz-fill.studylog-quiz-fill {
+  field-sizing: content;
+  width: auto;
+  min-width: 7em;
+  max-width: 100% !important;
+  padding: 2px 8px;
+}
+
+/* ---------- 添付ファイルのプレビュー ---------- */
+
+.studylog-quiz-has-preview .dz-image,
+.studylog-quiz-has-preview .dz-details { cursor: zoom-in; }
+
+.studylog-quiz-preview-button {
+  display: inline-block;
+  margin: 6px 0 0 8px;
+  padding: 3px 12px;
+  border: 1px solid #b9cbbf;
+  border-radius: 999px;
+  background: #fff;
+  color: #176b4d;
+  font: 600 12px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  cursor: pointer;
+  vertical-align: middle;
+}
+.dz-preview > .studylog-quiz-preview-button {
+  display: block;
+  margin: 6px auto 0;
+}
+.studylog-quiz-preview-button:hover { background: #eef5f0; }
+.studylog-quiz-preview-button:focus-visible { outline: 2px solid #176b4d; outline-offset: 2px; }
+
+dialog.studylog-quiz-preview {
+  box-sizing: border-box;
+  display: none;
+  flex-direction: column;
+  width: min(1100px, calc(100vw - 48px));
+  height: min(820px, calc(100vh - 48px));
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: #fff;
+  color: #15231d;
+  box-shadow: 0 24px 60px rgba(15, 30, 22, .28);
+  font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  text-align: left;
+}
+dialog.studylog-quiz-preview[open] { display: flex; }
+dialog.studylog-quiz-preview::backdrop { background: rgba(10, 20, 15, .5); }
+dialog.studylog-quiz-preview *,
+dialog.studylog-quiz-preview *::before,
+dialog.studylog-quiz-preview *::after { box-sizing: border-box; }
+
+.studylog-quiz-preview-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 14px 18px 12px;
+  border-bottom: 1px solid #dbe3dd;
+}
+.studylog-quiz-preview-titles { flex: 1; min-width: 0; }
+.studylog-quiz-preview-title {
+  margin: 0;
+  overflow: hidden;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.studylog-quiz-preview-meta { margin: 2px 0 0; color: #65716a; font-size: 12px; }
+.studylog-quiz-preview-close {
+  flex-shrink: 0;
+  padding: 5px 14px;
+  border: 1px solid #c9d4cc;
+  border-radius: 8px;
+  background: #fff;
+  color: #15231d;
+  font: inherit;
+  cursor: pointer;
+}
+.studylog-quiz-preview-close:hover { background: #eef5f0; }
+
+.studylog-quiz-preview-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px 18px;
+  background: #f6f8f6;
+}
+.studylog-quiz-preview-note {
+  margin: 0;
+  padding: 8px 18px 10px;
+  border-top: 1px solid #dbe3dd;
+  color: #65716a;
+  font-size: 12px;
+}
+.studylog-quiz-preview-note:empty { display: none; }
+.studylog-quiz-preview-message { margin: 40px auto; color: #65716a; text-align: center; }
+
+.studylog-quiz-preview-image {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  margin: 0 auto;
+  object-fit: contain;
+  background: repeating-conic-gradient(#eee 0 25%, #fff 0 50%) 0 0 / 16px 16px;
+}
+.studylog-quiz-preview-frame { display: block; width: 100%; height: 100%; border: 0; background: #fff; }
+.studylog-quiz-preview-media { display: block; max-width: 100%; max-height: 100%; margin: 0 auto; }
+.studylog-quiz-preview-text {
+  margin: 0;
+  padding: 14px 16px;
+  border: 1px solid #dbe3dd;
+  border-radius: 8px;
+  background: #fff;
+  font: 13px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.studylog-quiz-preview-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 10px; }
+.studylog-quiz-preview-tab {
+  padding: 4px 12px;
+  border: 1px solid #c9d4cc;
+  border-radius: 6px;
+  background: #fff;
+  color: #15231d;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.studylog-quiz-preview-tab[aria-selected="true"] { border-color: #176b4d; background: #176b4d; color: #fff; }
+
+.studylog-quiz-preview-table-wrap { overflow: auto; border: 1px solid #cfd8d2; background: #fff; }
+.studylog-quiz-preview-table { border-collapse: collapse; font-size: 13px; }
+.studylog-quiz-preview-table th,
+.studylog-quiz-preview-table td {
+  min-width: 4em;
+  max-width: 28em;
+  padding: 3px 8px;
+  border: 1px solid #e1e7e3;
+  vertical-align: top;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.studylog-quiz-preview-table thead th,
+.studylog-quiz-preview-table tbody th {
+  position: sticky;
+  background: #eef2ef;
+  color: #65716a;
+  font-weight: 500;
+  text-align: center;
+}
+.studylog-quiz-preview-table thead th { top: 0; z-index: 1; }
+.studylog-quiz-preview-table tbody th { left: 0; min-width: 3em; }
+.studylog-quiz-preview-table .studylog-quiz-preview-corner { left: 0; z-index: 2; }
+
+.studylog-quiz-preview-doc {
+  max-width: 46em;
+  margin: 0 auto;
+  padding: 28px 36px;
+  border: 1px solid #dbe3dd;
+  background: #fff;
+}
+.studylog-quiz-preview-doc p { margin: 0 0 .6em; }
+.studylog-quiz-preview-slides { margin: 0; padding-left: 2.2em; }
+.studylog-quiz-preview-slide {
+  margin-bottom: 12px;
+  padding: 12px 16px;
+  border: 1px solid #dbe3dd;
+  border-radius: 8px;
+  background: #fff;
+}
+.studylog-quiz-preview-slide p { margin: 0 0 .35em; }
+.studylog-quiz-preview-empty { color: #8a948e; }
