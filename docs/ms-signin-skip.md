@@ -23,15 +23,35 @@
 
 ## 動く条件
 
-次の3つがすべて成り立ったときだけ操作する。
+次の4つがすべて成り立ったときだけ操作する。
 
-1. 画面のURLが Microsoft のサインイン系ホストであること。
-   - 常に対象: `login.microsoftonline.com` / `login.microsoft.com` / `login.windows.net`
-   - サインインから飛ばされた場合だけ対象: `mysignins.microsoft.com` / `account.activedirectory.windowsazure.com`
-2. 本文に「アカウントをセキュリティ保護」「詳細情報が必要」「Microsoft Authenticator」などの文言があること。パスワード入力画面では動かない。
-3. 押す候補が、スキップだと判断できる文言か、ProofUp の id を持つこと。
+1. **そのタブのサインインがスタログから始まったこと**（下の「スタログのサインインだけに限る」）。
+2. 画面のURLが Microsoft のサインイン系ホストであること。
+   - サインイン側: `login.microsoftonline.com` / `login.microsoft.com` / `login.windows.net`
+   - 登録画面: `mysignins.microsoft.com` / `account.activedirectory.windowsazure.com`（同じタブでスタログの1枚目を見た後だけ）
+3. 本文に「アカウントをセキュリティ保護」「詳細情報が必要」「Microsoft Authenticator」などの文言があること。パスワード入力画面では動かない。
+4. 押す候補が、スキップだと判断できる文言か、ProofUp の id を持つこと。
 
-自分で MFA を設定しに `mysignins.microsoft.com` を開いた場合は、直前の画面がサインインではないため何もしない。設定したくなったときに邪魔をしない、という線引きである。リダイレクトで `document.referrer` が落ちる場合に備え、1枚目を見たときに `studylogMsSigninSeenV1` へ印を残し、2分以内に登録画面へ着いたときはこれも根拠として使う。印は一度使うと消す。
+## スタログのサインインだけに限る
+
+同じブラウザで Outlook・Teams・他の Microsoft アカウントにサインインしても、同じ割り込み画面が出る。そちらでは何も押さないよう、**スタログから来たと確かめられたタブでだけ** 動く。確かめられなければ押さず、手で閉じることになる（誤って押すより、押し損ねる側に倒す）。
+
+サインイン側のホストで画面を開くたびに、このサインインの出どころを次の順で判断する（[rules/ms-signin-rules.js](../rules/ms-signin-rules.js) の `entrySignal`）。
+
+| 手がかり | 判断 |
+| --- | --- |
+| URL の `SAMLRequest` を展開した要求元（Issuer）が `portal.iwasaki.ac.jp` | スタログ |
+| 要求元がそれ以外 | 他のアプリ |
+| `document.referrer` のホストが `portal.iwasaki.ac.jp` | スタログ |
+| referrer が Microsoft 以外の別ホスト | 他のアプリ |
+| URL に `client_id`（OAuth）や `wtrealm`（WS-Fed） | 他のアプリ |
+| どれでもない（サインインの途中の画面など） | 直前の判断を引き継ぐ |
+
+「スタログ」と判断したら、そのタブの `sessionStorage`（`studylogMsSigninEntryV1`）に印を付ける。`sessionStorage` はタブごとに分かれ、同じタブ内でサインイン側の画面を移っても残る。印の有効期間は15分。「他のアプリ」と判断したら印を消す。
+
+登録画面はホストが変わるため `sessionStorage` では引き継げない。そこで1枚目を見たときに background へ知らせ、`chrome.storage.session` の `studylogMsSigninTabMarksV1` に **タブ ID ごと** の印を残す。登録画面は同じタブの印があるときだけ動き、スキップを押したら印を消す。印は2分で失効する。自分で MFA を設定しに `mysignins.microsoft.com` を開いた場合は印が無いので何もしない。
+
+ブックマークからスタログを開いてすぐ Microsoft へ転送された場合など、referrer も `SAMLRequest` も無いときはスタログと判断できず、何もしない。
 
 ## 押す・押さないの判断
 
@@ -69,7 +89,9 @@ chrome.storage.local.set({ studylogMsSigninV1: { skipSecurityInfo: true, advance
 
 ## うまく動かない場合
 
-スキップが押されないときは、その画面の DevTools コンソールに次が出ている。
+スタログ以外のサインインでは何も起きないのが正しい動作である。スタログのサインインなのにスキップが押されないときは、まず出どころを確かめられているかを見る。1枚目の DevTools で `sessionStorage.getItem("studylogMsSigninEntryV1")` が `null` なら、referrer も `SAMLRequest` も取れていない。
+
+出どころが確かめられているのに押されないときは、その画面の DevTools コンソールに次が出ている。
 
 ```
 [studylog:ms-signin] スキップできる操作が見つかりません (押せる文言の一覧)
@@ -82,4 +104,4 @@ chrome.storage.local.set({ studylogMsSigninV1: { skipSecurityInfo: true, advance
 ## 試験
 
 - [tests/ms-signin-rules-smoke.cjs](../tests/ms-signin-rules-smoke.cjs): 画面の見分けと文言の判断。
-- [tests/ms-signin-browser-smoke.cjs](../tests/ms-signin-browser-smoke.cjs): 実際のブラウザで、どれを押すかを確認する。相手にする [tests/ms-signin.html](../tests/ms-signin.html) は、採取した実物の文言・id・class をそのまま写したもの。2枚目は `mysignins.microsoft.com` として配信し、`referer` の有無で挙動が変わることまで確かめている。
+- [tests/ms-signin-browser-smoke.cjs](../tests/ms-signin-browser-smoke.cjs): 実際のブラウザで、どれを押すかを確認する。相手にする [tests/ms-signin.html](../tests/ms-signin.html) は、採取した実物の文言・id・class をそのまま写したもの。スタログから来た場合・referer が無い場合・他のアプリから来た場合・SAMLRequest の要求元が違う場合で挙動が変わることまで確かめている。

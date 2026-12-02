@@ -68,9 +68,19 @@
   const settings = JSON.parse(params.get("settings") || "null");
   const store = {};
   if (settings) store.studylogMsSigninV1 = settings;
-  if (params.get("mark") === "1") store.studylogMsSigninSeenV1 = { at: Date.now() };
   window.studylogTestStore = store;
+  // background とのやり取り。tabmark=1 なら「このタブで中断画面を見た」印があることにする。
+  const messages = [];
+  window.studylogMessages = messages;
   window.chrome = {
+    runtime: {
+      lastError: undefined,
+      sendMessage(message, callback) {
+        messages.push(message);
+        const marked = message.action === "set" || (message.action === "check" && params.get("tabmark") === "1");
+        setTimeout(() => callback?.({ ok: true, marked }), 0);
+      }
+    },
     storage: {
       local: {
         get(keys, callback) {
