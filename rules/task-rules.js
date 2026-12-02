@@ -67,10 +67,11 @@
 
   function notRequiredMatch(report, reports, preferences) {
     const key = reportKey(report);
-    if (notRequiredSet(preferences).has(key)) return null;
+    const notRequired = notRequiredSet(preferences);
+    if (notRequired.has(key)) return null;
     let best = null;
     array(reports).forEach((candidate) => {
-      if (!isNotRequired(candidate, preferences)) return;
+      if (!notRequired.has(reportKey(candidate))) return;
       if (candidate?.status && !/未完了|未提出|未回答|未受験|未実施/.test(candidate.status)) return;
       const score = similarity(report, candidate);
       if (score < 0.72 || score <= (best?.score || 0)) return;
