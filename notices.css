@@ -7,7 +7,7 @@
   --sl-notice-soft: #f8f8f5;
   --sl-notice-accent: #3157d5;
   --sl-notice-accent-soft: #e9edff;
-  /* スタログでは右下の Studylog ボタン（44px）と次の授業の表示の上に重ねる。 */
+  /* スタログでは右下の STUDYLOG-LAB ボタン（44px）と次の授業の表示の上に重ねる。 */
   bottom: 74px;
   color: var(--sl-notice-ink);
   display: grid;

@@ -118,6 +118,6 @@ assert.equal(connectionsOnly.set.studylogDashboardPreferencesV1.startPageId, "ta
 assert.equal(connectionsOnly.set.studylogDashboardPreferencesV1.attendanceWatch.slackWebhookUrl, SLACK);
 
 assert.deepEqual(plain(rules.planRestore(current, parsed, ["missing"])).categories, []);
-assert.equal(rules.fileName(new Date(2026, 10, 7).getTime()), "studylog-backup-2026-11-07.json");
+assert.equal(rules.fileName(new Date(2026, 10, 7).getTime()), "studylog-lab-backup-2026-11-07.json");
 
 console.log("backup rules smoke: ok");

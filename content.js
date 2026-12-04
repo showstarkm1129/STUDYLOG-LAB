@@ -761,7 +761,7 @@
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
     anchor.href = url;
-    anchor.download = `studylog-bridge-${new Date().toISOString().slice(0, 10)}.json`;
+    anchor.download = `studylog-lab-${new Date().toISOString().slice(0, 10)}.json`;
     anchor.click();
     URL.revokeObjectURL(url);
   }
@@ -1730,7 +1730,7 @@
     const next = nextDifferentCourse(snapshot, new Date(), { todayOnly: scene === "top" });
     if (unitExamForSlot(snapshot, next)) return `重要：単位認定試験 · ${next.courseName || courseName(snapshot, next.classId)}`;
     if (next) return `次: ${next.courseName || courseName(snapshot, next.classId)} ${PERIOD_TIMES[Number(next.period)].start}`;
-    return "Studylog Dashboard";
+    return "STUDYLOG-LAB Dashboard";
   }
 
   function formatContextDate(value) {
@@ -1952,7 +1952,7 @@
     root.id = QUIZ_INSPECTOR_ROOT_ID;
     root.innerHTML = `
       <section id="studylog-quiz-inspector-panel" data-open="true" aria-live="polite">
-        <header><div><span>STUDYLOG LAB</span><h2>クイズ保存調査</h2></div><button type="button" data-quiz-action="toggle" aria-label="折りたたむ">×</button></header>
+        <header><div><span>STUDYLOG-LAB</span><h2>クイズ保存調査</h2></div><button type="button" data-quiz-action="toggle" aria-label="折りたたむ">×</button></header>
         <p class="studylog-quiz-inspector-note">解答内容は採取せず、操作と通信のメタデータだけをタブ内に記録します。</p>
         <div class="studylog-quiz-inspector-status"><strong id="studylog-quiz-trace-state">記録中</strong><span id="studylog-quiz-trace-count">0件</span></div>
         <ol id="studylog-quiz-trace-list"></ol>
@@ -2145,7 +2145,7 @@
       ? "この科目の時間割が未取得です。トップで該当する日の時間割を表示してください。"
       : !navigation.date ? "この科目は複数日にあります。前後に移動する日付を選んでください。"
       : "保存済み時間割に前後の授業がないか、この授業回を特定できません。該当する日の時間割を確認してください。";
-    root.querySelector("#studylog-bridge-toggle").title = `STUDYLOGメニュー · ${compactLabel(scene, snapshot, preferences)}`;
+    root.querySelector("#studylog-bridge-toggle").title = `STUDYLOG-LABメニュー · ${compactLabel(scene, snapshot, preferences)}`;
     root.querySelector("#studylog-context-body").innerHTML = sceneContent(scene, snapshot, preferences);
     root.querySelector("#studylog-context-title").textContent = sceneTitle(scene);
     root.querySelector('[data-action="dashboard"][data-footer]').dataset.view = dashboardView(scene);
@@ -2431,7 +2431,7 @@
     root.id = ROOT_ID;
     root.innerHTML = `
       <div id="studylog-bridge-panel" aria-live="polite">
-        <div class="studylog-context-head"><div><span>STUDYLOG</span><h2 id="studylog-context-title">学習状況</h2></div><button type="button" data-action="close" aria-label="閉じる">×</button></div>
+        <div class="studylog-context-head"><div><span>STUDYLOG-LAB</span><h2 id="studylog-context-title">学習状況</h2></div><button type="button" data-action="close" aria-label="閉じる">×</button></div>
         <div id="studylog-context-body"></div>
         <div class="studylog-bridge-actions">
           <button class="studylog-bridge-primary" type="button" data-action="collect">取得して保存</button>
@@ -2450,7 +2450,7 @@
       </div>
       <div id="studylog-bridge-launchers">
         <a id="studylog-calendar-course" hidden></a>
-        <button id="studylog-bridge-toggle" type="button" aria-label="STUDYLOGメニューを開閉" aria-controls="studylog-bridge-panel" aria-expanded="false"><img class="studylog-context-icon" src="${chrome.runtime.getURL("icons/studylog.svg")}" alt="" aria-hidden="true"></button>
+        <button id="studylog-bridge-toggle" type="button" aria-label="STUDYLOG-LABメニューを開閉" aria-controls="studylog-bridge-panel" aria-expanded="false"><img class="studylog-context-icon" src="${chrome.runtime.getURL("icons/studylog-lab.svg")}" alt="" aria-hidden="true"></button>
       </div>`;
     document.documentElement.append(root);
     root.querySelector("#studylog-course-navigation-date").addEventListener("change", () => renderCompanion(root));
