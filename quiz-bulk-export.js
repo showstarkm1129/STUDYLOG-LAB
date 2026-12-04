@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  // ダッシュボードの課題ページから、1科目の複数のクイズの解答をまとめてCSVにする。
+  // ダッシュボードの課題ページから、1科目の複数のクイズの解答をまとめてCSVかExcel形式（.xlsx）にする。
   // 読むのは次の3つだけで、受験・送信・ページ移動は行わない。
   //   1. 科目の成績一覧（glexa_ajax_class_grade_list）… クイズ名と結果ページID
   //   2. 結果ページ（/lms/plugin/quiz/result/{ID}/）… 受講履歴の読み込みに使うID
@@ -150,8 +150,10 @@
     return { total, rows };
   }
 
+  const tableRows = (records, columns) => [columns, ...records.map((record) => columns.map((name) => String(record[name] ?? "")))];
+
   function csvText(records, columns) {
-    return [columns, ...records.map((record) => columns.map((name) => String(record[name] ?? "")))]
+    return tableRows(records, columns)
       .map((values) => values.map((value) => `"${value.replace(/"/g, '""')}"`).join(","))
       .join("\r\n") + "\r\n";
   }
@@ -203,6 +205,7 @@
 
   // ── 保存 ─────────────────────────────────────────
   const Rules = globalThis.StudylogDownloadRules;
+  const Sheet = globalThis.StudylogSheetRules;
 
   async function baseFolder() {
     const local = globalThis.chrome?.storage?.local;
@@ -210,12 +213,18 @@
     return Rules.folderOf(stored?.[Rules.SETTINGS_KEY]);
   }
 
-  async function writeCsv(directory, filename, csv) {
+  async function writeFile(directory, filename, url) {
     if (!globalThis.chrome?.runtime?.sendMessage) throw Object.assign(new Error("この画面からは保存できません。"), { name: "QuizDownloadError" });
-    const result = await chrome.runtime.sendMessage({ type: "studylog-bridge:download", url: Rules.dataUrl(`﻿${csv}`, "text/csv"), directory, filename });
-    if (!result?.ok) throw Object.assign(new Error(result?.error || "CSVを保存できませんでした。"), { name: "QuizDownloadError" });
+    const result = await chrome.runtime.sendMessage({ type: "studylog-bridge:download", url, directory, filename });
+    if (!result?.ok) throw Object.assign(new Error(result?.error || "ファイルを保存できませんでした。"), { name: "QuizDownloadError" });
     return result.filename || filename;
   }
+
+  // CSVはExcelで日本語を読めるようBOMを付ける。
+  const csvUrl = (records, columns) => Rules.dataUrl(`\ufeff${csvText(records, columns)}`, "text/csv");
+  const xlsxUrl = async (sheets) => Sheet.xlsxDataUrl(await Sheet.xlsx(sheets));
+  // 「(K)課題」のように同名のクイズが回ごとにあるため、授業回を先頭に付ける。
+  const quizName = (quiz) => [quiz.lesson, quiz.title].filter(Boolean).join("_");
 
   function attemptRecords(quiz, attempt) {
     return attempt.rows.map((row) => ({ "授業回": quiz.lesson, "授業日": quiz.date || "", "クイズ名": quiz.title, ...row }));
@@ -258,18 +267,22 @@
     dialog.id = "studylog-quiz-bulk-export";
     dialog.setAttribute("aria-labelledby", "studylog-quiz-bulk-title");
     dialog.innerHTML = `
-      <header><div><h2 id="studylog-quiz-bulk-title">クイズの解答をまとめてCSV保存</h2><p>科目の成績一覧から、受験したクイズの最新の解答を読み取ります。受験や送信はしません。</p></div><button type="button" data-close aria-label="閉じる">×</button></header>
+      <header><div><h2 id="studylog-quiz-bulk-title">クイズの解答をまとめて保存</h2><p>科目の成績一覧から、受験したクイズの最新の解答を読み取ります。受験や送信はしません。</p></div><button type="button" data-close aria-label="閉じる">×</button></header>
       <div class="quiz-bulk-body" data-controls>
         <label class="quiz-bulk-course">科目 <select data-course aria-label="科目"></select></label>
         <div class="quiz-bulk-list-head"><label><input type="checkbox" data-all> 選べるクイズをすべて選択</label><span data-summary></span></div>
         <div class="quiz-bulk-list" data-list></div>
-        <fieldset><legend>ファイルの分け方</legend>
-          <label><input type="radio" name="quiz-bulk-mode" value="merge" checked> 1つのCSVにまとめる</label>
-          <label><input type="radio" name="quiz-bulk-mode" value="split"> クイズごとに別のCSVにする</label>
+        <fieldset><legend>ファイル形式</legend>
+          <label><input type="radio" name="quiz-bulk-format" value="csv" checked> CSV</label>
+          <label><input type="radio" name="quiz-bulk-format" value="xlsx"> Excel（.xlsx）</label>
+        </fieldset>
+        <fieldset><legend>分け方</legend>
+          <label><input type="radio" name="quiz-bulk-mode" value="merge" checked> <span data-mode-label="merge"></span></label>
+          <label><input type="radio" name="quiz-bulk-mode" value="split"> <span data-mode-label="split"></span></label>
         </fieldset>
         <p class="quiz-bulk-note" data-hint></p>
       </div>
-      <footer><span data-count></span><button type="button" class="primary-button" data-export>CSVを保存</button></footer>
+      <footer><span data-count></span><button type="button" class="primary-button" data-export>保存</button></footer>
       <p class="quiz-bulk-status" role="status" data-status></p>`;
     const query = (selector) => dialog.querySelector(selector);
     const courseSelect = query("[data-course]");
@@ -284,6 +297,7 @@
     const courseLabel = () => courses.find((entry) => entry.value === courseSelect.value)?.label || "科目";
     const selected = () => [...dialog.querySelectorAll("[data-quiz]:checked")].map((input) => quizzes[Number(input.value)]);
     const mode = () => query('[name="quiz-bulk-mode"]:checked').value;
+    const format = () => query('[name="quiz-bulk-format"]:checked').value;
     const setStatus = (text) => { query("[data-status]").textContent = text; };
 
     function update() {
@@ -295,8 +309,13 @@
       query("[data-count]").textContent = quizzes.length ? `${count} / ${choosable}件を選択` : "";
       query("[data-export]").disabled = busy || !count;
       const place = ["ダウンロード", folder].filter(Boolean).join(" / ");
+      const xlsx = format() === "xlsx";
+      query('[data-mode-label="merge"]').textContent = xlsx ? "1つのシートにまとめる" : "1つのCSVにまとめる";
+      query('[data-mode-label="split"]').textContent = xlsx ? "クイズごとにシートを分ける" : "クイズごとに別のCSVにする";
+      query("[data-export]").textContent = xlsx ? "Excelで保存" : "CSVを保存";
       query("[data-hint]").textContent = mode() === "merge"
-        ? `「${place}」に「${courseLabel()}_クイズ解答.csv」として保存します。先頭に授業回・授業日・クイズ名の列が付きます。`
+        ? `「${place}」に「${courseLabel()}_クイズ解答.${xlsx ? "xlsx" : "csv"}」として保存します。先頭に授業回・授業日・クイズ名の列が付きます。`
+        : xlsx ? `「${place}」に「${courseLabel()}_クイズ別解答.xlsx」を1つ保存し、クイズごとのシート（授業回_クイズ名）に分けます。`
         : `「${place} / ${courseLabel()}」に「授業回_クイズ名_解答.csv」を1件ずつ保存します。同名のファイルは上書きしません。`;
     }
 
@@ -367,7 +386,7 @@
       }
     }
 
-    async function exportCsv() {
+    async function exportFiles() {
       const targets = selected();
       if (busy || !targets.length) return;
       busy = true;
@@ -394,24 +413,33 @@
         if (!done.length) throw Object.assign(new Error("選んだクイズの解答を読み込めませんでした。"), { name: "QuizNothing" });
         const directory = [await baseFolder()];
         const rowCount = done.reduce((total, item) => total + item.records.length, 0);
+        const place = (folders) => ["ダウンロード", ...folders.filter(Boolean)].join(" / ");
+        const xlsx = format() === "xlsx";
         if (mode() === "merge") {
-          setStatus("CSVを保存しています…");
-          const name = await writeCsv(directory, `${courseLabel()}_クイズ解答.csv`, csvText(done.flatMap((item) => item.records), ALL_COLUMNS));
-          setStatus(`${done.length}件のクイズ（${rowCount}行）を「${["ダウンロード", ...directory.filter(Boolean)].join(" / ")} / ${name.split("/").pop()}」に保存しました。`);
+          setStatus("保存しています…");
+          const records = done.flatMap((item) => item.records);
+          const name = xlsx
+            ? await writeFile(directory, `${courseLabel()}_クイズ解答.xlsx`, await xlsxUrl([{ name: courseLabel(), rows: tableRows(records, ALL_COLUMNS) }]))
+            : await writeFile(directory, `${courseLabel()}_クイズ解答.csv`, csvUrl(records, ALL_COLUMNS));
+          setStatus(`${done.length}件のクイズ（${rowCount}行）を「${place(directory)} / ${name.split("/").pop()}」に保存しました。`);
+        } else if (xlsx) {
+          setStatus("保存しています…");
+          const sheets = done.map((item) => ({ name: quizName(item.quiz), rows: tableRows(item.records, FILE_COLUMNS) }));
+          const name = await writeFile(directory, `${courseLabel()}_クイズ別解答.xlsx`, await xlsxUrl(sheets));
+          setStatus(`${done.length}件のクイズを、シートに分けて「${place(directory)} / ${name.split("/").pop()}」に保存しました。`);
         } else {
           const split = [...directory, courseLabel()];
           for (const [index, item] of done.entries()) {
             setStatus(`CSVを保存しています…（${index + 1} / ${done.length}）`);
-            // 「(K)課題」のように同名のクイズが回ごとにあるため、授業回を先頭に付ける。
-            await writeCsv(split, `${[item.quiz.lesson, item.quiz.title].filter(Boolean).join("_")}_解答.csv`, csvText(item.records, FILE_COLUMNS));
+            await writeFile(split, `${quizName(item.quiz)}_解答.csv`, csvUrl(item.records, FILE_COLUMNS));
           }
-          setStatus(`${done.length}件のCSVを「${["ダウンロード", ...split.filter(Boolean)].join(" / ")}」に保存しました。`);
+          setStatus(`${done.length}件のCSVを「${place(split)}」に保存しました。`);
         }
         if (failed.length) query("[data-status]").textContent += ` 読み込めなかった${failed.length}件（${failed.map((quiz) => `「${quiz.title}」`).join("")}）は含めていません。`;
       } catch (error) {
         setStatus(error.name === "AbortError" ? "保存を中止しました。"
           : ["QuizLoggedOut", "QuizNothing", "QuizDownloadError"].includes(error.name) ? error.message
-          : "CSVを保存できませんでした。もう一度お試しください。");
+          : "保存できませんでした。もう一度お試しください。");
       } finally {
         busy = false;
         saveAbort = null;
@@ -428,7 +456,7 @@
       update();
     });
     query("[data-close]").addEventListener("click", () => dialog.close());
-    query("[data-export]").addEventListener("click", () => exportCsv());
+    query("[data-export]").addEventListener("click", () => exportFiles());
     dialog.addEventListener("close", () => {
       loading?.abort();
       saveAbort?.abort();

@@ -3,9 +3,10 @@ const fs = require("node:fs");
 const http = require("node:http");
 const path = require("node:path");
 const { chromium } = require("@playwright/test");
+const { readXlsx, fromDataUrl } = require("./xlsx-read.cjs");
 
-// 課題ページの「クイズの解答をCSV保存」: 科目の成績一覧からクイズを選び、最新の受験の解答を
-// 1つのCSV、またはクイズごとのCSVに保存する。結果を読めないクイズは選べない。
+// 課題ページの「クイズの解答をまとめて保存」: 科目の成績一覧からクイズを選び、最新の受験の解答を
+// 1つのCSV、クイズごとのCSV、または Excel 形式（1つのシート／クイズごとのシート）に保存する。結果を読めないクイズは選べない。
 // 一覧には授業の実施日を出す（授業回の名前、なければ取得済みの課題からたどる）。
 const snapshot = {
   schemaVersion: 3, collectedAt: "2026-11-30T08:00:00+09:00", academicYear: 2026,
@@ -91,11 +92,12 @@ const server = http.createServer((req, res) => {
         localStorage.setItem("seeded", "1");
         localStorage.setItem("studylogBridgeSnapshotV1", JSON.stringify(snapshot));
       }
-      // background.js の chrome.downloads の代わり。保存したCSVを window.__files に残す。
+      // background.js の chrome.downloads の代わり。保存したファイルを window.__files に残す（.xlsx は base64 のまま）。
       window.__files = {};
       window.chrome = { runtime: { async sendMessage(message) {
         if (message?.type !== "studylog-bridge:download") return undefined;
-        const text = decodeURIComponent(message.url.slice(message.url.indexOf(",") + 1));
+        const comma = message.url.indexOf(",");
+        const text = message.url.slice(0, comma).endsWith(";base64") ? message.url : decodeURIComponent(message.url.slice(comma + 1));
         const key = [window.StudylogDownloadRules.joinPath(message.directory), message.filename].filter(Boolean).join("/");
         window.__files[key] = text;
         return { ok: true, filename: message.filename };
@@ -156,6 +158,30 @@ const server = http.createServer((req, res) => {
     assert.deepEqual(files, ["データベース/第1回_クイズ1_解答.csv", "データベース/第2回_クイズ2_解答.csv", "データベース_クイズ解答.csv"]);
     const split = await page.evaluate(() => window.__files["データベース/第2回_クイズ2_解答.csv"]);
     assert.equal(split.slice(1).split("\r\n")[0], '"ページ","問題番号","問題","正解","解答","正誤","得点","解説","先生からのコメント"');
+
+    // Excel 形式で「クイズごと」を選ぶと、クイズごとのシートを持つ1つのファイルにする。
+    await dialog.locator('[name="quiz-bulk-format"][value="xlsx"]').check();
+    assert.equal(await dialog.locator("[data-export]").innerText(), "Excelで保存");
+    assert.equal(await dialog.locator('[data-mode-label="split"]').innerText(), "クイズごとにシートを分ける");
+    assert.match(await dialog.locator("[data-hint]").innerText(), /「ダウンロード」に「データベース_クイズ別解答\.xlsx」を1つ保存し/);
+    await dialog.locator("[data-export]").click();
+    await page.waitForFunction(() => /シートに分けて/.test(document.querySelector("#studylog-quiz-bulk-export [data-status]").textContent));
+    const splitBook = readXlsx(fromDataUrl(await page.evaluate(() => window.__files["データベース_クイズ別解答.xlsx"])));
+    assert.deepEqual(splitBook.names, ["第1回_クイズ1", "第2回_クイズ2"]);
+    assert.deepEqual(splitBook.sheets[1], [
+      ["ページ", "問題番号", "問題", "正解", "解答", "正誤", "得点", "解説", "先生からのコメント"],
+      ["1", "1", "最小単位は？", "A.項目", "A.項目", "○", "10", "", "よくできました"]
+    ]);
+
+    // 「1つのシートにまとめる」は、CSVの「1つにまとめる」と同じ表を1シートに入れる。
+    await dialog.locator('[name="quiz-bulk-mode"][value="merge"]').check();
+    assert.equal(await dialog.locator('[data-mode-label="merge"]').innerText(), "1つのシートにまとめる");
+    await dialog.locator("[data-export]").click();
+    await page.waitForFunction(() => /データベース_クイズ解答\.xlsx」に保存しました/.test(document.querySelector("#studylog-quiz-bulk-export [data-status]").textContent));
+    const mergedBook = readXlsx(fromDataUrl(await page.evaluate(() => window.__files["データベース_クイズ解答.xlsx"])));
+    assert.deepEqual(mergedBook.names, ["データベース"]);
+    assert.equal(mergedBook.sheets[0].length, 4);
+    assert.deepEqual(mergedBook.sheets[0][1], ["第1回", "2026-04-07", "クイズ1", "1", "1", 'SQLの "SELECT" とは？\n1つ選ぶ', "", "A.検索, 抽出", "○", "10", "", ""]);
 
     // 科目を変えると、その科目の成績一覧を読み直す。クイズが無ければ案内を出す。
     await dialog.locator("[data-course]").selectOption("2");
