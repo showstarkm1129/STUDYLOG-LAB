@@ -25,7 +25,7 @@
   const CLIENT_SECRET_PATTERN = /^[0-9a-f]{24,}$/i;
   const REDIRECT_PATTERN = /^https:\/\/[a-p]{32}\.chromiumapp\.org\/$/;
 
-  const APP_NAME = "Studylog Bridge 通知";
+  const APP_NAME = "STUDYLOG-LAB 通知";
   const APP_DESCRIPTION = "出席確認の受付を検知した時に、科目名・時限・リンクだけを指定のチャンネルへ送ります。";
 
   const text = (value) => String(value ?? "").trim();
@@ -63,7 +63,7 @@
   function buildAppManifest({ redirectUri, appName = APP_NAME } = {}) {
     return {
       display_information: { name: text(appName).slice(0, 35), description: APP_DESCRIPTION },
-      features: { bot_user: { display_name: "Studylog Bridge", always_online: false } },
+      features: { bot_user: { display_name: "STUDYLOG-LAB", always_online: false } },
       oauth_config: {
         redirect_urls: [text(redirectUri)],
         scopes: { bot: [...SCOPES] }

@@ -40,7 +40,7 @@
 
 | 手がかり | 判断 |
 | --- | --- |
-| URL の `SAMLRequest` を展開した要求元（Issuer）が `portal.iwasaki.ac.jp` | スタログ |
+| URL の `SAMLRequest` を展開した要求元（Issuer）のホストが `portal.iwasaki.ac.jp`（実物は `portal.iwasaki.ac.jp/lms` とスキーム無しで名乗る） | スタログ |
 | 要求元がそれ以外 | 他のアプリ |
 | `document.referrer` のホストが `portal.iwasaki.ac.jp` | スタログ |
 | referrer が Microsoft 以外の別ホスト | 他のアプリ |

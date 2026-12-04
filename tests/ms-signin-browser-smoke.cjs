@@ -99,8 +99,8 @@ async function waitFor(check, message, attempts = 60) {
     assert.deepEqual(await clicks(switched), [], "他のアプリのサインインに切り替わったら押さない");
     await switched.close();
 
-    // referer が無くても、SAMLRequest の要求元がスタログなら扱う。
-    const saml = await open(`?SAMLRequest=${samlRequest("https://portal.iwasaki.ac.jp/sp")}`);
+    // referer が無くても、SAMLRequest の要求元がスタログなら扱う。実物の要求元はスキーム無しで名乗る。
+    const saml = await open(`?SAMLRequest=${samlRequest("portal.iwasaki.ac.jp/lms")}`);
     await waitFor(async () => (await clicks(saml)).length >= 1, "要求元がスタログなら次へを押す");
     assert.deepEqual(await clicks(saml), ["idSubmit_ProofUp_Redirect"]);
     await saml.close();

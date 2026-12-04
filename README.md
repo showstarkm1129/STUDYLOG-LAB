@@ -1,4 +1,6 @@
-# STUDYLOGの機能を拡張し、不満点の解消、便利機能の追加を行います。
+# STUDYLOG-LAB
+
+スタログの機能を拡張し、不満点の解消、便利機能の追加を行います。
 
 ---
 
@@ -74,7 +76,7 @@
 
 ## 配布用の zip を作る
 
-実行した時点のファイルから、拡張機能に必要なものだけを集めて `dist/studylog-bridge-{バージョン}.zip` を作ります（Node.js が必要です）。
+実行した時点のファイルから、拡張機能に必要なものだけを集めて `dist/studylog-lab-{バージョン}.zip` を作ります（Node.js が必要です）。
 
 - macOS: Finder で `scripts/build-dist.command` をダブルクリック
 - Windows: エクスプローラーで `scripts/build-dist.cmd` をダブルクリック

@@ -2914,7 +2914,7 @@
     if (!file) return;
     try {
       const parsed = JSON.parse(await file.text());
-      if (!parsed || !Array.isArray(parsed.courses) || !Array.isArray(parsed.reports)) throw new Error("Studylog Bridge形式ではありません");
+      if (!parsed || !Array.isArray(parsed.courses) || !Array.isArray(parsed.reports)) throw new Error("STUDYLOG-LAB形式ではありません");
       StudylogDateRules.sanitizeSnapshot(parsed);
       state.snapshot = parsed;
       if (Array.isArray(parsed.studylogDashboard?.manualCompleted)) {
@@ -3308,7 +3308,7 @@
     $("#json-export").addEventListener("click", () => {
       if (!snapshotReady()) return toast("書き出すデータがありません");
       const payload = { ...state.snapshot, studylogDashboard: { schemaVersion: 4, manualCompleted: state.prefs.manualCompleted, notRequired: state.prefs.notRequired, completionIncludedCourseIds: state.prefs.completionIncludedCourseIds, layoutSchemaVersion: state.prefs.layoutSchemaVersion, customPages: state.prefs.customPages, pageOrder: state.prefs.pageOrder, lastPageId: state.prefs.lastPageId, startPageId: state.prefs.startPageId, showPortalScheduleMemo: state.prefs.showPortalScheduleMemo } };
-      download(`studylog-dashboard-${isoDay(new Date())}.json`, "application/json", JSON.stringify(payload, null, 2));
+      download(`studylog-lab-dashboard-${isoDay(new Date())}.json`, "application/json", JSON.stringify(payload, null, 2));
     });
     document.addEventListener("pointerover", (event) => {
       const button = event.target.closest?.(".feature-info-button");

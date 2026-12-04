@@ -46,6 +46,10 @@ assert.equal(rules.samlIssuer('<samlp:AuthnRequest xmlns:samlp="x"><saml:Issuer 
 assert.equal(rules.samlIssuer("<AuthnRequest><Issuer>portal.iwasaki.ac.jp</Issuer></AuthnRequest>"), "portal.iwasaki.ac.jp");
 assert.equal(rules.samlIssuer("<AuthnRequest/>"), "");
 assert.equal(rules.isStudylogIssuer("https://portal.iwasaki.ac.jp.evil.example/"), false);
+assert.equal(rules.isStudylogIssuer("portal.iwasaki.ac.jp/lms"), true, "実物の要求元はスキーム無しで名乗る");
+assert.equal(rules.entrySignal({ url: LOGIN, referrer: PORTAL, issuer: "portal.iwasaki.ac.jp/lms" }), "studylog", "スタログの実際の要求元");
+assert.equal(rules.isStudylogIssuer("portal.iwasaki.ac.jp.evil.example/lms"), false, "スキーム無しでも似た名前のホストは別物");
+assert.equal(rules.isStudylogIssuer("urn:portal.iwasaki.ac.jp"), false, "URL として読めない形は扱わない");
 assert.equal(rules.samlRequestOf(`${LOGIN}?SAMLRequest=abc%2B&RelayState=x`), "abc+");
 assert.equal(rules.samlRequestOf(LOGIN), "");
 

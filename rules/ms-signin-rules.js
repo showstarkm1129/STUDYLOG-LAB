@@ -49,7 +49,10 @@
   function isStudylogIssuer(issuer) {
     const value = String(issuer || "").trim().toLowerCase();
     if (!value) return false;
-    return hostOf(value) === STUDYLOG_HOST || value === STUDYLOG_HOST;
+    // スタログの実物は「portal.iwasaki.ac.jp/lms」とスキーム無しで名乗るので、補ってからホストを比べる。
+    // URN など URL として読めない形のときは、ホスト名が取れずスタログとは扱わない。
+    const url = /^[a-z][a-z0-9+.-]*:\/\//.test(value) ? value : `https://${value}`;
+    return hostOf(url) === STUDYLOG_HOST;
   }
 
   function samlRequestOf(url) {

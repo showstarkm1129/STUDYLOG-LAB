@@ -289,7 +289,7 @@ async function showAttendanceBadge() {
 async function clearAttendanceBadge() {
   try {
     await chrome.action.setBadgeText({ text: "" });
-    await chrome.action.setTitle({ title: "Studylog Dashboard を開く" });
+    await chrome.action.setTitle({ title: "STUDYLOG-LAB Dashboard を開く" });
   } catch {
     // 表示を戻せなくても処理は続ける。
   }
@@ -303,7 +303,7 @@ async function showAttendanceNotification({ courseName, periodLabel, url, silent
     await chrome.storage.session.set({ [notificationId]: url });
     await chrome.notifications.create(notificationId, {
       type: "basic",
-      iconUrl: chrome.runtime.getURL("icons/studylog-128.png"),
+      iconUrl: chrome.runtime.getURL("icons/studylog-lab-128.png"),
       title: test ? "通知のテストです" : "出席確認の受付を検知しました",
       message: test ? "この知らせ方で受付開始をお伝えします。" : `${courseName}（${periodLabel}）\nスタログを開いて出席確認を行ってください。`,
       priority: 2,
@@ -358,7 +358,7 @@ async function postAttendanceWebhook(service, { webhookUrl, courseName, periodLa
   if (!target.pattern.test(String(webhookUrl || ""))) return false;
   if (!(await hasPermission({ origins: [target.origin] }))) return false;
   const text = test
-    ? "Studylog Bridge の通知テストです。この知らせ方で出席確認の受付開始をお伝えします。"
+    ? "STUDYLOG-LAB の通知テストです。この知らせ方で出席確認の受付開始をお伝えします。"
     : `出席確認の受付を検知しました\n${courseName}（${periodLabel}）\n${url}`;
   try {
     // 送るのは科目名・時限・検知時刻とリンクだけで、成績や課題の情報は含めない。
