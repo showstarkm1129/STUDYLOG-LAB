@@ -204,9 +204,24 @@
 
   function dashboardNow() {
     const override = location.hostname === "127.0.0.1" ? new URLSearchParams(location.search).get("now") : null;
-    const parsed = override ? new Date(override) : null;
+    // 検証用の時刻は、時差の指定が無ければ日本時間として読む。
+    const parsed = override ? new Date(/T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/.test(override) ? `${override}+09:00` : override) : null;
     return parsed && !Number.isNaN(parsed.valueOf()) ? parsed : new Date();
   }
+
+  // 今日・今の分は学校（日本時間）で決める。端末のタイムゾーンが日本以外でも、時間割の日付・時限とずらさない。
+  function schoolClock(now = dashboardNow()) {
+    return StudylogDateRules.schoolParts(now);
+  }
+
+  // 学校の今日を、端末の0時の Date で表す。parseDate の暦の日付と日数を比べるため。
+  function schoolTodayStart(now = dashboardNow()) {
+    return new Date(`${schoolClock(now).date}T00:00:00`);
+  }
+
+  const JAPAN_TIME = { timeZone: "Asia/Tokyo" };
+  // 時差つきの時刻（取得日時など）かどうか。暦の日付・時差の無い時刻は端末の時刻のまま表示する。
+  const isInstantText = (value) => typeof value === "string" && /T\d{2}:\d{2}.*(?:Z|[+-]\d{2}:?\d{2})$/.test(value);
 
   function parseDate(value, fallbackYear) {
     if (!value) return null;
@@ -217,7 +232,7 @@
       const direct = new Date(source.length === 10 ? `${source}T00:00:00` : source);
       return Number.isNaN(direct.valueOf()) ? null : direct;
     }
-    const date = StudylogDateRules.fromText(source, { academicYear: Number(fallbackYear || state.snapshot?.academicYear || dashboardNow().getFullYear()) });
+    const date = StudylogDateRules.fromText(source, { academicYear: Number(fallbackYear || state.snapshot?.academicYear || currentAcademicYear()) });
     if (!date) return null;
     const time = source.match(/(?:T|\s)(\d{1,2})[:時](\d{1,2})(?:分)?/);
     if (time && (Number(time[1]) > 23 || Number(time[2]) > 59)) return null;
@@ -237,14 +252,13 @@
 
   function formatDateTime(value) {
     const date = parseDate(value);
-    return date ? new Intl.DateTimeFormat("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }).format(date) : "未取得";
+    return date ? new Intl.DateTimeFormat("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", ...(isInstantText(value) ? JAPAN_TIME : {}) }).format(date) : "未取得";
   }
 
   function relativeDate(value) {
     const date = parseDate(value);
     if (!date) return "日付なし";
-    const today = dashboardNow();
-    today.setHours(0, 0, 0, 0);
+    const today = schoolTodayStart();
     date.setHours(0, 0, 0, 0);
     const days = Math.round((date - today) / DAY);
     if (days === 0) return "今日";
@@ -269,7 +283,7 @@
     const minute = Math.floor(Date.now() / 60000);
     if (memo.minute !== minute) {
       memo.minute = minute;
-      memo.day = startOfDay(dashboardNow()).getTime();
+      memo.day = schoolTodayStart().getTime();
     }
     return memo.day;
   }
@@ -390,9 +404,13 @@
     return observed ? (attended + publicAbsent) / observed : 0;
   }
 
+  // 4月始まりの年度。1〜3月は前の年の年度になる。
+  function currentAcademicYear(now = dashboardNow()) {
+    return schoolClock(now).academicYear;
+  }
+
   function academicYearOf(item) {
-    const now = dashboardNow();
-    return Number(item?.academicYear || state.snapshot?.academicYear || now.getFullYear() - (now.getMonth() < 3 ? 1 : 0));
+    return Number(item?.academicYear || state.snapshot?.academicYear || currentAcademicYear());
   }
 
   function absenceMargin(course) {
@@ -405,7 +423,7 @@
     if (last) {
       const month = Number(last[2]);
       const day = Number(last[3]);
-      const academicYear = Number(course?.academicYear || state.snapshot?.academicYear || dashboardNow().getFullYear());
+      const academicYear = Number(course?.academicYear || state.snapshot?.academicYear || currentAcademicYear());
       const year = Number(last[1] || academicYear + (month <= 3 ? 1 : 0));
       const date = new Date(year, month - 1, day);
       if (date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day) return date;
@@ -419,13 +437,10 @@
   }
 
   function isCourseArchived(course, now = dashboardNow()) {
-    if (academicYearOf(course) < now.getFullYear() - (now.getMonth() < 3 ? 1 : 0)) return true;
+    if (academicYearOf(course) < currentAcademicYear(now)) return true;
     const endDate = courseEndDate(course);
-    if (!endDate) return false;
-    const archiveAt = new Date(endDate);
-    archiveAt.setDate(archiveAt.getDate() + 1);
-    archiveAt.setHours(0, 0, 0, 0);
-    return now >= archiveAt;
+    // 終了日の翌日（日本時間）から終了扱いにする。
+    return Boolean(endDate) && isoDay(endDate) < schoolClock(now).date;
   }
 
   // 呼び出し側が並べ替えるので、毎回新しい配列で返す。
@@ -631,7 +646,7 @@
 
   function slotStart(slot) {
     const time = PERIOD_TIMES[Number(slot?.period)]?.start;
-    return slot?.date && time ? new Date(`${slot.date}T${time}:00`) : null;
+    return slot?.date && time ? StudylogDateRules.schoolInstant(slot.date, time) : null;
   }
 
   function orderedTimetableSlots() {
@@ -642,7 +657,7 @@
 
   function unitExamDirectoryDate(directory) {
     if (StudylogDateRules.validIsoDate(directory?.lessonDate)) return directory.lessonDate;
-    return StudylogDateRules.fromText(directory?.title, { academicYear: Number(directory?.academicYear || state.snapshot?.academicYear || dashboardNow().getFullYear()), compact: true }) || null;
+    return StudylogDateRules.fromText(directory?.title, { academicYear: Number(directory?.academicYear || state.snapshot?.academicYear || currentAcademicYear()), compact: true }) || null;
   }
 
   function isUnitExamTitle(value) {
@@ -670,23 +685,30 @@
     return '<span class="unit-exam-badge">重要：単位認定試験</span>';
   }
 
-  function firstDifferentCourse(slots, startIndex, classId) {
-    return slots.slice(startIndex).find((slot) => String(slot.classId) !== String(classId));
+  // 同じ科目が続く時限（2限・3限など）を1つの授業として、その授業の後の最初の時限。昼休みなどで空いた同じ科目は次の授業として扱う。
+  function slotAfterBlock(slots, index) {
+    let last = slots[index];
+    for (const slot of slots.slice(index + 1)) {
+      if (String(slot.classId) === String(last.classId) && Number(slot.period) === Number(last.period) + 1) {
+        last = slot;
+        continue;
+      }
+      return slot;
+    }
+    return null;
   }
 
   function nextDifferentCourse(now = dashboardNow(), { todayOnly = false } = {}) {
     const slots = orderedTimetableSlots();
-    const today = isoDay(now);
+    const { date: today, minutes: currentMinutes } = schoolClock(now);
     const todaysSlots = slots.filter((slot) => slot.date === today);
     const laterDateSlot = todayOnly ? null : slots.find((slot) => slot.date > today);
-    const currentMinutes = now.getHours() * 60 + now.getMinutes();
     const activeIndex = todaysSlots.findIndex((slot) => {
       const period = PERIOD_TIMES[Number(slot.period)];
       return clockMinutes(period.start) <= currentMinutes && currentMinutes < clockMinutes(period.end);
     });
     if (activeIndex >= 0) {
-      const active = todaysSlots[activeIndex];
-      const next = firstDifferentCourse(todaysSlots, activeIndex + 1, active.classId) || laterDateSlot;
+      const next = slotAfterBlock(todaysSlots, activeIndex) || laterDateSlot;
       return next ? { slot: next, startsAt: slotStart(next) } : null;
     }
     const futureIndex = todaysSlots.findIndex((slot) => clockMinutes(PERIOD_TIMES[Number(slot.period)].start) > currentMinutes);
@@ -695,7 +717,7 @@
       const previous = [...todaysSlots.slice(0, futureIndex)].reverse().find((slot) => clockMinutes(PERIOD_TIMES[Number(slot.period)].end) <= currentMinutes);
       const sameContinuation = previous && Number(future.period) === Number(previous.period) + 1 && String(future.classId) === String(previous.classId);
       if (sameContinuation) {
-        const next = firstDifferentCourse(todaysSlots, futureIndex + 1, future.classId) || laterDateSlot;
+        const next = slotAfterBlock(todaysSlots, futureIndex) || laterDateSlot;
         return next ? { slot: next, startsAt: slotStart(next) } : null;
       }
       return { slot: future, startsAt: slotStart(future) };
@@ -706,20 +728,19 @@
   function nextCourseTiming(nextCourse, now = dashboardNow()) {
     if (!nextCourse?.startsAt) return "開始時刻不明";
     const minutes = Math.max(0, Math.ceil((nextCourse.startsAt - now) / 60_000));
-    if (nextCourse.slot.date === isoDay(now)) {
+    const today = schoolClock(now).date;
+    if (nextCourse.slot.date === today) {
       if (minutes < 60) return `あと${minutes}分`;
       const hours = Math.floor(minutes / 60);
       return minutes % 60 ? `あと${hours}時間${minutes % 60}分` : `あと${hours}時間`;
     }
-    const tomorrow = new Date(now);
-    tomorrow.setDate(tomorrow.getDate() + 1);
-    return nextCourse.slot.date === isoDay(tomorrow) ? "明日" : formatDate(nextCourse.slot.date);
+    return nextCourse.slot.date === StudylogDateRules.addDays(today, 1) ? "明日" : formatDate(nextCourse.slot.date);
   }
 
   function todayCourseBlocks() {
-    const today = isoDay(dashboardNow());
+    const today = schoolClock().date;
     const slots = orderedTimetableSlots().filter((slot) => slot.date === today);
-    return slots.filter((slot, index) => index === 0 || String(slot.classId) !== String(slots[index - 1].classId));
+    return slots.filter((slot, index) => index === 0 || String(slot.classId) !== String(slots[index - 1].classId) || Number(slot.period) !== Number(slots[index - 1].period) + 1);
   }
 
   function todayWidgetContext() {
@@ -772,7 +793,7 @@
 
   // 次の科目より後の、今日の授業（同じ科目の連続時限はまとめる）を2件まで並べる。
   function renderLaterCourses(nextSlot) {
-    const later = todayCourseBlocks().filter((slot) => slot.date === nextSlot.date && Number(slot.period) > Number(nextSlot.period) && String(slot.classId) !== String(nextSlot.classId));
+    const later = todayCourseBlocks().filter((slot) => slot.date === nextSlot.date && Number(slot.period) > Number(nextSlot.period));
     if (!later.length) return `<p class="widget-later-courses-empty">今日はこの授業で最後です</p>`;
     const rows = later.slice(0, 2).map((slot) => `<li><span class="widget-later-period">${esc(slot.period)}限</span><strong>${esc(slot.courseName || courseName(slot.classId))}</strong><span>${esc(PERIOD_TIMES[Number(slot.period)]?.start || "")}</span></li>`).join("");
     const rest = later.length > 2 ? `<li class="is-rest">ほか${later.length - 2}科目</li>` : "";
@@ -804,7 +825,7 @@
   function renderTodayLessonsWidget() {
     const { today } = todayWidgetContext();
     const limit = 3;
-    return `${cardHead("今日の授業", today.length ? `${today.length}科目` : "時間割から確認")}<div class="widget-list">${today.slice(0, limit).map((slot) => `<div class="widget-list-row"><span class="widget-row-index">${esc(slot.period)}</span><div><strong>${esc(slot.courseName || courseName(slot.classId))}</strong><span>${esc(PERIOD_TIMES[Number(slot.period)]?.start || "時刻不明")} · ${esc(slot.teacherName || "教師未取得")} · ${esc(slot.room ? `${slot.room}教室` : "教室未取得")}</span></div><span class="kind-pill">${esc(slot.period)}限</span></div>`).join("") || `<div class="empty-inline">今日の時間割はありません。</div>`}</div>`;
+    return `${cardHead("今日の授業", today.length ? `${new Set(today.map((slot) => String(slot.classId))).size}科目` : "時間割から確認")}<div class="widget-list">${today.slice(0, limit).map((slot) => `<div class="widget-list-row"><span class="widget-row-index">${esc(slot.period)}</span><div><strong>${esc(slot.courseName || courseName(slot.classId))}</strong><span>${esc(PERIOD_TIMES[Number(slot.period)]?.start || "時刻不明")} · ${esc(slot.teacherName || "教師未取得")} · ${esc(slot.room ? `${slot.room}教室` : "教室未取得")}</span></div><span class="kind-pill">${esc(slot.period)}限</span></div>`).join("") || `<div class="empty-inline">今日の時間割はありません。</div>`}</div>`;
   }
 
   function renderNextCandidatesWidget(size) {
@@ -1083,7 +1104,7 @@
   function renderHome() {
     const today = todayCourseBlocks();
     const actions = `<button class="primary-button" data-view-target="tasks" type="button">課題を確認</button>`;
-    return pageHeader("TODAY", new Intl.DateTimeFormat("ja-JP", { month: "long", day: "numeric", weekday: "long" }).format(dashboardNow()), `${formatDateTime(state.snapshot.collectedAt)}に更新 · 今日の${today.length}科目だけを表示`, actions) +
+    return pageHeader("TODAY", new Intl.DateTimeFormat("ja-JP", { month: "long", day: "numeric", weekday: "long", ...JAPAN_TIME }).format(dashboardNow()), `${formatDateTime(state.snapshot.collectedAt)}に更新 · 今日の${new Set(today.map((slot) => String(slot.classId))).size}科目だけを表示`, actions) +
       `<div class="standard-grid">
         ${SHOW_HOME_INSIGHTS ? renderDashboardCard({ cardId: "today-summary", size: "medium" }) : ""}
         ${renderDashboardCard({ cardId: "next-course", size: "medium" })}
@@ -1946,7 +1967,7 @@
   function attendanceProbeSummary(probes) {
     if (!probes.length) return `<p class="help-text">まだ確認の記録がありません。トップページで時間割を取得したあとは、授業の時間帯に確認の履歴が残ります。</p>`;
     const rows = probes.slice(-12).reverse().map((probe) => {
-      const time = new Date(probe.at).toLocaleString("ja-JP", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+      const time = new Date(probe.at).toLocaleString("ja-JP", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", ...JAPAN_TIME });
       const outcome = probe.outcome === "open" ? "受付を検知" : probe.outcome === "error" ? "取得に失敗" : "変化なし";
       const detail = [
         probe.mode === "screen" ? `画面判定: ${probe.screenState}` : `受付状態: ${probe.screenState || "不明"}`,
@@ -1990,8 +2011,8 @@
       enabled: settings.enabled,
       snoozedUntil: settings.snoozedUntil
     });
-    const todaysBlocks = StudylogAttendanceWatchRules.blocks(slots, PERIOD_TIMES, isoDay(now));
-    const minutes = now.getHours() * 60 + now.getMinutes();
+    const { date: today, minutes } = schoolClock(now);
+    const todaysBlocks = StudylogAttendanceWatchRules.blocks(slots, PERIOD_TIMES, today);
     const upcoming = todaysBlocks.find((block) => StudylogAttendanceWatchRules.windowFor(block).openMinutes > minutes);
     const active = plan.block || todaysBlocks.find((block) => {
       const bounds = StudylogAttendanceWatchRules.windowFor(block);
@@ -2004,13 +2025,13 @@
       nextLine: upcoming
         ? `次の監視は ${clockLabel(StudylogAttendanceWatchRules.windowFor(upcoming).openMinutes)} から（${esc(courseNameById(upcoming.classId))}）`
         : active ? "この授業回の監視時間内です" : todaysBlocks.length ? "今日の授業はすべて終わりました" : "",
-      lastLine: lastChecked ? `最後の確認: ${new Date(lastChecked).toLocaleTimeString("ja-JP")}` : "",
+      lastLine: lastChecked ? `最後の確認: ${new Date(lastChecked).toLocaleTimeString("ja-JP", JAPAN_TIME)}` : "",
       todaysBlocks
     };
   }
 
   function attendanceProbeCourses() {
-    const todayIds = new Set(array(state.snapshot?.timetableSlots).filter((slot) => slot.date === isoDay(dashboardNow())).map((slot) => String(slot.classId)));
+    const todayIds = new Set(array(state.snapshot?.timetableSlots).filter((slot) => slot.date === schoolClock().date).map((slot) => String(slot.classId)));
     const courses = array(state.snapshot?.courses).map((course) => ({ classId: String(course.classId), name: course.name }));
     return [...courses].sort((left, right) => Number(todayIds.has(right.classId)) - Number(todayIds.has(left.classId)));
   }
@@ -2294,7 +2315,7 @@
   function slackLinkMarkup(settings) {
     const link = settings.slack;
     if (link) {
-      const linkedAt = link.linkedAt ? new Date(link.linkedAt).toLocaleString("ja-JP") : "";
+      const linkedAt = link.linkedAt ? new Date(link.linkedAt).toLocaleString("ja-JP", JAPAN_TIME) : "";
       return `
         <div class="connection-status" data-linked="true">
           <strong>${esc(StudylogSlackLinkRules.summarizeLink(link))} につながっています</strong>
@@ -2554,7 +2575,7 @@
     const rules = StudylogDiscordWebhookRules;
     const link = settings.discord;
     if (link) {
-      const linkedAt = link.linkedAt ? new Date(link.linkedAt).toLocaleString("ja-JP") : "";
+      const linkedAt = link.linkedAt ? new Date(link.linkedAt).toLocaleString("ja-JP", JAPAN_TIME) : "";
       return `
         <div class="connection-status" data-linked="true">
           <strong>${esc(rules.summarizeLink(link))} に送ります</strong>
@@ -2693,7 +2714,7 @@
   }
 
   function todayTimetableBlocks() {
-    const slots = array(state.snapshot?.timetableSlots).filter((slot) => slot.date === isoDay(dashboardNow()));
+    const slots = array(state.snapshot?.timetableSlots).filter((slot) => slot.date === schoolClock().date);
     if (!slots.length) return "今日の時間割は収集できていないため、いまは何も確認しません。";
     const names = [...new Set(slots.map((slot) => courseNameById(slot.classId)))];
     return `今日の対象: ${names.join("、")}`;
@@ -2871,9 +2892,9 @@
 
   async function toggleAttendanceSnooze() {
     const settings = attendanceWatchPrefs();
-    const endOfDay = dashboardNow();
-    endOfDay.setHours(23, 59, 59, 999);
-    await updateAttendanceWatch({ snoozedUntil: settings.snoozedUntil > dashboardNow().valueOf() ? 0 : endOfDay.valueOf() });
+    // 「今日は停止」は、学校（日本時間）の今日の終わりまで。
+    const endOfDay = StudylogDateRules.schoolInstant(StudylogDateRules.addDays(schoolClock().date, 1)).valueOf() - 1;
+    await updateAttendanceWatch({ snoozedUntil: settings.snoozedUntil > dashboardNow().valueOf() ? 0 : endOfDay });
   }
 
   function toast(message) {
@@ -3706,7 +3727,17 @@
     }
     updateDataSummary();
     render();
-    setInterval(refreshNextCourseCard, 30_000);
+    // 開いたまま日付が変わったら、「今日」・日付の区切りを含めて描き直す。
+    let renderedDay = memoDay();
+    setInterval(() => {
+      const day = memoDay();
+      if (day !== renderedDay && !state.layoutEditMode && !document.querySelector("dialog[open]")) {
+        renderedDay = day;
+        render();
+        return;
+      }
+      refreshNextCourseCard();
+    }, 30_000);
   }
 
   initialize().catch((error) => {

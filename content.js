@@ -21,6 +21,8 @@
   let quickMemoEditor = null;
   let quickMemoOpenRequest = 0;
   let pendingTimetableRequest = null;
+  // この画面で切り替えを確かめた週の開始日。前の訪問で保存した週は、開き直した画面の週と一致するとは限らない。
+  let displayedTimetableStart = null;
   const QUIZ_INSPECTOR_ROOT_ID = "studylog-quiz-inspector-root";
   const QUIZ_TRACE_SESSION_KEY = "studylogQuizTraceV1";
   const QUIZ_TRACE_LIMIT = 250;
@@ -33,6 +35,9 @@
   const normalize = (value) => String(value || "").normalize("NFKC").replace(/\s+/g, " ").trim().toLowerCase();
   const pad = (value) => String(value).padStart(2, "0");
   const isoDay = (date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  // 今日・今の分は学校（日本時間）で決める。isoDay は暦の日付を表す Date（端末の0時）にだけ使う。
+  const schoolClock = (now = new Date()) => StudylogDateRules.schoolParts(now);
+  const JAPAN_TIME = { timeZone: "Asia/Tokyo" };
   const uniqueBy = (items, key) => [...new Map(items.map((item) => [key(item), item])).values()];
   const mergeBy = (existing, incoming, key) => {
     const merged = new Map(existing.map((item) => [key(item), item]));
@@ -121,6 +126,11 @@
     return found ? Number(found[1]) : Number(fallbackYear || StudylogAutoSyncRules.currentAcademicYear());
   }
 
+  // 今の年度。年度の選択欄が無いページでは、保存済みの年度ではなく暦から決める（4月に前年度のまま残さない）。
+  function currentPageAcademicYear() {
+    return readAcademicYear(StudylogAutoSyncRules.currentAcademicYear());
+  }
+
   function dateFromLessonText(value, academicYear) {
     return StudylogDateRules.fromText(value, { academicYear, compact: true });
   }
@@ -199,15 +209,19 @@
     if (!labelled) return undefined;
     const dueText = labelled[1].replace(/\s+/g, " ").trim();
     const normal = dueText.replace(/[０-９]/g, (digit) => String.fromCharCode(digit.charCodeAt(0) - 0xFEE0));
-    const match = normal.match(/(?:(\d{4})\s*[\/年.\-]\s*)?(\d{1,2})\s*[\/月.\-]\s*(\d{1,2})(?:\s*日)?(?:\s*(\d{1,2})[:：](\d{2})|\s*(\d{1,2})時(?:\s*(\d{1,2})分)?)?/);
+    const match = normal.match(/(?:(\d{4}|\d{2})\s*[\/年.\-]\s*)?(\d{1,2})\s*[\/月.\-]\s*(\d{1,2})(?:\s*日)?(?:\s*(\d{1,2})[:：](\d{2})|\s*(\d{1,2})時(?:\s*(\d{1,2})分)?)?/);
     if (!match) return { dueText };
-    const year = Number(match[1] || new Date().getFullYear());
     const month = Number(match[2]);
     const day = Number(match[3]);
+    // 「27/01/10」の2桁は西暦の下2桁。年が無い期限は今の年度から補う（12月に「1/10」を前年にしない）。
+    const year = match[1] ? Number(match[1].length === 2 ? `20${match[1]}` : match[1]) : StudylogAutoSyncRules.currentAcademicYear() + (month < 4 ? 1 : 0);
     const hour = Number(match[4] || match[6] || 0);
     const minute = Number(match[5] || match[7] || 0);
-    const dueAt = new Date(year, month - 1, day, hour, minute);
-    return Number.isNaN(dueAt.valueOf()) ? { dueText } : { dueText, dueAt: dueAt.toISOString() };
+    // 「2/30」を3/2に繰り越さない。24:00 は翌日0時として扱う。
+    if (!StudylogDateRules.calendarDate(year, month, day) || hour > 24 || minute > 59 || (hour === 24 && minute)) return { dueText };
+    const date = hour === 24 ? StudylogDateRules.addDays(StudylogDateRules.calendarDate(year, month, day), 1) : StudylogDateRules.calendarDate(year, month, day);
+    const dueAt = StudylogDateRules.schoolInstant(date, `${pad(hour % 24)}:${pad(minute)}`);
+    return dueAt ? { dueText, dueAt: dueAt.toISOString() } : { dueText };
   }
 
   function closestContentBlock(element, root) {
@@ -271,8 +285,24 @@
     return grid;
   }
 
+  // 年のない見出しは、表示週（分からなければ今日）に最も近い年として読む。
   function dateFromLabel(value, referenceDate) {
-    return StudylogDateRules.fromText(value, { academicYear: readAcademicYear(), referenceDate });
+    return StudylogDateRules.fromText(value, { referenceDate: StudylogDateRules.validIsoDate(referenceDate) ? referenceDate : schoolClock().date });
+  }
+
+  // 曜日見出しにある予定追加リンク（/lms/schedule/form/0/2026-09-29）の日付。年まで書かれているので最優先にする。
+  function scheduleFormDate(element) {
+    const href = element?.querySelector?.('a[href*="/lms/schedule/form/"]')?.getAttribute("href") || "";
+    const value = href.match(/\/lms\/schedule\/form\/\d+\/(20\d{2}-\d{2}-\d{2})(?:[/?#]|$)/)?.[1];
+    return StudylogDateRules.validIsoDate(value) ? value : undefined;
+  }
+
+  // 時間割の週の開始日。この画面で切り替えた週を使い、前の訪問で保存した週は今日を含むときだけ使う。
+  function timetableStartDate(snapshot, now = new Date()) {
+    if (displayedTimetableStart) return displayedTimetableStart;
+    const stored = snapshot?.timetableWeekStart?.startDate;
+    const today = schoolClock(now).date;
+    return StudylogDateRules.validIsoDate(stored) && stored <= today && today <= StudylogDateRules.addDays(stored, 6) ? stored : undefined;
   }
 
   function periodFromLabel(value) {
@@ -308,11 +338,11 @@
       const header = grid.map((row) => row[columnIndex]).find((cell) => cell
         && !cell.matches(".top-timetable-table-td") && !cell.querySelector('a[href*="/lms/class/"]')
         && (cell.tagName === "TH" || cell.closest("thead"))
-        && (timetableDateAttribute(cell, startDate) || dateFromLabel(text(cell), startDate))) || dayHeaders[dayIndex];
+        && (timetableDateAttribute(cell, startDate) || scheduleFormDate(cell) || dateFromLabel(text(cell), startDate))) || dayHeaders[dayIndex];
       const button = buttons[dayIndex];
       const datedCell = grid.map((row) => row[columnIndex]).find((cell) => timetableDateAttribute(cell, startDate));
       const dateLabel = header ? text(header) : button ? text(button) : undefined;
-      const date = timetableDateAttribute(datedCell, startDate) || timetableDateAttribute(header, startDate) || timetableDateAttribute(button, startDate)
+      const date = timetableDateAttribute(datedCell, startDate) || scheduleFormDate(header) || timetableDateAttribute(header, startDate) || timetableDateAttribute(button, startDate)
         || dateFromLabel(dateLabel, startDate);
       return { columnIndex, header, datedCell, dateLabel, date };
     });
@@ -320,7 +350,7 @@
     const datedColumn = columns.findIndex((column) => column.date);
     if (datedColumn >= 0) startDate = StudylogDateRules.addDays(columns[datedColumn].date, -datedColumn);
     for (const [index, column] of columns.entries()) {
-      column.date = timetableDateAttribute(column.datedCell, startDate) || timetableDateAttribute(column.header, startDate) || timetableDateAttribute(buttons[index], startDate)
+      column.date = timetableDateAttribute(column.datedCell, startDate) || scheduleFormDate(column.header) || timetableDateAttribute(column.header, startDate) || timetableDateAttribute(buttons[index], startDate)
         || dateFromLabel(column.dateLabel, startDate) || StudylogDateRules.addDays(startDate, index);
     }
     return new Map(columns.map((column) => [column.columnIndex, column]));
@@ -578,9 +608,11 @@
   }
 
   // 表示中の週の日付だけ最新の時間割で置き換え、それ以外の日付の保存済み時間割は残す。
-  function mergeTimetableSlots(existing, incoming) {
+  // 表示中の日付は置き換える。前年度以前の日付は、年を取り違えて保存した旧版の分も含めて消す。
+  function mergeTimetableSlots(existing, incoming, now = new Date()) {
     const visibleDates = new Set(array(incoming).map((slot) => slot.date).filter(Boolean));
-    const kept = array(existing).filter((slot) => slot?.date && !visibleDates.has(slot.date));
+    const yearStart = `${StudylogAutoSyncRules.currentAcademicYear(now.getTime())}-04-01`;
+    const kept = array(existing).filter((slot) => slot?.date && slot.date >= yearStart && !visibleDates.has(slot.date));
     return [...kept, ...array(incoming)];
   }
 
@@ -638,8 +670,10 @@
     return array(items).filter((item) => yearOf(item, fallbackYear) === Number(academicYear));
   }
 
-  function replaceYearItems(existing, incoming, academicYear, fallbackYear, key) {
-    const kept = array(existing).filter((item) => yearOf(item, fallbackYear) !== Number(academicYear));
+  // 年度の切り替え直後は、同じ課題が前年度の分として残っている。新しく読んだ年度の分を正とし、重ねて数えない。
+  function replaceYearItems(existing, incoming, academicYear, fallbackYear, key, sameItem = null) {
+    const incomingItems = new Set(sameItem ? array(incoming).map(sameItem) : []);
+    const kept = array(existing).filter((item) => yearOf(item, fallbackYear) !== Number(academicYear) && !incomingItems.has(sameItem?.(item)));
     const scoped = array(incoming).map((item) => ({ ...item, academicYear: Number(academicYear) }));
     return uniqueBy([...kept, ...scoped], key);
   }
@@ -651,9 +685,9 @@
   }
 
   function prepareSnapshotForCurrentYear(snapshot) {
-    const previousYear = Number(snapshot.academicYear || readAcademicYear());
+    const previousYear = Number(snapshot.academicYear || currentPageAcademicYear());
     stampLegacyAcademicYear(snapshot, previousYear);
-    snapshot.academicYear = readAcademicYear(previousYear);
+    snapshot.academicYear = currentPageAcademicYear();
     return snapshot;
   }
 
@@ -667,7 +701,7 @@
     snapshot.directoryItems ||= [];
     snapshot.visibleTimetable ||= [];
     snapshot.timetableSlots ||= [];
-    let academicYear = readAcademicYear(snapshot.academicYear);
+    let academicYear = currentPageAcademicYear();
     const kind = pageKind();
     if (kind === "class") {
       const course = array(snapshot.courses).find((item) => String(item.classId) === String(readClassContext().classId));
@@ -681,10 +715,11 @@
       if (pendingTimetableRequest) {
         if (!pendingTimetableRequest.completed || (!pendingTimetableRequest.rendered && timetableSignature() === pendingTimetableRequest.before)) return;
         snapshot.timetableWeekStart = { startDate: pendingTimetableRequest.startDate, observedAt: new Date().toISOString() };
+        displayedTimetableStart = pendingTimetableRequest.startDate;
         pendingTimetableRequest = null;
       }
       snapshot.visibleTimetable = readVisibleTimetable();
-      snapshot.timetableSlots = mergeTimetableSlots(snapshot.timetableSlots, readNormalizedTimetable(snapshot.timetableWeekStart?.startDate));
+      snapshot.timetableSlots = mergeTimetableSlots(snapshot.timetableSlots, readNormalizedTimetable(timetableStartDate(snapshot)));
     }
   }
 
@@ -695,8 +730,8 @@
       readSnapshot(),
       readAutoCollectState()
     ]);
-    const previousYear = Number(snapshot.academicYear || readAcademicYear());
-    const academicYear = readAcademicYear(previousYear);
+    const previousYear = Number(snapshot.academicYear || currentPageAcademicYear());
+    const academicYear = currentPageAcademicYear();
     const collectedAt = new Date().toISOString();
     const subjects = parseSubjectStatus(subjectHtml);
     const reports = parseReportStatus(reportHtml);
@@ -710,7 +745,7 @@
     snapshot.courses = mergeBy(snapshot.courses || [], subjects.map((item) => ({ ...item, academicYear })), (item) => `${item.academicYear}:${item.classId}`);
     // 課題は状態が変わるため年度単位で最新一覧に置き換える。ただし空の応答では保存済みを残す。
     if (reports.length || !itemsForYear(snapshot.reports, academicYear, previousYear).length) {
-      snapshot.reports = replaceYearItems(snapshot.reports, reports, academicYear, previousYear, (item) => `${item.academicYear}:${reportKey(item)}`);
+      snapshot.reports = replaceYearItems(snapshot.reports, reports, academicYear, previousYear, (item) => `${item.academicYear}:${reportKey(item)}`, reportKey);
     }
     // 旧版は教材の説明本文まで保存していたため、安全な V2 形式へ置換する。
     snapshot.directoryItems = (snapshot.directoryItems || []).filter((item) => item.source !== "classPageDom");
@@ -761,7 +796,7 @@
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
     anchor.href = url;
-    anchor.download = `studylog-lab-${new Date().toISOString().slice(0, 10)}.json`;
+    anchor.download = `studylog-lab-${isoDay(new Date())}.json`;
     anchor.click();
     URL.revokeObjectURL(url);
   }
@@ -843,7 +878,7 @@
     if (last) {
       const month = Number(last[2]);
       const day = Number(last[3]);
-      const academicYear = Number(course?.academicYear || snapshot.academicYear || new Date().getFullYear());
+      const academicYear = Number(course?.academicYear || snapshot.academicYear || StudylogAutoSyncRules.currentAcademicYear());
       const year = Number(last[1] || academicYear + (month <= 3 ? 1 : 0));
       const date = new Date(year, month - 1, day);
       if (date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day) return date;
@@ -856,12 +891,12 @@
       .at(-1) || null;
   }
 
+  // ダッシュボードと同じく、前年度以前の科目は終了扱いにする。
   function isArchived(course, snapshot) {
+    if (Number(course?.academicYear || snapshot.academicYear || 0) && Number(course?.academicYear || snapshot.academicYear) < StudylogAutoSyncRules.currentAcademicYear()) return true;
     const end = courseEndDate(course, snapshot);
-    if (!end) return false;
-    end.setDate(end.getDate() + 1);
-    end.setHours(0, 0, 0, 0);
-    return new Date() >= end;
+    // 終了日の翌日（日本時間）から終了扱いにする。
+    return Boolean(end) && isoDay(end) < schoolClock().date;
   }
 
   function clockMinutes(value) {
@@ -875,26 +910,37 @@
       .sort((a, b) => String(a.date).localeCompare(String(b.date)) || Number(a.period) - Number(b.period));
   }
 
+  // 同じ科目が続く時限（2限・3限など）を1つの授業として、その授業の後の最初の時限。昼休みなどで空いた同じ科目は次の授業として扱う。
+  function slotAfterBlock(slots, index) {
+    let last = slots[index];
+    for (const slot of slots.slice(index + 1)) {
+      if (String(slot.classId) === String(last.classId) && Number(slot.period) === Number(last.period) + 1) {
+        last = slot;
+        continue;
+      }
+      return slot;
+    }
+    return null;
+  }
+
   function nextDifferentCourse(snapshot, now = new Date(), { todayOnly = false } = {}) {
     const slots = orderedSlots(snapshot);
-    const today = isoDay(now);
+    const { date: today, minutes } = schoolClock(now);
     const todaysSlots = slots.filter((slot) => slot.date === today);
     const nextDate = todayOnly ? null : slots.find((slot) => slot.date > today);
-    const minutes = now.getHours() * 60 + now.getMinutes();
     const activeIndex = todaysSlots.findIndex((slot) => {
       const period = PERIOD_TIMES[Number(slot.period)];
       return clockMinutes(period.start) <= minutes && minutes < clockMinutes(period.end);
     });
     if (activeIndex >= 0) {
-      const active = todaysSlots[activeIndex];
-      return todaysSlots.slice(activeIndex + 1).find((slot) => String(slot.classId) !== String(active.classId)) || nextDate || null;
+      return slotAfterBlock(todaysSlots, activeIndex) || nextDate || null;
     }
     const futureIndex = todaysSlots.findIndex((slot) => clockMinutes(PERIOD_TIMES[Number(slot.period)].start) > minutes);
     if (futureIndex >= 0) {
       const future = todaysSlots[futureIndex];
       const previous = todaysSlots[futureIndex - 1];
       if (previous && Number(future.period) === Number(previous.period) + 1 && String(future.classId) === String(previous.classId)) {
-        return todaysSlots.slice(futureIndex + 1).find((slot) => String(slot.classId) !== String(future.classId)) || nextDate || null;
+        return slotAfterBlock(todaysSlots, futureIndex) || nextDate || null;
       }
       return future;
     }
@@ -902,14 +948,14 @@
   }
 
   function todayCourseBlocks(snapshot) {
-    const slots = orderedSlots(snapshot).filter((slot) => slot.date === isoDay(new Date()));
-    return slots.filter((slot, index) => index === 0 || String(slot.classId) !== String(slots[index - 1].classId));
+    const slots = orderedSlots(snapshot).filter((slot) => slot.date === schoolClock().date);
+    return slots.filter((slot, index) => index === 0 || String(slot.classId) !== String(slots[index - 1].classId) || Number(slot.period) !== Number(slots[index - 1].period) + 1);
   }
 
   // 指定日の授業回フォルダ。保存済みの授業日から1つに決まらない場合は推測しない。
   function lessonDirectoryForDate(snapshot, classId, date) {
     if (!/^\d+$/.test(String(classId || "")) || !StudylogDateRules.validIsoDate(date)) return null;
-    const academicYear = Number(snapshot.academicYear || new Date().getFullYear());
+    const academicYear = Number(snapshot.academicYear || StudylogAutoSyncRules.currentAcademicYear());
     const matches = array(snapshot.directories).filter((directory) => String(directory.classId) === String(classId)
       && /^\d+$/.test(String(directory.directoryId || ""))
       && (StudylogDateRules.validIsoDate(directory.lessonDate) ? directory.lessonDate
@@ -1015,7 +1061,8 @@
     const datedIds = new Set(dated.map((directory) => String(directory.directoryId)));
     const tops = uniqueBy(dated.filter((directory) => !datedIds.has(String(directory.parentDirectoryId))), (directory) => String(directory.directoryId));
     if (tops.length === 1) return { directory: tops[0], method: "titleDate" };
-    if (tops.length || !row || row.units.length || directories.some(titleDate)) return null;
+    // フォルダ名に日付を使う科目かどうか。番号などを1件だけ日付と読んでも、回数・並び順の判定を止めない。
+    if (tops.length || !row || row.units.length || directories.filter(titleDate).length >= 2) return null;
 
     // 起点: 授業回一覧の行番号ごとに、その回の最初のフォルダと（分かれば）1回あたりのフォルダ数。
     const known = new Map();
@@ -1090,7 +1137,7 @@
     if (!table) return null;
     const snapshot = await readSnapshot();
     const grid = tableGrid(table);
-    const slot = readNormalizedTimetable(snapshot.timetableWeekStart?.startDate)
+    const slot = readNormalizedTimetable(timetableStartDate(snapshot))
       .find((item) => grid[item.rowIndex]?.[item.columnIndex] === cell);
     return slot?.date ? resolveLessonHref(route.classId, slot.date, slot.period) : null;
   }
@@ -1100,8 +1147,7 @@
     if (!link) return;
     link.hidden = !["top", "schedule"].includes(pageScene());
     if (link.hidden) { link.removeAttribute("href"); return; }
-    const today = isoDay(now);
-    const minutes = now.getHours() * 60 + now.getMinutes();
+    const { date: today, minutes } = schoolClock(now);
     const slots = orderedSlots(snapshot).filter((slot) => /^\d+$/.test(String(slot.classId || "")));
     const target = slots.find((slot) => slot.date > today || (slot.date === today
       && clockMinutes(PERIOD_TIMES[Number(slot.period)].end) > minutes));
@@ -1198,7 +1244,7 @@
     const adjacentSlots = slots.filter((slot) => slot.date === adjacent.date
       && String(slot.classId) === adjacent.classId && adjacent.periods.includes(Number(slot.period)));
     const target = adjacentSlots.find((slot) => /^\d+$/.test(String(slot.directoryId || ""))) || adjacentSlots[0];
-    const needsDate = adjacent.date !== isoDay(new Date()) || new Set(slots.filter((slot) => String(slot.classId) === adjacent.classId).map((slot) => slot.date)).size > 1;
+    const needsDate = adjacent.date !== schoolClock().date || new Set(slots.filter((slot) => String(slot.classId) === adjacent.classId).map((slot) => slot.date)).size > 1;
     const href = `/lms/class/${adjacent.classId}/${target.directoryId && /^\d+$/.test(String(target.directoryId)) ? `${target.directoryId}/` : ""}${needsDate ? `?studylogDate=${encodeURIComponent(adjacent.date)}` : ""}`;
     const fromRoom = String((offset > 0 ? currentSlots.at(-1) : currentSlots[0])?.room || "").trim();
     const toRoom = String((offset > 0 ? adjacentSlots[0] : adjacentSlots.at(-1))?.room || "").trim();
@@ -1304,7 +1350,7 @@
 
   function unitExamForSlot(snapshot, slot) {
     if (!slot?.date || !slot?.classId) return null;
-    const academicYear = Number(snapshot.academicYear || new Date().getFullYear());
+    const academicYear = Number(snapshot.academicYear || StudylogAutoSyncRules.currentAcademicYear());
     if (slot.directoryId) {
       return array(snapshot.directories).find((directory) =>
         String(directory.classId) === String(slot.classId)
@@ -1339,8 +1385,8 @@
     if (!table) return;
     const grid = tableGrid(table);
     const examHeaders = new Set();
-    const slots = readNormalizedTimetable(snapshot.timetableWeekStart?.startDate);
-    const dateColumns = readTimetableDates(table, grid, snapshot.timetableWeekStart?.startDate);
+    const slots = readNormalizedTimetable(timetableStartDate(snapshot));
+    const dateColumns = readTimetableDates(table, grid, timetableStartDate(snapshot));
     slots.forEach((slot) => {
       const cell = grid[slot.rowIndex]?.[slot.columnIndex];
       if (!cell) return;
@@ -1421,7 +1467,7 @@
     const wanted = new Set();
     if (table) {
       const grid = tableGrid(table);
-      const columns = readTimetableDates(table, grid, snapshot.timetableWeekStart?.startDate);
+      const columns = readTimetableDates(table, grid, timetableStartDate(snapshot));
       const daySelectors = [...document.querySelectorAll("a.a-load-timetable-select, button.a-load-timetable-select")];
       const addButton = (host, key, label, after = false) => {
         let button = [...host.querySelectorAll(".studylog-memo-button")].find((item) => item.dataset.memoKey === key);
@@ -1471,7 +1517,7 @@
         }
       }
       const previousByColumn = new Map();
-      readNormalizedTimetable(snapshot.timetableWeekStart?.startDate).forEach((slot) => {
+      readNormalizedTimetable(timetableStartDate(snapshot)).forEach((slot) => {
         const previous = previousByColumn.get(slot.columnIndex);
         previousByColumn.set(slot.columnIndex, slot);
         // 省略表示・科目名の繰り返し表示とも、連続する授業の開始時限だけに置く。
@@ -1742,7 +1788,7 @@
 
   function reportContextDate(report, snapshot, directories) {
     const directory = directories.get(`${report.classId}:${report.directoryId}`);
-    const academicYear = Number(report?.academicYear || directory?.academicYear || snapshot.academicYear || new Date().getFullYear());
+    const academicYear = Number(report?.academicYear || directory?.academicYear || snapshot.academicYear || StudylogAutoSyncRules.currentAcademicYear());
     const scheduledAt = dateFromLessonText(report.scheduledAt, academicYear);
     if (scheduledAt) return { label: "実施日", value: scheduledAt };
     const lessonDate = directory?.lessonDate || dateFromLessonText(directory?.title, academicYear);
@@ -1917,7 +1963,7 @@
     const visible = quizTrace.slice(-80).reverse();
     list.innerHTML = visible.map((entry) => `
       <li data-candidate="${isSaveCandidate(entry)}">
-        <time>${escapeHtml(new Date(entry.at).toLocaleTimeString("ja-JP", { hour12: false }))}</time>
+        <time>${escapeHtml(new Date(entry.at).toLocaleTimeString("ja-JP", { hour12: false, ...JAPAN_TIME }))}</time>
         <div><strong>${escapeHtml(traceSummary(entry))}</strong>${entry.fields.length ? `<small>フィールド: ${escapeHtml(entry.fields.join(", "))}</small>` : ""}${Object.keys(entry.hints).length ? `<small>制御値: ${escapeHtml(Object.entries(entry.hints).map(([key, value]) => `${key}=${value}`).join(", "))}</small>` : ""}${entry.source ? `<small>呼出元: ${escapeHtml(entry.source)}</small>` : ""}</div>
         ${isSaveCandidate(entry) ? "<span>候補</span>" : ""}
       </li>`).join("") || '<li class="studylog-quiz-trace-empty">まだイベントはありません。</li>';
@@ -2149,17 +2195,17 @@
     root.querySelector("#studylog-context-body").innerHTML = sceneContent(scene, snapshot, preferences);
     root.querySelector("#studylog-context-title").textContent = sceneTitle(scene);
     root.querySelector('[data-action="dashboard"][data-footer]').dataset.view = dashboardView(scene);
-    const updated = snapshot.collectedAt ? new Date(snapshot.collectedAt).toLocaleString("ja-JP") : "未取得";
+    const updated = snapshot.collectedAt ? new Date(snapshot.collectedAt).toLocaleString("ja-JP", JAPAN_TIME) : "未取得";
     if (!collectingPastCourses) root.querySelector("#studylog-bridge-status").textContent = `最終取得: ${updated}`;
     markUnitExamTimetable(snapshot);
     globalThis.StudylogBulkDownload?.render(snapshot, {
       context: pageKind() === "class" ? readClassContext() : {},
       columns: (() => {
         const table = document.querySelector(".top-timetable-table-td")?.closest("table");
-        return table ? [...readTimetableDates(table, tableGrid(table), snapshot.timetableWeekStart?.startDate).values()] : [];
+        return table ? [...readTimetableDates(table, tableGrid(table), timetableStartDate(snapshot)).values()] : [];
       })(),
-      slots: document.querySelector(".top-timetable-table-td") ? readNormalizedTimetable(snapshot.timetableWeekStart?.startDate) : [],
-      academicYear: readAcademicYear(snapshot.academicYear),
+      slots: document.querySelector(".top-timetable-table-td") ? readNormalizedTimetable(timetableStartDate(snapshot)) : [],
+      academicYear: currentPageAcademicYear(),
       fetchDirectories: fetchCourseDirectories,
       fetchDates: fetchLessonDates,
       fetchMaterials: (classId, directoryId, signal) => fetchAjaxHtml("glexa_ajax_class_content_list", { class_id: classId, directory_id: directoryId, view_type: "1" }, signal),
@@ -2204,8 +2250,8 @@
     const startedAt = Date.parse(state.startedAt || "") || 0;
     const completedAt = Date.parse(state.completedAt || "") || 0;
     if (startedAt > completedAt && Date.now() - startedAt < AUTO_COLLECT_RETRY_MS) return null;
-    const previousYear = Number(snapshot.academicYear || readAcademicYear());
-    const academicYear = readAcademicYear(previousYear);
+    const previousYear = Number(snapshot.academicYear || currentPageAcademicYear());
+    const academicYear = currentPageAcademicYear();
     const storedYearState = state.years[academicYear] || {};
     const legacyCollectedAt = Number(academicYear) === previousYear ? snapshot.collectedAt : undefined;
     const yearState = {
@@ -2255,7 +2301,7 @@
         const reports = parseReportStatus(await fetchText("/portal/lmsinc/myReportStatus.php"));
         // 一覧を読めなかった応答（ログイン切れ等）で保存済みの課題を消さない。
         if (!reports.length && itemsForYear(snapshot.reports, academicYear, previousYear).length) throw new Error("課題一覧を読み取れませんでした");
-        snapshot.reports = replaceYearItems(snapshot.reports, reports, academicYear, previousYear, (item) => `${item.academicYear}:${reportKey(item)}`);
+        snapshot.reports = replaceYearItems(snapshot.reports, reports, academicYear, previousYear, (item) => `${item.academicYear}:${reportKey(item)}`, reportKey);
         yearState.reportStatusCollectedAt = collectedAt;
         changes.reportStatusCollectedAt = collectedAt;
         sessionStorage.removeItem(STATUS_REFRESH_SESSION_KEY);

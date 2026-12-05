@@ -55,12 +55,13 @@
     return currentYearReports(snapshot).filter((report) => gradeState(report.status).state === "waiting");
   }
 
-  // 「2026年4月7日(火) 11:42」を ISO 形式（端末の時刻）へ。
+  // 「2026年4月7日(火) 11:42」を ISO 形式へ。スタログの日時は日本時間として読む。
   function parseJapaneseDateTime(value) {
     const match = String(value || "").normalize("NFKC").match(/(20\d{2})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日(?:\s*\([^)]*\))?\s*(?:(\d{1,2}):(\d{2}))?/);
     if (!match) return null;
     const [, year, month, day, hour = "0", minute = "0"] = match;
-    const date = new Date(Number(year), Number(month) - 1, Number(day), Number(hour), Number(minute));
+    const pad = (part) => String(part).padStart(2, "0");
+    const date = new Date(`${year}-${pad(month)}-${pad(day)}T${pad(hour)}:${pad(minute)}:00+09:00`);
     return Number.isNaN(date.getTime()) ? null : date.toISOString();
   }
 
