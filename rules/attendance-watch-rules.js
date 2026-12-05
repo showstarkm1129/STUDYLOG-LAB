@@ -44,7 +44,15 @@
   };
 
   const pad = (value) => String(value).padStart(2, "0");
-  const isoDay = (date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  // その時刻の、学校（日本時間）の日付とその日の分。端末のタイムゾーンが日本以外でも時限の判定をずらさない。
+  const schoolClock = (now) => {
+    const shifted = new Date(Number(now) + 9 * 60 * 60 * 1000);
+    return {
+      date: `${shifted.getUTCFullYear()}-${pad(shifted.getUTCMonth() + 1)}-${pad(shifted.getUTCDate())}`,
+      minutes: shifted.getUTCHours() * 60 + shifted.getUTCMinutes()
+    };
+  };
+  const isoDay = (date) => schoolClock(date).date;
 
   function blockKey(block) {
     return `${block.date}:${block.classId}:${block.period}`;
@@ -96,10 +104,8 @@
 
   function plan({ now = Date.now(), slots = [], periodTimes = {}, state = {}, enabled = true, snoozedUntil = 0, random = Math.random } = {}) {
     if (!enabled) return { watching: false, reason: "disabled" };
-    const date = new Date(now);
-    const today = isoDay(date);
+    const { date: today, minutes } = schoolClock(now);
     if (Number(snoozedUntil) > now) return { watching: false, reason: "snoozed" };
-    const minutes = date.getHours() * 60 + date.getMinutes();
     const todaysBlocks = blocks(slots, periodTimes, today);
     if (!todaysBlocks.length) return { watching: false, reason: "no-lesson" };
 
