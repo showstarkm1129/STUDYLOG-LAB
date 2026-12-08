@@ -22,7 +22,7 @@
   --icon-ink: #111111;
   --icon-paper: #ffffff;
   --shadow: 0 8px 30px rgba(34, 39, 31, 0.07);
-  --sidebar-width: 232px;
+  --sidebar-width: 64px;
   --radius: 18px;
 }
 
@@ -68,31 +68,34 @@ button, input, select { font: inherit; }
 button { color: inherit; }
 
 .app-shell { display: grid; grid-template-columns: var(--sidebar-width) 1fr; min-height: 100vh; }
+/* ページを整理している間だけ、名前と操作ボタンが入る幅に広げる。 */
+.app-shell.is-organizing-pages { --sidebar-width: 232px; }
 
+/* 左メニュー: アイコンだけの縦帯。名前はマウスを重ねたときの吹き出しで出す。 */
 .sidebar {
+  align-items: center;
   background: var(--surface);
   border-right: 1px solid var(--line);
   display: flex;
   flex-direction: column;
+  gap: 4px;
   height: 100vh;
   left: 0;
-  padding: 24px 16px 18px;
+  padding: 16px 0 14px;
   position: sticky;
   top: 0;
   z-index: 20;
 }
+.sidebar.is-expanded { align-items: stretch; padding: 16px 12px 14px; }
 
-.brand { align-items: center; display: flex; gap: 11px; margin: 0 8px 31px; }
-.brand-mark {
-  border-radius: 50%;
-  display: block;
-  flex-shrink: 0;
-  height: 38px;
-  width: 38px;
-}
-.brand strong { display: block; font-size: 15px; letter-spacing: .01em; }
+.brand { align-items: center; display: flex; gap: 11px; justify-content: center; margin: 0 0 14px; }
+.brand-mark { border-radius: 50%; display: block; flex-shrink: 0; height: 34px; width: 34px; }
+.brand strong { display: none; font-size: 15px; letter-spacing: .01em; }
+.sidebar.is-expanded .brand { justify-content: flex-start; margin-left: 6px; }
+.sidebar.is-expanded .brand strong { display: block; }
 
-.main-nav { display: grid; gap: 4px; }
+.main-nav { display: grid; gap: 4px; justify-items: center; }
+.sidebar.is-expanded .main-nav { justify-items: stretch; }
 .nav-entry { align-items: center; display: grid; min-width: 0; }
 .nav-entry[draggable="true"] { cursor: grab; grid-template-columns: 24px minmax(0, 1fr) auto; }
 .nav-drag-handle { color: var(--muted); font-size: 15px; text-align: center; }
@@ -104,9 +107,10 @@ button { color: inherit; }
 .nav-entry.is-drag-source { display: none; }
 .nav-drop-placeholder { background: color-mix(in srgb, var(--muted) 18%, transparent); border: 1px dashed color-mix(in srgb, var(--muted) 45%, transparent); border-radius: 10px; box-sizing: border-box; }
 .nav-order-buttons .nav-start-button.is-selected { background: var(--icon-ink); border-color: var(--icon-ink); color: var(--icon-paper); }
-.nav-start-help { align-items: center; color: var(--muted); display: flex; font-size: 9px; gap: 5px; line-height: 1.45; margin: 5px 4px 0 28px; }
+.nav-start-help { align-items: center; color: var(--muted); display: flex; font-size: 10px; gap: 5px; line-height: 1.45; margin: 5px 4px 0 28px; }
 .nav-start-help span { color: var(--icon-ink); }
-.nav-item {
+
+.rail-button {
   align-items: center;
   background: transparent;
   border: 0;
@@ -114,25 +118,81 @@ button { color: inherit; }
   color: var(--muted);
   cursor: pointer;
   display: flex;
+  flex-shrink: 0;
   font-size: 13px;
   font-weight: 700;
   gap: 11px;
-  padding: 10px 12px;
+  height: 40px;
+  justify-content: center;
+  padding: 0;
+  position: relative;
   text-align: left;
-  transition: background .16s ease, color .16s ease, transform .16s ease;
-  width: 100%;
+  transition: background .16s ease, color .16s ease;
+  width: 40px;
 }
-.nav-item:hover { background: var(--surface-soft); color: var(--ink); transform: translateX(2px); }
-.nav-item.is-active { background: var(--surface-strong); color: var(--ink); }
-.nav-item span { font-size: 17px; text-align: center; width: 18px; }
+.rail-button:hover { background: var(--surface-soft); color: var(--ink); }
+.rail-button[aria-expanded="true"] { background: var(--surface-strong); color: var(--ink); }
+.rail-button.is-active { background: var(--icon-ink); color: var(--icon-paper); }
+.rail-button[hidden] { display: none; }
+.rail-button .dashboard-icon { color: inherit; font-size: 17px; text-align: center; width: 20px; }
+.rail-icon { align-items: center; display: inline-flex; flex-shrink: 0; height: 20px; justify-content: center; width: 20px; }
+.rail-icon svg { display: block; }
 .dashboard-icon { align-items: center; color: var(--icon-ink); display: inline-flex; font-family: "Segoe UI Symbol", "Arial Unicode MS", sans-serif; font-style: normal; justify-content: center; line-height: 1; }
-.nav-item.is-active .dashboard-icon { background: var(--icon-ink); border-radius: 6px; color: var(--icon-paper); height: 24px; margin: -3px; width: 24px; }
-.nav-item strong { font-size: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 縦帯では名前を隠すが、読み上げとボタン名には残す。 */
+.sidebar:not(.is-expanded) .rail-button strong { clip-path: inset(50%); height: 1px; overflow: hidden; position: absolute; white-space: nowrap; width: 1px; }
+.sidebar.is-expanded .rail-button { height: auto; justify-content: flex-start; padding: 9px 10px; width: 100%; }
+.sidebar.is-expanded .rail-button.is-active { background: var(--surface-strong); color: var(--ink); }
+.rail-button strong { font-size: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .main-nav.is-organizing { background: var(--surface-soft); border: 1px dashed var(--line); border-radius: 12px; padding: 5px; }
-.page-nav-actions { display: grid; gap: 6px; margin-top: auto; padding-top: 18px; }
-.page-nav-actions .is-active { background: var(--brand-soft); border-color: var(--brand); color: var(--brand); }
 
-.sidebar-foot { margin-top: 12px; }
+/* 名前の吹き出し */
+.sidebar:not(.is-expanded) .rail-button[data-tooltip]:is(:hover, :focus-visible):not([aria-expanded="true"])::after {
+  background: var(--icon-ink);
+  border-radius: 6px;
+  color: var(--icon-paper);
+  content: attr(data-tooltip);
+  font-size: 12px;
+  font-weight: 700;
+  left: calc(100% + 10px);
+  padding: 5px 9px;
+  pointer-events: none;
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  white-space: nowrap;
+  z-index: 40;
+}
+
+/* 「…」と設定から開く小さなメニュー */
+.rail-popover-anchor { display: flex; justify-content: center; position: relative; }
+.rail-menu {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+  display: grid;
+  gap: 2px;
+  left: calc(100% + 10px);
+  min-width: 200px;
+  padding: 6px;
+  position: absolute;
+  top: 0;
+  z-index: 40;
+}
+.rail-menu-up { bottom: 0; top: auto; }
+.rail-menu[hidden] { display: none; }
+.rail-menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 2px; }
+.rail-menu button { align-items: center; background: transparent; border: 0; border-radius: 8px; color: var(--ink); cursor: pointer; display: flex; font-size: 13px; font-weight: 600; gap: 10px; padding: 8px 10px; text-align: left; white-space: nowrap; }
+.rail-menu button .rail-icon, .rail-menu button .dashboard-icon { color: var(--muted); }
+.rail-menu button:hover, .rail-menu button:focus-visible { background: var(--surface-soft); outline: none; }
+.rail-menu button.is-active { background: var(--surface-strong); }
+
+.page-nav-actions { display: grid; gap: 6px; padding-top: 12px; }
+.page-nav-actions[hidden] { display: none; }
+
+.sidebar-foot { align-items: center; display: grid; gap: 4px; justify-items: center; margin-top: auto; }
+.sidebar.is-expanded .sidebar-foot { justify-items: stretch; }
+.sidebar.is-expanded .sidebar-foot .rail-popover-anchor { justify-content: stretch; }
 
 .main-content { min-width: 0; }
 .topbar {
@@ -865,8 +925,20 @@ kbd { background: var(--surface-strong); border: 1px solid var(--line); border-r
 @media (max-width: 760px) {
   :root { --sidebar-width: 0px; }
   .app-shell { display: block; }
-  .sidebar { bottom: 0; box-shadow: var(--shadow); left: 0; position: fixed; top: 0; transform: translateX(-105%); transition: transform .2s ease; width: 232px; }
+  .app-shell.is-organizing-pages { --sidebar-width: 0px; }
+  .sidebar { align-items: stretch; bottom: 0; box-shadow: var(--shadow); left: 0; padding: 16px 12px 14px; position: fixed; top: 0; transform: translateX(-105%); transition: transform .2s ease; width: 232px; }
   .sidebar.is-open { transform: translateX(0); }
+  /* スマホの引き出しメニューは名前つきのまま見せる。 */
+  .sidebar .brand { justify-content: flex-start; margin-left: 6px; }
+  .sidebar .brand strong { display: block; }
+  .sidebar .main-nav, .sidebar .sidebar-foot { justify-items: stretch; }
+  .sidebar .rail-popover-anchor { justify-content: stretch; }
+  .sidebar .rail-button { height: auto; justify-content: flex-start; padding: 9px 10px; width: 100%; }
+  .sidebar:not(.is-expanded) .rail-button strong { clip-path: none; height: auto; position: static; width: auto; }
+  .sidebar .rail-button[data-tooltip]::after { display: none; }
+  .rail-menu { left: 0; right: 0; top: calc(100% + 4px); }
+  .rail-menu-up { bottom: calc(100% + 4px); top: auto; }
+  .sidebar .notices-badge { position: static; margin-left: auto; }
   .mobile-only { display: inline-block; }
   .topbar { display: grid; gap: 6px 8px; grid-template-columns: 38px minmax(0, 1fr); padding: 12px 14px; }
   .topbar-page-header, .topbar-title { grid-column: 2; }
@@ -1049,8 +1121,8 @@ kbd { background: var(--surface-strong); border: 1px solid var(--line); border-r
 }
 
 /* お知らせ */
-.notices-open-button { align-items: center; display: flex; gap: 6px; justify-content: center; }
-.notices-badge { background: var(--accent); border-radius: 999px; color: #fff; font-size: 9px; font-weight: 800; line-height: 1; min-width: 17px; padding: 3px 5px; text-align: center; }
+/* 未読は件数ではなく点で知らせる。件数は読み上げ用のボタン名に入っている。 */
+.notices-badge { background: var(--accent); border: 2px solid var(--surface); border-radius: 50%; color: transparent; font-size: 0; height: 10px; overflow: hidden; position: absolute; right: 7px; top: 7px; width: 10px; }
 .notices-badge[hidden] { display: none; }
 .notices-list { display: grid; gap: 10px; list-style: none; margin: 0; padding: 0; }
 .notice-item { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; position: relative; }

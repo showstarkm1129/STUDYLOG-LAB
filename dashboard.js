@@ -1661,22 +1661,73 @@
     if (!dialog.open) dialog.showModal();
   }
 
+  // 縦帯に並べるページ数の上限。超えた分は「…」の中に入れ、並び順は「ページを整理」で変える。
+  const MAX_RAIL_PAGES = 6;
+
+  function navIcon(value) {
+    const icon = dashboardIcon(value);
+    return StudylogDashboardIcons.hasRailSvg(icon.id)
+      ? `<span class="rail-icon">${StudylogDashboardIcons.railSvg(icon.id)}</span>`
+      : `<span class="dashboard-icon">${esc(icon.glyph)}</span>`;
+  }
+
   function renderNavigation() {
     const nav = $("#main-nav");
-    nav.classList.toggle("is-organizing", state.pageManageMode);
-    const entries = state.prefs.pageOrder.map((pageId) => {
+    const managing = state.pageManageMode;
+    nav.classList.toggle("is-organizing", managing);
+    $(".sidebar").classList.toggle("is-expanded", managing);
+    $(".app-shell").classList.toggle("is-organizing-pages", managing);
+    const pageIds = state.prefs.pageOrder.filter((pageId) => pageMetadata(pageId));
+    const railIds = managing ? pageIds : pageIds.slice(0, MAX_RAIL_PAGES);
+    const overflowIds = managing ? [] : pageIds.slice(MAX_RAIL_PAGES);
+    const entries = railIds.map((pageId) => {
       const page = pageMetadata(pageId);
-      if (!page) return "";
       const isStartPage = pageId === state.prefs.startPageId;
-      return `<div class="nav-entry${pageId === state.view ? " is-active" : ""}" data-page-entry="${esc(pageId)}"${state.pageManageMode ? " draggable=\"true\"" : ""}>
-        ${state.pageManageMode ? `<span class="nav-drag-handle" aria-hidden="true">⠿</span>` : ""}
-        <button class="nav-item${pageId === state.view ? " is-active" : ""}" data-view="${esc(pageId)}" type="button"><span class="dashboard-icon">${esc(iconGlyph(page.icon))}</span><strong>${esc(page.name)}</strong></button>
-        ${state.pageManageMode ? `<span class="nav-order-buttons"><button class="nav-start-button${isStartPage ? " is-selected" : ""}" data-set-start-page type="button" aria-label="${esc(page.name)}を開始タブに設定" aria-pressed="${isStartPage}" title="開始タブに設定">★</button>${customPage(pageId) ? `<button data-edit-custom-page="${esc(pageId)}" type="button" aria-label="${esc(page.name)}の名前とアイコンを編集" title="名前・アイコンを編集">${NAV_EDIT_ICON}</button><button class="nav-delete-button" data-delete-custom-page="${esc(pageId)}" type="button" aria-label="${esc(page.name)}を削除" title="ページを削除">${NAV_DELETE_ICON}</button>` : ""}</span>` : ""}
+      return `<div class="nav-entry${pageId === state.view ? " is-active" : ""}" data-page-entry="${esc(pageId)}"${managing ? " draggable=\"true\"" : ""}>
+        ${managing ? `<span class="nav-drag-handle" aria-hidden="true">⠿</span>` : ""}
+        <button class="nav-item rail-button${pageId === state.view ? " is-active" : ""}" data-view="${esc(pageId)}" data-tooltip="${esc(page.name)}" type="button"${pageId === state.view ? ' aria-current="page"' : ""}>${navIcon(page.icon)}<strong>${esc(page.name)}</strong></button>
+        ${managing ? `<span class="nav-order-buttons"><button class="nav-start-button${isStartPage ? " is-selected" : ""}" data-set-start-page type="button" aria-label="${esc(page.name)}を開始タブに設定" aria-pressed="${isStartPage}" title="開始タブに設定">★</button>${customPage(pageId) ? `<button data-edit-custom-page="${esc(pageId)}" type="button" aria-label="${esc(page.name)}の名前とアイコンを編集" title="名前・アイコンを編集">${NAV_EDIT_ICON}</button><button class="nav-delete-button" data-delete-custom-page="${esc(pageId)}" type="button" aria-label="${esc(page.name)}を削除" title="ページを削除">${NAV_DELETE_ICON}</button>` : ""}</span>` : ""}
       </div>`;
     }).join("");
-    nav.innerHTML = entries + (state.pageManageMode ? `<p class="nav-start-help"><span aria-hidden="true">★</span> ダッシュボードを開いた時に表示</p>` : "");
-    $("#organize-pages").textContent = state.pageManageMode ? "整理を終了" : "ページを整理";
-    $("#organize-pages").classList.toggle("is-active", state.pageManageMode);
+    nav.innerHTML = entries + (managing ? `<p class="nav-start-help"><span aria-hidden="true">★</span> ダッシュボードを開いた時に表示</p>` : "");
+
+    const moreButton = $("#open-more-pages");
+    moreButton.hidden = !overflowIds.length;
+    moreButton.classList.toggle("is-active", overflowIds.includes(state.view));
+    $("#more-pages-menu").innerHTML = overflowIds.map((pageId) => {
+      const page = pageMetadata(pageId);
+      return `<button role="menuitem" class="${pageId === state.view ? "is-active" : ""}" data-view="${esc(pageId)}" type="button">${navIcon(page.icon)}<span>${esc(page.name)}</span></button>`;
+    }).join("");
+    if (!overflowIds.length) closeRailMenus();
+
+    $("#page-nav-actions").hidden = !managing;
+    $("#organize-pages [data-menu-label]").textContent = managing ? "整理を終了" : "ページを整理";
+  }
+
+  function closeRailMenus(except = null) {
+    $$(".rail-menu").forEach((menu) => {
+      if (menu === except) return;
+      menu.hidden = true;
+      $(`[aria-controls="${menu.id}"]`)?.setAttribute("aria-expanded", "false");
+    });
+  }
+
+  function toggleRailMenu(button) {
+    const menu = $(`#${button.getAttribute("aria-controls")}`);
+    const open = menu.hidden;
+    closeRailMenus(menu);
+    menu.hidden = !open;
+    button.setAttribute("aria-expanded", String(open));
+    if (open) menu.querySelector("button")?.focus();
+  }
+
+  function fillRailIcons() {
+    $$("[data-rail-icon]").forEach((slot) => { slot.innerHTML = StudylogDashboardIcons.railSvg(slot.dataset.railIcon); });
+  }
+
+  function setPageManageMode(managing) {
+    state.pageManageMode = managing;
+    renderNavigation();
   }
 
   function widgetSizeControls(card, definition) {
@@ -3259,10 +3310,25 @@
       if (button) setView(button.dataset.view);
     });
     $("#menu-toggle").addEventListener("click", () => $(".sidebar").classList.toggle("is-open"));
-    $("#organize-pages").addEventListener("click", () => {
-      state.pageManageMode = !state.pageManageMode;
-      renderNavigation();
+    fillRailIcons();
+    $$(".rail-popover-anchor > [aria-haspopup]").forEach((button) => button.addEventListener("click", () => toggleRailMenu(button)));
+    $$(".rail-menu").forEach((menu) => menu.addEventListener("click", (event) => {
+      const item = event.target.closest("button");
+      if (!item) return;
+      closeRailMenus();
+      if (item.dataset.view) setView(item.dataset.view);
+    }));
+    document.addEventListener("click", (event) => {
+      if (!event.target.closest?.(".rail-popover-anchor")) closeRailMenus();
     });
+    document.addEventListener("keydown", (event) => {
+      const open = $(".rail-menu:not([hidden])");
+      if (event.key !== "Escape" || !open) return;
+      closeRailMenus();
+      $(`[aria-controls="${open.id}"]`)?.focus();
+    });
+    $("#organize-pages").addEventListener("click", () => setPageManageMode(!state.pageManageMode));
+    $("#finish-organize-pages").addEventListener("click", () => setPageManageMode(false));
     $("#add-custom-page").addEventListener("click", () => openPageSettings());
     $("#page-settings-form").addEventListener("submit", savePageSettings);
     $("#delete-custom-page").addEventListener("click", () => deleteCustomPage());

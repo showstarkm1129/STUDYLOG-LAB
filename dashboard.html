@@ -14,24 +14,35 @@
   <body>
     <div class="app-shell">
       <aside class="sidebar" aria-label="メインメニュー">
-        <div class="brand">
+        <div class="brand" title="STUDYLOG-LAB">
           <img class="brand-mark" src="icons/studylog-lab.svg" alt="" aria-hidden="true">
           <strong>STUDYLOG-LAB</strong>
         </div>
 
         <nav class="main-nav" id="main-nav" aria-label="ページ"></nav>
+        <div class="rail-popover-anchor">
+          <button class="rail-button nav-more-button" id="open-more-pages" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="more-pages-menu" data-tooltip="ほかのページ" hidden><span class="rail-icon" data-rail-icon="more"></span><strong>ほかのページ</strong></button>
+          <div class="rail-menu" id="more-pages-menu" role="menu" aria-label="ほかのページ" hidden></div>
+        </div>
 
-        <div class="page-nav-actions">
-          <button class="quiet-button full-width" id="organize-pages" type="button">ページを整理</button>
-          <button class="secondary-button full-width" id="add-custom-page" type="button">＋ ページを追加</button>
+        <div class="page-nav-actions" id="page-nav-actions" hidden>
+          <button class="secondary-button full-width" id="finish-organize-pages" type="button">整理を終了</button>
         </div>
 
         <div class="sidebar-foot">
-          <button class="quiet-button full-width notices-open-button" id="open-notices-dialog" type="button">お知らせ<span class="notices-badge" id="notices-badge" hidden></span></button>
-          <button class="quiet-button full-width" id="open-display-settings-dialog" type="button">表示設定</button>
-          <button class="quiet-button full-width" id="open-attendance-watch-dialog" type="button">出席確認の見張り</button>
-          <button class="quiet-button full-width" id="open-connection-dialog" type="button">サービス連携</button>
-          <button class="quiet-button full-width" id="open-data-dialog" type="button">データ管理</button>
+          <button class="rail-button notices-open-button" id="open-notices-dialog" type="button" data-tooltip="お知らせ"><span class="rail-icon" data-rail-icon="bell"></span><strong>お知らせ</strong><span class="notices-badge" id="notices-badge" hidden></span></button>
+          <div class="rail-popover-anchor">
+            <button class="rail-button" id="open-settings-menu" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="settings-menu" aria-label="設定" data-tooltip="設定"><span class="rail-icon" data-rail-icon="settings"></span><strong>設定</strong></button>
+            <div class="rail-menu rail-menu-up" id="settings-menu" role="menu" aria-label="設定" hidden>
+              <button role="menuitem" id="organize-pages" type="button"><span class="rail-icon" data-rail-icon="layout"></span><span data-menu-label>ページを整理</span></button>
+              <button role="menuitem" id="add-custom-page" type="button"><span class="rail-icon" data-rail-icon="plus"></span><span>ページを追加</span></button>
+              <hr>
+              <button role="menuitem" id="open-display-settings-dialog" type="button"><span class="rail-icon" data-rail-icon="palette"></span><span>表示設定</span></button>
+              <button role="menuitem" id="open-attendance-watch-dialog" type="button"><span class="rail-icon" data-rail-icon="radar"></span><span>出席確認の見張り</span></button>
+              <button role="menuitem" id="open-connection-dialog" type="button"><span class="rail-icon" data-rail-icon="plug"></span><span>サービス連携</span></button>
+              <button role="menuitem" id="open-data-dialog" type="button"><span class="rail-icon" data-rail-icon="database"></span><span>データ管理</span></button>
+            </div>
+          </div>
         </div>
       </aside>
 

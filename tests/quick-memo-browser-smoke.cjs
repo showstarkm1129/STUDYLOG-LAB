@@ -279,6 +279,7 @@ const portalCalendar = () => `<style>
     assert.equal(await portal.locator('#existing-schedule-link').isVisible(), true, "existing schedule links outside weekday headings stay visible");
     const dashboard = await context.newPage();
     await dashboard.goto('http://127.0.0.1/dashboard.html');
+    await dashboard.click("#open-settings-menu");
     await dashboard.locator('#open-display-settings-dialog').click();
     const nativeMemoToggle = dashboard.locator('#show-portal-schedule-memo');
     assert.equal(await nativeMemoToggle.isChecked(), false);
@@ -286,6 +287,7 @@ const portalCalendar = () => `<style>
     await portal.waitForFunction(() => [...document.querySelectorAll('.week-data a[href*="/lms/schedule/form/"]')].every(link => getComputedStyle(link).display !== 'none'));
     assert.equal(await portal.locator('.week-data a[href*="/lms/schedule/form/"]:visible').count(), 7, "dashboard changes update all native buttons in an already-open calendar");
     await dashboard.reload();
+    await dashboard.click("#open-settings-menu");
     await dashboard.locator('#open-display-settings-dialog').click();
     assert.equal(await nativeMemoToggle.isChecked(), true, "display preference survives a dashboard reload");
     await portal.reload();

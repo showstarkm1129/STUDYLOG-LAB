@@ -51,6 +51,7 @@ let browser;
     Object.entries(data).forEach(([key, value]) => localStorage.setItem(key, JSON.stringify(value)));
   }, seed);
   await source.goto(url, { waitUntil: "networkidle" });
+  await source.click("#open-settings-menu");
   await source.click("#open-data-dialog");
   await source.waitForSelector('input[name="backup-export-category"][value="connections"]');
   assert.equal(await source.isChecked('input[name="backup-export-category"][value="connections"]'), false, "連携情報は既定で外す");

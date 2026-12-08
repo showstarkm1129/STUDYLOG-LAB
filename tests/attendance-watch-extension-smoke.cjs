@@ -106,6 +106,7 @@ async function trigger(worker) {
   assert.equal(workerRequests, 1);
   assert.match(requests[0].headers.cookie || "", /test_login=mock-session/, "host permission plus credentials sends the login cookie without a tab");
   assert.deepEqual(Object.fromEntries(new URLSearchParams(requests[0].body)), { action: "glexa_modal_entry_form", class_id: "10175", is_ajax: "1" });
+  await dashboard.click("#open-settings-menu");
   await dashboard.click("#open-attendance-watch-dialog");
   try { await dashboard.waitForSelector("#attendance-watch-dialog[open]", { timeout: 10000 }); }
   catch (error) {
@@ -135,6 +136,7 @@ async function trigger(worker) {
   await afterRestart.goto(`chrome-extension://${extensionId}/dashboard.html`);
   assert.equal(await worker.evaluate(async () => Boolean((await chrome.storage.session.get("studylogAttendanceWatchSessionV1")).studylogAttendanceWatchSessionV1)), false, "Chrome restart clears the armed session");
   await waitFor(() => worker.evaluate(async () => !(await chrome.alarms.get("studylog-attendance-watch"))), "old alarms are cleared after Chrome restart");
+  await afterRestart.click("#open-settings-menu");
   await afterRestart.click("#open-attendance-watch-dialog");
   assert.match(await afterRestart.locator(".attendance-watch-status").innerText(), /トップページを開いて/);
   console.log("tabless attendance actual extension smoke test: ok (mock LMS, cookies, alarms, UI, Chrome restart)");

@@ -7,7 +7,7 @@ const port = Number(process.argv[3] || 4173);
 if (!fixturePath) throw new Error("usage: preview-server.cjs <snapshot.json> [port]");
 
 const root = path.resolve(__dirname, "..");
-const mime = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".json": "application/json; charset=utf-8" };
+const mime = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".json": "application/json; charset=utf-8", ".svg": "image/svg+xml" };
 
 http.createServer((request, response) => {
   const pathname = new URL(request.url, "http://localhost").pathname;
