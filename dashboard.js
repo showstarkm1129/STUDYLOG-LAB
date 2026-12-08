@@ -3003,6 +3003,56 @@
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
+  // バックアップとJSONの書き出しは、保存先を2択（save-destination.js）から選ぶ。
+  const Destination = globalThis.StudylogSaveDestination;
+  const exportDestinations = {};
+  const exportStatus = (id, text) => { $(`#${id}-export-status`).textContent = text; };
+
+  function setupExportDestinations() {
+    for (const id of ["backup", "json"]) {
+      exportDestinations[id] = Destination.create({
+        key: "backup",
+        onChange: updateExportButtons,
+        onPick: () => exportStatus(id, ""),
+        onError: (message) => exportStatus(id, message)
+      });
+      $(`#${id}-destination`).append(exportDestinations[id].element);
+    }
+  }
+
+  function updateExportButtons() {
+    $("#backup-export").disabled = selectedValues("backup-export-category").length === 0 || Boolean(exportDestinations.backup?.missing());
+    $("#json-export").disabled = Boolean(exportDestinations.json?.missing());
+  }
+
+  // 書き出し先を決める。null は Chromeのダウンロード、undefined は保存できない。
+  // 許可の確認は利用者の操作が有効なうちに出す必要があるため、ほかの処理より先に呼ぶ。
+  async function exportFolder(id) {
+    const target = exportDestinations[id];
+    exportStatus(id, "");
+    if (target.missing()) return undefined;
+    const folder = target.folder();
+    if (folder && !await target.allow()) {
+      exportStatus(id, Destination.DENIED);
+      return undefined;
+    }
+    return folder;
+  }
+
+  async function writeExport(id, folder, filename, content) {
+    if (!folder) return download(filename, "application/json", content);
+    const name = await Destination.write(folder, { filename, content });
+    exportStatus(id, `「${folder.name} / ${name}」に保存しました。`);
+  }
+
+  async function exportDashboardJson() {
+    if (!snapshotReady()) return toast("書き出すデータがありません");
+    const folder = await exportFolder("json");
+    if (folder === undefined) return;
+    const payload = { ...state.snapshot, studylogDashboard: { schemaVersion: 4, manualCompleted: state.prefs.manualCompleted, notRequired: state.prefs.notRequired, completionIncludedCourseIds: state.prefs.completionIncludedCourseIds, layoutSchemaVersion: state.prefs.layoutSchemaVersion, customPages: state.prefs.customPages, pageOrder: state.prefs.pageOrder, lastPageId: state.prefs.lastPageId, startPageId: state.prefs.startPageId, showPortalScheduleMemo: state.prefs.showPortalScheduleMemo } };
+    await writeExport("json", folder, `studylog-lab-dashboard-${isoDay(new Date())}.json`, JSON.stringify(payload, null, 2));
+  }
+
   async function importJson(file) {
     if (!file) return;
     try {
@@ -3092,16 +3142,18 @@
 
   function updateBackupSecretWarning() {
     $("#backup-secret-warning").hidden = !selectedValues("backup-export-category").includes("connections");
-    $("#backup-export").disabled = selectedValues("backup-export-category").length === 0;
+    updateExportButtons();
   }
 
   async function exportBackup() {
     const categories = selectedValues("backup-export-category");
     if (!categories.length) return toast("書き出す内容を選んでください");
+    const folder = await exportFolder("backup");
+    if (folder === undefined) return;
     const extensionVersion = globalThis.chrome?.runtime?.getManifest?.().version || "";
     const backup = Backup.buildBackup(await storageGetAll(), { categories, extensionVersion });
     if (!backup.categories.length) return toast("書き出すデータがありません");
-    download(Backup.fileName(), "application/json", JSON.stringify(backup, null, 2));
+    await writeExport("backup", folder, Backup.fileName(), JSON.stringify(backup, null, 2));
     toast(backup.includesSecrets ? "連携情報を含むバックアップを書き出しました。取り扱いに注意してください" : "バックアップを書き出しました");
   }
 
@@ -3264,6 +3316,10 @@
     updateDataSummary();
     closeBackupRestore();
     renderBackupExportOptions().catch(() => {});
+    for (const [id, target] of Object.entries(exportDestinations)) {
+      target.reset();
+      exportStatus(id, "");
+    }
     $("#data-dialog").showModal();
   }
 
@@ -3406,17 +3462,15 @@
     });
     $("#json-import").addEventListener("change", (event) => importJson(event.target.files?.[0]));
     $("#backup-export-options").addEventListener("change", updateBackupSecretWarning);
-    $("#backup-export").addEventListener("click", () => { exportBackup().catch((error) => toast(`書き出しに失敗しました: ${error.message}`)); });
+    setupExportDestinations();
+    const exportFailed = (id) => (error) => { exportStatus(id, `書き出しに失敗しました: ${error.message}`); toast(`書き出しに失敗しました: ${error.message}`); };
+    $("#backup-export").addEventListener("click", () => { exportBackup().catch(exportFailed("backup")); });
     $("#backup-import").addEventListener("change", (event) => { openBackupFile(event.target.files?.[0]).catch((error) => toast(`読み込み失敗: ${error.message}`)); });
     $("#backup-restore").addEventListener("click", (event) => {
       if (event.target.closest("#backup-restore-cancel")) closeBackupRestore();
       if (event.target.closest("#backup-restore-run")) runBackupRestore();
     });
-    $("#json-export").addEventListener("click", () => {
-      if (!snapshotReady()) return toast("書き出すデータがありません");
-      const payload = { ...state.snapshot, studylogDashboard: { schemaVersion: 4, manualCompleted: state.prefs.manualCompleted, notRequired: state.prefs.notRequired, completionIncludedCourseIds: state.prefs.completionIncludedCourseIds, layoutSchemaVersion: state.prefs.layoutSchemaVersion, customPages: state.prefs.customPages, pageOrder: state.prefs.pageOrder, lastPageId: state.prefs.lastPageId, startPageId: state.prefs.startPageId, showPortalScheduleMemo: state.prefs.showPortalScheduleMemo } };
-      download(`studylog-lab-dashboard-${isoDay(new Date())}.json`, "application/json", JSON.stringify(payload, null, 2));
-    });
+    $("#json-export").addEventListener("click", () => { exportDashboardJson().catch(exportFailed("json")); });
     document.addEventListener("pointerover", (event) => {
       const button = event.target.closest?.(".feature-info-button");
       if (button) showFeatureInfo(button);

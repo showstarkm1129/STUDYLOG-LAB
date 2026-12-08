@@ -846,6 +846,10 @@ kbd { background: var(--surface-strong); border: 1px solid var(--line); border-r
 .backup-restore { border-top: 1px dashed var(--line); margin-top: 12px; padding-top: 12px; }
 .backup-file-meta { font-size: 11px; margin: 0 0 4px; }
 .backup-restore .help-text { margin: 0 0 8px; }
+.save-destination-title { font-size: 11px; margin: 12px 0 8px; }
+.save-destination-status { margin: 8px 0 0; overflow-wrap: anywhere; }
+.save-destination-status:empty { display: none; }
+.modal-card .studylog-destination { font-size: 11px; --destination-line: var(--line); --destination-bg: var(--surface); --destination-active-line: var(--brand); --destination-active-bg: var(--surface-soft); --destination-accent: var(--brand); }
 .legacy-json { margin-top: 14px; }
 .legacy-json summary { color: var(--muted); cursor: pointer; font-size: 10px; }
 .legacy-json .modal-actions { margin-top: 8px; }

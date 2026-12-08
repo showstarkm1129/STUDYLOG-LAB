@@ -3,6 +3,7 @@ const fs = require("node:fs");
 const http = require("node:http");
 const path = require("node:path");
 const { chromium } = require("@playwright/test");
+const { stubFolderPicker, readFolder } = require("./opfs-folder.cjs");
 const { readXlsx, fromDataUrl } = require("./xlsx-read.cjs");
 
 // 課題ページの「クイズの解答をまとめて保存」: 科目の成績一覧からクイズを選び、最新の受験の解答を
@@ -182,6 +183,38 @@ const server = http.createServer((req, res) => {
     assert.deepEqual(mergedBook.names, ["データベース"]);
     assert.equal(mergedBook.sheets[0].length, 4);
     assert.deepEqual(mergedBook.sheets[0][1], ["第1回", "2026-04-07", "クイズ1", "1", "1", 'SQLの "SELECT" とは？\n1つ選ぶ', "", "A.検索, 抽出", "○", "10", "", ""]);
+
+    // 「保存先を指定」では、選んだフォルダーに直接書き込む。配布物のフォルダー名は挟まない。
+    await page.evaluate(stubFolderPicker);
+    const downloadsRadio = dialog.locator('[value="downloads"]');
+    assert(await downloadsRadio.isChecked(), "Chrome's downloads are the default");
+    await dialog.locator('[value="folder"]').check();
+    assert(await dialog.locator("[data-export]").isDisabled(), "saving waits for a folder");
+    await dialog.locator("[data-pick-folder]").click();
+    await page.waitForFunction(() => /「指定先」に/.test(document.querySelector("#studylog-quiz-bulk-export [data-hint]").textContent));
+    const downloadCount = await page.evaluate(() => Object.keys(window.__files).length);
+    await dialog.locator('[name="quiz-bulk-format"][value="csv"]').check();
+    await dialog.locator("[data-export]").click();
+    await page.waitForFunction(() => /「指定先 \/ データベース_クイズ解答\.csv」に保存しました/.test(document.querySelector("#studylog-quiz-bulk-export [data-status]").textContent));
+    await dialog.locator('[name="quiz-bulk-mode"][value="split"]').check();
+    assert.match(await dialog.locator("[data-hint]").innerText(), /「指定先 \/ データベース」に/);
+    await dialog.locator("[data-export]").click();
+    await page.waitForFunction(() => /2件のCSVを「指定先 \/ データベース」に保存しました/.test(document.querySelector("#studylog-quiz-bulk-export [data-status]").textContent));
+    await dialog.locator('[name="quiz-bulk-format"][value="xlsx"]').check();
+    await dialog.locator("[data-export]").click();
+    await page.waitForFunction(() => /シートに分けて「指定先 \//.test(document.querySelector("#studylog-quiz-bulk-export [data-status]").textContent));
+    const written = await readFolder(page);
+    assert.deepEqual(Object.keys(written).sort(), [
+      "指定先/データベース/第1回_クイズ1_解答.csv",
+      "指定先/データベース/第2回_クイズ2_解答.csv",
+      "指定先/データベース_クイズ別解答.xlsx",
+      "指定先/データベース_クイズ解答.csv"
+    ]);
+    assert.ok(written["指定先/データベース_クイズ解答.csv"].startsWith("\ufeff"), "CSV has a BOM for Excel");
+    assert.deepEqual(readXlsx(fromDataUrl(written["指定先/データベース_クイズ別解答.xlsx"])).names, ["第1回_クイズ1", "第2回_クイズ2"]);
+    assert.equal(await page.evaluate(() => Object.keys(window.__files).length), downloadCount, "chrome.downloads is not used");
+    await downloadsRadio.check();
+    await dialog.locator('[name="quiz-bulk-mode"][value="merge"]').check();
 
     // 科目を変えると、その科目の成績一覧を読み直す。クイズが無ければ案内を出す。
     await dialog.locator("[data-course]").selectOption("2");
