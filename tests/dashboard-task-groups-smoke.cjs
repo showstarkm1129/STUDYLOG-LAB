@@ -113,7 +113,7 @@ let browser;
 
   await page.click('[data-task-view-group="course"]');
   current = await groups();
-  assert.deepEqual(current.map((group) => group.label), ["データベース設計", "Webアプリ基礎"], "courses with more items come first");
+  assert.deepEqual(current.map((group) => group.label), ["Webアプリ基礎", "データベース設計"], "courses are ordered by name, not by how many items they have");
   assert.match(await page.locator('.task-group[data-task-group="course:1002"] summary').innerText(), /経過1・明日1/);
 
   await page.selectOption('[data-task-view-select="course"]', "1001");
@@ -131,6 +131,25 @@ let browser;
   await page.waitForSelector('.task-group[data-task-group="date:overdue"]', { state: "detached" });
   await page.click('[data-task-filter="manual"]');
   assert.deepEqual((await groups()).flatMap((group) => group.titles).sort(), ["授業日だけの宿題", "過去の実施日"].sort(), "bulk completion moves a whole group");
+
+  // 行を操作して描き直しても、一覧のスクロール位置はそのまま。タブを替えた時は先頭から。
+  await page.click('[data-task-filter="pending"]');
+  // 見本の件数では一覧が短いので、高さを絞ってスクロールできるようにする。
+  await page.addStyleTag({ content: ".widget-task-scroll { flex: none; height: 200px; }" });
+  const list = page.locator(".widget-task-scroll");
+  const scrollTop = () => list.evaluate((element) => element.scrollTop);
+  await list.evaluate((element) => element.querySelectorAll("details").forEach((item) => { item.open = true; }));
+  await list.evaluate((element) => { element.scrollTop = 50; });
+  assert.equal(await scrollTop(), 50, "the task list must be scrollable for this check");
+  const pendingCount = await list.locator("[data-manual-toggle]").count();
+  // click() だと Playwright がボタンまでスクロールするため、イベントだけを送る。
+  await list.locator("[data-manual-toggle]").last().dispatchEvent("click");
+  await page.waitForFunction((count) => document.querySelectorAll(".widget-task-scroll [data-manual-toggle]").length < count, pendingCount);
+  assert.equal(await scrollTop(), 50, "completing a task must keep the scroll position");
+  await page.locator('[data-task-view-order="desc"]').dispatchEvent("click");
+  assert.equal(await scrollTop(), 50, "changing the order must keep the scroll position");
+  await page.click('[data-task-filter="manual"]');
+  assert.equal(await scrollTop(), 0, "another tab starts from the top");
 
   assert.deepEqual(errors, [], `unexpected page errors: ${errors.join("\n")}`);
   console.log("dashboard task groups smoke test: ok");
