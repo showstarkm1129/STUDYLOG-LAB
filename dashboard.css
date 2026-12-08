@@ -237,7 +237,8 @@ kbd { background: var(--surface-strong); border: 1px solid var(--line); border-r
     repeating-linear-gradient(0deg, transparent 0, transparent 223px, color-mix(in srgb, var(--brand) 9%, transparent) 223px, color-mix(in srgb, var(--brand) 9%, transparent) 224px);
   border-radius: var(--radius);
 }
-.custom-widget { display: flex; flex-direction: column; height: 100%; }
+/* 高さ固定のカードなので、行の高さをフォント任せにしない（Mac の日本語フォントでは中身が下で欠ける）。 */
+.custom-widget { display: flex; flex-direction: column; height: 100%; line-height: 1.2; }
 .custom-widget.is-editing { cursor: grab; padding-top: 58px; }
 .custom-widget.is-dragging { opacity: 0; }
 .grid-drop-preview {
@@ -326,9 +327,9 @@ kbd { background: var(--surface-strong); border: 1px solid var(--line); border-r
 .widget-margin-row span { font-size: 10px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .widget-margin-row strong { flex-shrink: 0; font-size: 11px; }
 .custom-widget.is-editing .widget-margin-panel { gap: 4px; }
-.widget-today-courses { margin-top: 12px; }
+.widget-today-courses { margin-top: 6px; }
 .widget-list-divider { color: var(--muted); font-size: 9px; font-weight: 700; padding: 4px 2px 0; }
-.custom-widget.is-editing .widget-today-courses { gap: 2px; margin-top: 6px; }
+.custom-widget.is-editing .widget-today-courses { gap: 2px; }
 .custom-widget.is-editing:has(.widget-today-courses) .metric strong { font-size: 22px; }
 .custom-widget.is-editing:has(.widget-today-courses) .metric span { margin-top: 3px; }
 .custom-widget.is-editing .widget-margin-row { padding: 2px 8px; }
@@ -986,8 +987,6 @@ kbd { background: var(--surface-strong); border: 1px solid var(--line); border-r
 .custom-widget[data-dashboard-card="today-lessons"] .card-head { margin-bottom: 6px; }
 .custom-widget[data-dashboard-card="today-lessons"] .widget-list { gap: 4px; }
 .custom-widget[data-dashboard-card="today-lessons"] .widget-list-row { padding: 4px; }
-.custom-widget[data-dashboard-card="today-lessons"] .widget-list-row strong,
-.custom-widget[data-dashboard-card="today-lessons"] .widget-list-row > div > span { line-height: 1.2; }
 .custom-widget[data-dashboard-card="today-lessons"] .widget-list-row > div > span { margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .custom-widget[data-dashboard-card="today-lessons"].is-editing .widget-list-row { padding: 2px 4px; }
 .custom-widget[data-dashboard-card="today-lessons"].is-editing .widget-row-index { height: 22px; width: 22px; }
