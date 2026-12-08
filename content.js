@@ -791,16 +791,6 @@
     return snapshot;
   }
 
-  function exportSnapshot(snapshot) {
-    const blob = new Blob([JSON.stringify(snapshot, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = `studylog-lab-${isoDay(new Date())}.json`;
-    anchor.click();
-    URL.revokeObjectURL(url);
-  }
-
   async function readPreferences() {
     const result = await chrome.storage.local.get(PREFS_KEY);
     const stored = result[PREFS_KEY] || {};
@@ -1152,8 +1142,9 @@
     const target = slots.find((slot) => slot.date > today || (slot.date === today
       && clockMinutes(PERIOD_TIMES[Number(slot.period)].end) > minutes));
     const active = target?.date === today && clockMinutes(PERIOD_TIMES[Number(target.period)].start) <= minutes;
-    const label = target ? active ? "現在の授業へ" : "次の授業へ" : "次の授業なし";
-    const name = target ? target.courseName || courseName(snapshot, target.classId) : slots.length ? "保存済みの予定はありません" : "時間割未取得";
+    if (!target) { link.hidden = true; link.removeAttribute("href"); link.replaceChildren(); return; }
+    const label = active ? "現在の授業へ" : "次の授業へ";
+    const name = target.courseName || courseName(snapshot, target.classId);
     const markup = `<span>${label}</span><strong>${escapeHtml(name)}</strong>`;
     if (link.innerHTML !== markup) link.innerHTML = markup;
     link.setAttribute("aria-disabled", String(!target));
@@ -1162,7 +1153,7 @@
         : lessonDirectoryForDate(snapshot, target.classId, target.date);
       link.setAttribute("href", lessonHref(target.classId, directoryId, target.date));
       link.dataset.period = String(target.period || "");
-      link.title = `${label} · ${formatContextDate(target.date)} ${target.period}限 ${name} · ${lessonRoomLabel([target])}`;
+      link.title = [`${label} · ${formatContextDate(target.date)} ${target.period}限 ${name}`, lessonRoomLabel([target])].filter(Boolean).join(" · ");
     } else {
       link.removeAttribute("href");
       link.title = name;
@@ -1228,12 +1219,12 @@
       if (!rooms.has(room)) rooms.set(room, []);
       rooms.get(room).push(slot.period);
     }
-    if (!rooms.size) return "教室未取得";
-    return [...rooms].map(([room, periods]) => `${rooms.size > 1 ? `${periods.join("・")}限：` : ""}${room ? `${room}教室` : "教室未取得"}`).join(" / ");
+    // 教室が分からない時限は書かない。分かる教室が無ければ空にする。
+    return [...rooms].filter(([room]) => room).map(([room, periods]) => `${rooms.size > 1 ? `${periods.join("・")}限：` : ""}${room}教室`).join(" / ");
   }
 
   function lessonTeacherLabel(slots) {
-    return [...new Set(slots.map((slot) => String(slot.teacherName || "").trim()).filter(Boolean))].join("・") || "教師未取得";
+    return [...new Set(slots.map((slot) => String(slot.teacherName || "").trim()).filter(Boolean))].join("・");
   }
 
   function adjacentCourseFromCurrentPage(snapshot, offset, navigation) {
@@ -1257,12 +1248,11 @@
   }
 
   function currentLessonRoomMarkup(navigation) {
-    const detail = navigation.current ? `${formatContextDate(navigation.date)} · ${navigation.current.periods.join("・")}限`
-      : navigation.date ? `${formatContextDate(navigation.date)} · 授業回を特定できません`
-      : navigation.dates.length ? "時間割の日付を選ぶと教室を確認できます" : "この授業の時間割が未取得です";
-    const roomLabel = navigation.current ? lessonRoomLabel(navigation.currentSlots)
-      : !navigation.date && navigation.dates.length ? "日付を選択" : "教室未確認";
-    return `<span>開いている授業の教室</span><strong>${escapeHtml(roomLabel)}</strong>${navigation.current ? `<small class="studylog-course-teacher">${escapeHtml(lessonTeacherLabel(navigation.currentSlots))}</small>` : ""}<small>${escapeHtml(detail)}</small>`;
+    if (!navigation.current) return "";
+    const room = lessonRoomLabel(navigation.currentSlots);
+    const teacher = lessonTeacherLabel(navigation.currentSlots);
+    if (!room && !teacher) return "";
+    return `${room ? `<strong>${escapeHtml(room)}</strong>` : ""}${teacher ? `<small class="studylog-course-teacher">${escapeHtml(teacher)}</small>` : ""}<small>${escapeHtml(`${formatContextDate(navigation.date)} · ${navigation.current.periods.join("・")}限`)}</small>`;
   }
 
   function arrangeCourseSections() {
@@ -1329,9 +1319,12 @@
         renderCompanion(document.getElementById(ROOT_ID));
       });
     }
+    const current = currentLessonRoomMarkup(navigation);
+    const needsDate = !navigation.current && navigation.dates.length > 1;
+    if (!current && !needsDate && !next) { banner.remove(); return; }
     if (contents.previousElementSibling !== banner) contents.before(banner);
-    const dateChoice = navigation.dates.length > 1 ? `<label>時間割の日付 <select data-room-date><option value="">日付を選択</option>${navigation.dates.map((date) => `<option value="${escapeHtml(date)}"${date === navigation.date ? " selected" : ""}>${escapeHtml(formatContextDate(date))}</option>`).join("")}</select></label>` : "";
-    const markup = `<div class="studylog-course-room-current">${currentLessonRoomMarkup(navigation)}${dateChoice}</div>${next ? `<a href="${escapeHtml(next.href)}"${lessonLinkAttributes(next.date, next.period)}><span>${escapeHtml(next.label)}</span><strong>${escapeHtml(next.roomLabel)}</strong><small class="studylog-course-teacher">${escapeHtml(next.teacherLabel)}</small>${next.movement ? `<small>${escapeHtml(next.movement)}</small>` : ""}</a>` : ""}`;
+    const dateChoice = navigation.dates.length > 1 && (needsDate || current) ? `<label>時間割の日付 <select data-room-date><option value="">日付を選択</option>${navigation.dates.map((date) => `<option value="${escapeHtml(date)}"${date === navigation.date ? " selected" : ""}>${escapeHtml(formatContextDate(date))}</option>`).join("")}</select></label>` : "";
+    const markup = `${current || dateChoice ? `<div class="studylog-course-room-current">${current}${dateChoice}</div>` : ""}${next ? `<a href="${escapeHtml(next.href)}"${lessonLinkAttributes(next.date, next.period)}><span>${escapeHtml(next.label)}</span>${next.roomLabel ? `<strong>${escapeHtml(next.roomLabel)}</strong>` : ""}${next.teacherLabel ? `<small class="studylog-course-teacher">${escapeHtml(next.teacherLabel)}</small>` : ""}${next.movement ? `<small>${escapeHtml(next.movement)}</small>` : ""}</a>` : ""}`;
     updateCourseNavigationMarkup(banner, markup);
   }
 
@@ -1372,9 +1365,7 @@
   function timetableCourseLine(slot, snapshot, { showTime = false } = {}) {
     const exam = unitExamForSlot(snapshot, slot);
     const courseHref = /^\d+$/.test(String(slot.classId || "")) ? `/lms/class/${slot.classId}` : "";
-    const meta = showTime
-      ? `${PERIOD_TIMES[Number(slot.period)]?.start || ""} · ${slot.room ? `${slot.room}教室` : "教室未取得"}`
-      : slot.room || "教室未取得";
+    const meta = [showTime ? PERIOD_TIMES[Number(slot.period)]?.start || "" : "", slot.room ? (showTime ? `${slot.room}教室` : slot.room) : ""].filter(Boolean).join(" · ");
     return `<div class="studylog-context-line${exam ? " studylog-context-unit-exam" : ""}"><strong>${escapeHtml(slot.period)}限 ${escapeHtml(slot.courseName || courseName(snapshot, slot.classId))}${exam ? unitExamLabel() : ""}</strong><span>${escapeHtml(meta)}</span>${courseHref ? `<a class="studylog-context-course-link" href="${escapeHtml(courseHref)}"${lessonLinkAttributes(slot.date, slot.period)}>科目を開く</a>` : ""}</div>`;
   }
 
@@ -1814,15 +1805,15 @@
       const contextDate = reportContextDate(report, snapshot, directories);
       const dateLabel = contextDate ? ` · ${contextDate.label ? `${contextDate.label} ` : ""}${formatContextDate(contextDate.value)}` : "";
       return `<div class="studylog-context-task" data-manual-complete="${completed}" data-possible-not-required="${Boolean(possibleNotRequired)}"><button class="studylog-context-check" type="button" data-context-manual="${escapeHtml(reportKey(report))}" data-checked="${completed}" aria-pressed="${completed}" aria-label="${label}" title="${label}">✓</button><div><strong>${escapeHtml(report.title || "名称なし")}</strong>${possibleNotRequired ? `<em class="studylog-possible-not-required" title="${escapeHtml(possibleNotRequired.reason)}">対応不要の可能性</em>` : ""}<span>${escapeHtml(courseName(snapshot, report.classId))}${escapeHtml(dateLabel)} · ${escapeHtml(report.status || "状態なし")}${completed ? " · 手動で完了" : ""}</span></div><div class="studylog-context-task-actions"><button type="button" data-context-not-required="${escapeHtml(reportKey(report))}">対応不要</button>${href ? `<a href="${escapeHtml(href)}">開く</a>` : ""}</div></div>`;
-    }).join("")}<div class="studylog-context-list-summary">未完了 ${unchecked.length}件${showChecked ? ` · チェック済み ${checked.length}件` : ""}</div></div>`;
+    }).join("")}<div class="studylog-context-list-summary">未完了 ${unchecked.length}件${showChecked && checked.length ? ` · チェック済み ${checked.length}件` : ""}</div></div>`;
   }
 
   function nextCourseBlock(snapshot, { todayOnly = false } = {}) {
     const next = nextDifferentCourse(snapshot, new Date(), { todayOnly });
-    if (!next) return `<div class="studylog-context-feature"><span>次の科目</span><strong>${todayOnly ? "次の授業はありません" : "判定できません"}</strong><small>${todayOnly ? "次の授業日は表示しません" : "次の授業日を含む時間割を収集してください"}</small></div>`;
+    if (!next) return `<div class="studylog-context-feature"><span>次の科目</span><strong>${todayOnly ? "次の授業はありません" : "判定できません"}</strong>${todayOnly ? "" : "<small>次の授業日を含む時間割を収集してください</small>"}</div>`;
     const time = PERIOD_TIMES[Number(next.period)];
     const exam = unitExamForSlot(snapshot, next);
-    return `<div class="studylog-context-feature studylog-context-next${exam ? " studylog-context-unit-exam" : ""}"><span>次の科目</span>${exam ? unitExamLabel() : ""}<strong>${escapeHtml(next.courseName || courseName(snapshot, next.classId))}</strong><small>${escapeHtml(next.period)}限 ${escapeHtml(time.start)} · ${escapeHtml(next.room ? `${next.room}教室` : "教室未取得")} · ${escapeHtml(lessonTeacherLabel([next]))}</small></div>`;
+    return `<div class="studylog-context-feature studylog-context-next${exam ? " studylog-context-unit-exam" : ""}"><span>次の科目</span>${exam ? unitExamLabel() : ""}<strong>${escapeHtml(next.courseName || courseName(snapshot, next.classId))}</strong><small>${escapeHtml([`${next.period}限 ${time.start}`, next.room ? `${next.room}教室` : "", lessonTeacherLabel([next])].filter(Boolean).join(" · "))}</small></div>`;
   }
 
   function progressBlock(snapshot, preferences, classIds = null) {
@@ -1833,7 +1824,7 @@
     const allCourseIds = new Set(array(snapshot.courses).map((course) => String(course.classId)).filter(Boolean));
     const availableCourseIds = classIds || allCourseIds;
     const selectedCourseIds = [...availableCourseIds].filter((classId) => isCompletionCourseIncluded({ classId }, preferences));
-    return `<div class="studylog-context-feature"><span>${classIds ? "今日の科目の整理率" : "課題の整理率"}</span><strong>${rate}%</strong><small>${done}/${reports.length}件 · 未完了${pending}件 · 対象${selectedCourseIds.length}/${availableCourseIds.size}科目</small></div>`;
+    return `<div class="studylog-context-feature"><span>${classIds ? "今日の科目の整理率" : "課題の整理率"}</span><strong>${rate}%</strong><small>${done}/${reports.length}件 · 未完了${pending}件${selectedCourseIds.length < availableCourseIds.size ? ` · 対象${selectedCourseIds.length}/${availableCourseIds.size}科目` : ""}</small></div>`;
   }
 
   function courseBlock(course, snapshot) {
@@ -1854,8 +1845,8 @@
     const todayClassIds = new Set(today.map((slot) => String(slot.classId)));
     const todayPending = allPending.filter((report) => todayClassIds.has(String(report.classId)));
     if (!snapshot.collectedAt) return `<p class="studylog-context-empty">まだ収集していません。「取得して保存」を押してください。</p>`;
-    if (scene === "top") return `${nextCourseBlock(snapshot, { todayOnly: true })}<h3>今日の授業</h3><div class="studylog-context-list">${today.slice(0, 4).map((slot) => timetableCourseLine(slot, snapshot)).join("") || `<p class="studylog-context-empty">今日の時間割はありません。</p>`}</div><h3>次に確認する候補</h3>${taskRows(todayPending, snapshot, preferences, { showChecked: false })}`;
-    if (scene === "schedule") return `${nextCourseBlock(snapshot)}<h3>今日の授業</h3><div class="studylog-context-list">${today.map((slot) => timetableCourseLine(slot, snapshot, { showTime: true })).join("") || `<p class="studylog-context-empty">今日の時間割はありません。</p>`}</div>`;
+    if (scene === "top") return `${nextCourseBlock(snapshot, { todayOnly: true })}${today.length ? `<h3>今日の授業</h3><div class="studylog-context-list">${today.slice(0, 4).map((slot) => timetableCourseLine(slot, snapshot)).join("")}</div>` : ""}${todayPending.length ? `<h3>次に確認する候補</h3>${taskRows(todayPending, snapshot, preferences, { showChecked: false })}` : ""}`;
+    if (scene === "schedule") return `${nextCourseBlock(snapshot)}${today.length ? `<h3>今日の授業</h3><div class="studylog-context-list">${today.map((slot) => timetableCourseLine(slot, snapshot, { showTime: true })).join("")}</div>` : ""}`;
     if (scene === "mypage") return `${progressBlock(snapshot, preferences)}<h3>スタログ上の未完了</h3>${taskRows(allPending, snapshot, preferences, { limit: 5 })}`;
     if (scene === "class") return `${courseBlock(course, snapshot)}<h3>この科目の未整理</h3>${taskRows(coursePending, snapshot, preferences)}<button class="studylog-context-wide" type="button" data-action="dashboard" data-view="courses">科目カルテを開く</button>`;
     if (scene === "directory") return `<h3>同じ授業のほかの回</h3>${taskRows(otherCoursePending, snapshot, preferences)}<button class="studylog-context-wide" type="button" data-action="dashboard" data-view="courses">科目カルテを開く</button>`;
@@ -2084,11 +2075,17 @@
       }
     }
     if (disposition === "not-required") {
-      if (notRequired.has(key)) notRequired.delete(key);
-      else {
+      // ダッシュボードの一括の確認で、自分で解除した項目を聞き直さない。
+      const excluded = new Set(array(preferences.notRequiredExcluded));
+      if (notRequired.has(key)) {
+        notRequired.delete(key);
+        excluded.add(key);
+      } else {
         notRequired.add(key);
         completed.delete(key);
+        excluded.delete(key);
       }
+      preferences.notRequiredExcluded = [...excluded];
     }
     preferences.manualCompleted = [...completed];
     preferences.notRequired = [...notRequired];
@@ -2155,7 +2152,9 @@
     const navigation = courseNavigationContext(snapshot);
     renderCourseRoomBanner(navigation, adjacentCourseFromCurrentPage(snapshot, 1, navigation));
     root.querySelector("#studylog-course-navigation").hidden = !navigation;
-    updateCourseNavigationMarkup(root.querySelector("#studylog-current-course-room"), navigation ? currentLessonRoomMarkup(navigation) : "");
+    const currentRoom = root.querySelector("#studylog-current-course-room");
+    updateCourseNavigationMarkup(currentRoom, navigation ? currentLessonRoomMarkup(navigation) : "");
+    currentRoom.hidden = !currentRoom.innerHTML;
     const dateControl = root.querySelector("#studylog-course-navigation-choice");
     const dateSelector = root.querySelector("#studylog-course-navigation-date");
     dateControl.hidden = !navigation || navigation.dates.length < 2;
@@ -2172,10 +2171,10 @@
         shortcut.href = course.href;
         shortcut.dataset.studylogLessonDate = course.date;
         shortcut.dataset.studylogLessonPeriod = String(course.period || "");
-        shortcut.setAttribute("aria-label", `${course.label} · ${course.roomLabel} · ${course.teacherLabel}`);
+        shortcut.setAttribute("aria-label", [course.label, course.roomLabel, course.teacherLabel].filter(Boolean).join(" · "));
         shortcut.title = course.label;
         const arrow = offset < 0 ? "M19 12H5m7-7-7 7 7 7" : "M5 12h14m-7-7 7 7-7 7";
-        updateCourseNavigationMarkup(shortcut, `<svg class="studylog-course-shortcut-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${arrow}"/></svg><div class="studylog-course-shortcut-content"><small class="studylog-course-shortcut-date">${escapeHtml(course.scheduleLabel)}</small><strong class="studylog-course-shortcut-name">${escapeHtml(course.name)}</strong><div class="studylog-course-shortcut-meta"><strong class="studylog-course-shortcut-room">${escapeHtml(course.roomLabel)}</strong><small class="studylog-course-teacher">${escapeHtml(course.teacherLabel)}</small>${course.movement ? `<small>${escapeHtml(course.movement)}</small>` : ""}</div></div>`);
+        updateCourseNavigationMarkup(shortcut, `<svg class="studylog-course-shortcut-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${arrow}"/></svg><div class="studylog-course-shortcut-content"><small class="studylog-course-shortcut-date">${escapeHtml(course.scheduleLabel)}</small><strong class="studylog-course-shortcut-name">${escapeHtml(course.name)}</strong><div class="studylog-course-shortcut-meta">${course.roomLabel ? `<strong class="studylog-course-shortcut-room">${escapeHtml(course.roomLabel)}</strong>` : ""}${course.teacherLabel ? `<small class="studylog-course-teacher">${escapeHtml(course.teacherLabel)}</small>` : ""}${course.movement ? `<small>${escapeHtml(course.movement)}</small>` : ""}</div></div>`);
       } else {
         shortcut.removeAttribute("href");
         delete shortcut.dataset.studylogLessonDate;
@@ -2477,13 +2476,12 @@
     root.id = ROOT_ID;
     root.innerHTML = `
       <div id="studylog-bridge-panel" aria-live="polite">
-        <div class="studylog-context-head"><div><span>STUDYLOG-LAB</span><h2 id="studylog-context-title">学習状況</h2></div><button type="button" data-action="close" aria-label="閉じる">×</button></div>
+        <div class="studylog-context-head"><div><h2 id="studylog-context-title">学習状況</h2></div><button type="button" data-action="close" aria-label="閉じる">×</button></div>
         <div id="studylog-context-body"></div>
         <div class="studylog-bridge-actions">
           <button class="studylog-bridge-primary" type="button" data-action="collect">取得して保存</button>
           ${pageKind() === "mypage" ? '<button type="button" data-action="collect-past">昔の科目も取得</button>' : ""}
           <button type="button" data-action="dashboard" data-footer>ダッシュボード</button>
-          <button type="button" data-action="export">JSON</button>
         </div>
         <p id="studylog-bridge-status"></p>
         <div id="studylog-course-navigation" hidden>
@@ -2561,18 +2559,13 @@
           const missing = [...new Set([...(report?.failedClassIds || []), ...(report?.lessonDateFailedClassIds || [])])];
           if (missing.length) {
             const names = missing.map((classId) => array(snapshot.courses).find((course) => String(course.classId) === String(classId))?.name || classId);
-            root.querySelector("#studylog-bridge-status").textContent += `（${missing.length}科目は授業回・日付の一部を取得できませんでした: ${names.join("、")}。保存済みの情報は残しています）`;
+            const status = root.querySelector("#studylog-bridge-status");
+            status.textContent += `（${missing.length}科目は一部取得できませんでした）`;
+            status.title = `一部取得できなかった科目: ${names.join("、")}`;
           }
         }
         catch (error) { root.querySelector("#studylog-bridge-status").textContent = `取得できませんでした: ${error.message}`; }
         finally { button.disabled = false; }
-        return;
-      }
-      if (action === "export") {
-        const snapshot = await readSnapshot();
-        if (!snapshot.collectedAt) { root.querySelector("#studylog-bridge-status").textContent = "先に取得してください。"; return; }
-        exportSnapshot(snapshot);
-        root.querySelector("#studylog-bridge-status").textContent = "JSONを書き出しました。";
         return;
       }
       if (action === "dashboard") {

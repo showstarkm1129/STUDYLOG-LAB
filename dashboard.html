@@ -7,6 +7,7 @@
     <title>STUDYLOG-LAB Dashboard</title>
     <link rel="icon" type="image/png" href="icons/studylog-lab-32.png">
     <link rel="stylesheet" href="dashboard.css">
+    <link rel="stylesheet" href="save-destination.css">
     <link rel="stylesheet" href="bulk-download.css">
     <link rel="stylesheet" href="quiz-bulk-export.css">
     <link rel="stylesheet" href="notices.css">
@@ -14,28 +15,35 @@
   <body>
     <div class="app-shell">
       <aside class="sidebar" aria-label="メインメニュー">
-        <div class="brand">
+        <div class="brand" title="STUDYLOG-LAB">
           <img class="brand-mark" src="icons/studylog-lab.svg" alt="" aria-hidden="true">
-          <div>
-            <strong>STUDYLOG-LAB</strong>
-            <span>student dashboard</span>
-          </div>
+          <strong>STUDYLOG-LAB</strong>
         </div>
 
         <nav class="main-nav" id="main-nav" aria-label="ページ"></nav>
+        <div class="rail-popover-anchor">
+          <button class="rail-button nav-more-button" id="open-more-pages" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="more-pages-menu" data-tooltip="ほかのページ" hidden><span class="rail-icon" data-rail-icon="more"></span><strong>ほかのページ</strong></button>
+          <div class="rail-menu" id="more-pages-menu" role="menu" aria-label="ほかのページ" hidden></div>
+        </div>
 
-        <div class="page-nav-actions">
-          <button class="quiet-button full-width" id="organize-pages" type="button">ページを整理</button>
-          <button class="secondary-button full-width" id="add-custom-page" type="button">＋ ページを追加</button>
+        <div class="page-nav-actions" id="page-nav-actions" hidden>
+          <button class="secondary-button full-width" id="finish-organize-pages" type="button">整理を終了</button>
         </div>
 
         <div class="sidebar-foot">
-          <div class="privacy-note"><span aria-hidden="true">●</span> データはこの端末内だけ</div>
-          <button class="quiet-button full-width notices-open-button" id="open-notices-dialog" type="button">お知らせ<span class="notices-badge" id="notices-badge" hidden></span></button>
-          <button class="quiet-button full-width" id="open-display-settings-dialog" type="button">表示設定</button>
-          <button class="quiet-button full-width" id="open-attendance-watch-dialog" type="button">出席確認の見張り</button>
-          <button class="quiet-button full-width" id="open-connection-dialog" type="button">サービス連携</button>
-          <button class="quiet-button full-width" id="open-data-dialog" type="button">データ管理</button>
+          <button class="rail-button notices-open-button" id="open-notices-dialog" type="button" data-tooltip="お知らせ"><span class="rail-icon" data-rail-icon="bell"></span><strong>お知らせ</strong><span class="notices-badge" id="notices-badge" hidden></span></button>
+          <div class="rail-popover-anchor">
+            <button class="rail-button" id="open-settings-menu" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="settings-menu" aria-label="設定" data-tooltip="設定"><span class="rail-icon" data-rail-icon="settings"></span><strong>設定</strong></button>
+            <div class="rail-menu rail-menu-up" id="settings-menu" role="menu" aria-label="設定" hidden>
+              <button role="menuitem" id="organize-pages" type="button"><span class="rail-icon" data-rail-icon="layout"></span><span data-menu-label>ページを整理</span></button>
+              <button role="menuitem" id="add-custom-page" type="button"><span class="rail-icon" data-rail-icon="plus"></span><span>ページを追加</span></button>
+              <hr>
+              <button role="menuitem" id="open-display-settings-dialog" type="button"><span class="rail-icon" data-rail-icon="palette"></span><span>表示設定</span></button>
+              <button role="menuitem" id="open-attendance-watch-dialog" type="button"><span class="rail-icon" data-rail-icon="radar"></span><span>出席確認の見張り</span></button>
+              <button role="menuitem" id="open-connection-dialog" type="button"><span class="rail-icon" data-rail-icon="plug"></span><span>サービス連携</span></button>
+              <button role="menuitem" id="open-data-dialog" type="button"><span class="rail-icon" data-rail-icon="database"></span><span>データ管理</span></button>
+            </div>
+          </div>
         </div>
       </aside>
 
@@ -45,8 +53,7 @@
           <div class="topbar-title" id="topbar-default"><strong>学習状況</strong><span id="topbar-freshness">端末内データ</span></div>
           <div class="topbar-page-header" id="topbar-page-header" aria-live="polite" hidden></div>
           <div class="topbar-actions">
-            <span class="local-badge">● 外部送信なし</span>
-            <button class="secondary-button" id="topbar-data-button" type="button">データ管理</button>
+            <span class="topbar-updated" id="topbar-updated"></span>
           </div>
         </header>
 
@@ -58,7 +65,6 @@
       <form method="dialog" class="modal-card">
         <header>
           <div>
-            <p class="eyebrow">LOCAL DATA</p>
             <h2>データ管理</h2>
           </div>
           <button class="icon-button" value="cancel" aria-label="閉じる">×</button>
@@ -69,14 +75,13 @@
             <h3>データ品質</h3>
             <div id="data-quality-help"></div>
           </div>
-          <p>不足データと、影響する機能を確認できます。</p>
           <div id="data-quality"></div>
         </section>
         <section class="backup-section" aria-labelledby="backup-title">
           <div class="feature-title-row">
             <h3 id="backup-title">バックアップと復元</h3>
           </div>
-          <p>ブラウザや端末を変えるときに、この拡張機能のデータをまとめて1つのファイルに保存し、移した先で読み込みます。</p>
+          <p>ブラウザや端末を移すときに使います。</p>
           <div class="backup-panel" id="backup-export-panel">
             <h4>書き出す内容</h4>
             <div id="backup-export-options" class="backup-options"></div>
@@ -84,9 +89,12 @@
               <strong>このファイルは他人に渡さないでください</strong>
               <span>Slack・Discord の送り先とアクセストークンが入ります。ファイルを持っている人は誰でも、あなたの通知先へ投稿できます。共有フォルダやクラウドに置かないでください。</span>
             </div>
+            <h4 class="save-destination-title">保存先</h4>
+            <div id="backup-destination"></div>
             <div class="modal-actions">
               <button id="backup-export" class="primary-button" type="button">バックアップを書き出す</button>
             </div>
+            <p id="backup-export-status" class="help-text save-destination-status" role="status"></p>
           </div>
           <div class="backup-panel">
             <h4>バックアップから復元</h4>
@@ -101,6 +109,8 @@
         </section>
         <details class="legacy-json">
           <summary>学習データだけのJSON（以前の形式）</summary>
+          <h4 class="save-destination-title">書き出しの保存先</h4>
+          <div id="json-destination"></div>
           <div class="modal-actions">
             <label class="secondary-button file-button">
               JSONを読み込む
@@ -108,9 +118,9 @@
             </label>
             <button id="json-export" class="secondary-button" type="button">JSONを書き出す</button>
           </div>
+          <p id="json-export-status" class="help-text save-destination-status" role="status"></p>
           <p class="help-text">学習データと一部の設定だけを扱います。メモ・返信・連携などは含みません。</p>
         </details>
-        <p class="help-text">読み込んだデータは <code>chrome.storage.local</code> に保存します。外部通信は行いません。</p>
       </form>
     </dialog>
 
@@ -118,7 +128,6 @@
       <div class="modal-card">
         <header>
           <div>
-            <p class="eyebrow">DISPLAY</p>
             <h2 id="display-settings-title">表示設定</h2>
           </div>
           <button class="icon-button" data-close-dialog="display-settings-dialog" type="button" aria-label="閉じる">×</button>
@@ -127,7 +136,6 @@
           <input id="show-portal-schedule-memo" type="checkbox">
           <span><strong>スタログ標準のメモボタンを表示する</strong><small>カレンダーの日付・曜日の右にある、スタログ標準のメモボタンを表示します。</small></span>
         </label>
-        <p class="help-text">変更は自動保存され、開いているスタログのカレンダーにも反映されます。</p>
       </div>
     </dialog>
 
@@ -135,7 +143,6 @@
       <div class="modal-card">
         <header>
           <div>
-            <p class="eyebrow">NOTICES</p>
             <h2 id="notices-title">お知らせ</h2>
           </div>
           <button class="icon-button" data-close-dialog="notices-dialog" type="button" aria-label="閉じる">×</button>
@@ -152,7 +159,6 @@
       <div class="modal-card">
         <header>
           <div>
-            <p class="eyebrow">ATTENDANCE WATCH</p>
             <h2>出席確認の見張り</h2>
           </div>
           <button class="icon-button" data-close-dialog="attendance-watch-dialog" type="button" aria-label="閉じる">×</button>
@@ -165,7 +171,6 @@
       <div class="modal-card">
         <header>
           <div>
-            <p class="eyebrow">CONNECTIONS</p>
             <h2>サービス連携</h2>
           </div>
           <button class="icon-button" data-close-dialog="connection-dialog" type="button" aria-label="閉じる">×</button>
@@ -184,11 +189,28 @@
       </div>
     </dialog>
 
+    <dialog id="not-required-review-dialog" class="modal wide-modal" aria-labelledby="not-required-review-title">
+      <div class="modal-card">
+        <header>
+          <div>
+            <p class="eyebrow">NOT REQUIRED</p>
+            <h2 id="not-required-review-title">これらの項目を一括で対応不要にしてよろしいですか</h2>
+            <p class="review-note">対応不要にした項目と名前が似ています。必要な項目は✓を外すと対象外になります。</p>
+          </div>
+          <button class="icon-button" data-close-dialog="not-required-review-dialog" type="button" aria-label="閉じる">×</button>
+        </header>
+        <div id="not-required-review-body"></div>
+        <div class="modal-actions review-actions">
+          <button id="not-required-review-confirm" class="primary-button" type="button"></button>
+          <button class="secondary-button" data-close-dialog="not-required-review-dialog" type="button">今は対応不要にしない</button>
+        </div>
+      </div>
+    </dialog>
+
     <dialog id="completion-settings-dialog" class="modal wide-modal">
       <div class="modal-card">
         <header>
           <div>
-            <p class="eyebrow">COMPLETION SCOPE</p>
             <h2>課題の整理率：判定と対象科目</h2>
           </div>
           <button class="icon-button" data-close-dialog="completion-settings-dialog" aria-label="閉じる">×</button>
@@ -201,7 +223,6 @@
       <form id="page-settings-form" class="modal-card">
         <header>
           <div>
-            <p class="eyebrow">CUSTOM PAGE</p>
             <h2 id="page-settings-title">ページを追加</h2>
           </div>
           <button class="icon-button" data-close-dialog="page-settings-dialog" type="button" aria-label="閉じる">×</button>
@@ -215,7 +236,6 @@
           <input id="page-settings-icon" type="hidden" value="dashboard">
           <div id="page-icon-picker" class="icon-picker" role="radiogroup" aria-label="ページのアイコン"></div>
         </fieldset>
-        <p class="help-text">ページ名は24文字以内です。アイコンは一覧から1つ選択してください。</p>
         <div class="modal-actions page-settings-actions">
           <button class="quiet-button page-delete-button" id="delete-custom-page" type="button" hidden>ページを削除</button>
           <button class="primary-button" type="submit">保存</button>
@@ -227,7 +247,6 @@
       <div class="modal-card">
         <header>
           <div>
-            <p class="eyebrow">CARD CATALOG</p>
             <h2>カードを追加</h2>
           </div>
           <button class="icon-button" data-close-dialog="card-catalog-dialog" type="button" aria-label="閉じる">×</button>
@@ -260,6 +279,7 @@
     <script src="rules/backup-rules.js"></script>
     <script src="report-feedback.js"></script>
     <script src="rules/download-rules.js"></script>
+    <script src="save-destination.js"></script>
     <script src="bulk-download.js"></script>
     <script src="rules/sheet-rules.js"></script>
     <script src="quiz-bulk-export.js"></script>

@@ -3,13 +3,16 @@ const path = require("node:path");
 const assert = require("node:assert/strict");
 const { chromium } = require("playwright");
 const { readXlsx, fromDataUrl } = require("./xlsx-read.cjs");
+const { stubFolderPicker, readFolder } = require("./opfs-folder.cjs");
 const root = path.resolve(__dirname, "..");
 const manifest = JSON.parse(fs.readFileSync(path.join(root, "manifest.json"), "utf8"));
 const scripts = manifest.content_scripts[0].js;
 assert(scripts.indexOf("quiz-export.js") < scripts.indexOf("content.js"));
 assert(manifest.content_scripts[0].css.includes("quiz-export.css"));
+assert(manifest.content_scripts[0].css.includes("save-destination.css"));
+assert(scripts.indexOf("save-destination.js") < scripts.indexOf("quiz-export.js"));
 const fixture = `<!doctype html><html lang="ja"><head><meta charset="utf-8"><title>Quiz</title>
-  <link rel="stylesheet" href="/quiz-export.css"><style>
+  <link rel="stylesheet" href="/save-destination.css"><link rel="stylesheet" href="/quiz-export.css"><style>
   body{font:14px sans-serif;padding:24px;text-align:center}
   table{border-collapse:collapse;width:100%}th,td{border:1px solid #ddd;padding:12px}th{background:#f3f4f3}
   /* 本番のBootstrap/GLEXA/Quiz CSS。拡張CSSより後に読み込まれる。 */
@@ -45,7 +48,7 @@ const questionForm = (page = 1) => `<form id="form-answers" method="post" action
     <div class="div-instructions">プルダウン問題</div><select name="answers[select]"><option value="">選んでください</option><option value="PRIVATE_OPTION_A">First</option><option value="PRIVATE_OPTION_B" selected>Second</option></select></td></tr></table>
   <div id="page_controller"><a class="a-move-page" page_number="1" href="#">1</a><a class="a-move-page" page_number="2" href="#">2</a><a class="a-move-page" page_number="3" href="#">3</a><span class="disabled"><a class="a-move-page" page_number="4" href="#">4</a></span></div>
   </form>`;
-const questionFixture = `<!doctype html><html><head><meta charset="utf-8"><title>練習クイズ (1 / 3) | Quiz</title><link rel="stylesheet" href="/quiz-export.css"></head><body>
+const questionFixture = `<!doctype html><html><head><meta charset="utf-8"><title>練習クイズ (1 / 3) | Quiz</title><link rel="stylesheet" href="/save-destination.css"><link rel="stylesheet" href="/quiz-export.css"></head><body>
   <h1>練習クイズ</h1><div id="div-questions">${questionForm()}</div>
   <script>function loadQuestions(){return glexa.ajax({action:'plugin_quiz_student_ajax_page_question_list',params:{quiz_id:998,page_number:1,content_id:997,plugin_id:999},element:'#div-questions'});}</script>
   ${scripts.slice(0, scripts.indexOf("content.js") + 1).map(file => `<script src="/${file}"></script>`).join("")}</body></html>`;
@@ -195,7 +198,7 @@ const parseTsv = text => parseCsv(text, "\t");
 
     // Excel 形式で保存すると、同じ表を「解答」シートに持つ .xlsx になる。
     await page.getByLabel("Excel（.xlsx）で保存", { exact: true }).check();
-    assert.match(await dialog.locator("[data-hint]").innerText(), /Googleスプレッドシートで開けます/);
+    assert.doesNotMatch(await dialog.locator("[data-hint]").innerText(), /Googleスプレッドシートで開けます/, "the save note keeps only the location");
     await page.getByRole("button", { name: "Excelで保存", exact: true }).click();
     await page.getByRole("status").filter({ hasText: "ダウンロード / ダイジェスト04_解答.xlsx" }).waitFor();
     const savedXlsx = await page.evaluate(() => window.__files["ダイジェスト04_解答.xlsx"]);
@@ -382,6 +385,54 @@ const parseTsv = text => parseCsv(text, "\t");
     await page.getByRole("button", { name: "表をコピー", exact: true }).click();
     await page.getByRole("status").filter({ hasText: "ページ 2 の問題を取得できませんでした" }).waitFor();
     assert.equal(await page.evaluate(() => window.__copied), undefined, "reject a response for a different page instead of duplicating current-page questions");
+    // 「保存先を指定」では、選んだフォルダーに直接書き込み、chrome.downloads は使わない。
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto("https://portal.iwasaki.ac.jp/lms/plugin/quiz/result/78596/");
+    await page.evaluate(stubFolderPicker);
+    const downloads = dialog.locator('[value="downloads"]');
+    const chosen = dialog.locator('[value="folder"]');
+    const saveCsv = page.getByRole("button", { name: "CSVを保存", exact: true });
+    await button.click();
+    assert(await downloads.isChecked(), "Chrome's downloads are the default");
+    await chosen.check();
+    assert(await saveCsv.isDisabled(), "saving waits for a folder");
+    assert.match(await dialog.locator("[data-hint]").innerText(), /フォルダーを選ぶ/);
+    await page.getByLabel("表をコピー", { exact: true }).check();
+    assert(await dialog.locator("[data-destination-field]").isHidden(), "copying writes no file");
+    assert(await page.getByRole("button", { name: "表をコピー", exact: true }).isEnabled(), "copying needs no folder");
+    await page.getByLabel("CSVで保存", { exact: true }).check();
+    await dialog.locator("[data-pick-folder]").click();
+    await page.waitForFunction(() => document.querySelector("#studylog-quiz-export [data-hint]").textContent.startsWith("「指定先」に保存します"));
+    await assertDialogLayout();
+    await saveCsv.click();
+    await page.getByRole("status").filter({ hasText: "「指定先 / ダイジェスト04_解答.csv」に保存しました" }).waitFor();
+    await saveCsv.click();
+    await page.getByRole("status").filter({ hasText: "ダイジェスト04_解答 (1).csv" }).waitFor();
+    await page.getByLabel("Excel（.xlsx）で保存", { exact: true }).check();
+    await page.getByRole("button", { name: "Excelで保存", exact: true }).click();
+    await page.getByRole("status").filter({ hasText: "「指定先 / ダイジェスト04_解答.xlsx」に保存しました" }).waitFor();
+    let written = await readFolder(page);
+    assert.equal(written["指定先/ダイジェスト04_解答.csv"], "\ufeff" + fullCsv, "the folder gets the same CSV, BOM included");
+    assert.deepEqual(readXlsx(fromDataUrl(written["指定先/ダイジェスト04_解答.xlsx"])).sheets[0], rows);
+    assert.equal(await page.evaluate(() => window.__downloads.length), 0);
+
+    // 許可されなければ何も書かない。
+    await page.evaluate(() => {
+      FileSystemHandle.prototype.queryPermission = async () => "prompt";
+      FileSystemHandle.prototype.requestPermission = async () => "denied";
+    });
+    await page.getByRole("button", { name: "Excelで保存", exact: true }).click();
+    await page.getByRole("status").filter({ hasText: "許可されなかった" }).waitFor();
+    assert.equal(Object.keys(await readFolder(page)).length, Object.keys(written).length);
+
+    // 開き直すと既定に戻る。選んだフォルダーは覚えている。
+    await page.getByRole("button", { name: "閉じる", exact: true }).click();
+    await button.click();
+    await page.waitForFunction(() => document.querySelector("#studylog-quiz-export [data-folder-label]").textContent === "保存先を指定：指定先");
+    assert(await downloads.isChecked(), "Chrome's downloads are the default every time");
+    await saveCsv.click();
+    await page.getByRole("status").filter({ hasText: "ダウンロード / " }).waitFor();
+    assert.equal(await page.evaluate(() => window.__downloads.length), 1);
     assert.deepEqual(posts, [], "exporting does not submit answers or update results");
     assert.deepEqual(errors, []);
     console.log("quiz export browser smoke test: ok");

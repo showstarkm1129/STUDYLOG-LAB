@@ -34,6 +34,7 @@ let browser;
   }, snapshot);
   const url = `http://127.0.0.1:${server.address().port}/dashboard.html?now=2026-09-24T08:00:00`;
   await page.goto(url);
+  await page.click("#open-settings-menu");
   await page.click('#add-custom-page');
   await page.fill('#page-settings-name', 'サイズ検証');
   await page.click('#page-settings-form button[type="submit"]');
@@ -54,6 +55,7 @@ let browser;
   assert.equal(await page.locator('[data-custom-card="completion"] [data-view-target="tasks"]').count(), 1, 'medium completion should link to tasks');
   assert.equal(await page.locator('[data-custom-card="completion"] [data-open-completion-settings]').count(), 1, 'medium completion should expose its settings');
   const failures = [];
+  // スクロール位置の鍵はページごとに違うので、比べるときは外す。
   const sharedMarkup = new Map();
   async function inspect(label, selector, expectedSize) {
     const result = await page.locator(selector).evaluate(card => {
@@ -90,7 +92,7 @@ let browser;
       await page.click('[data-toggle-layout-edit]');
       await inspect(`${width} ${id} ${size} normal`, selector, size);
       if (width === 1440) {
-        sharedMarkup.set(`${id}:${size}`, (await page.locator(`${selector} .custom-widget-content`).innerHTML()).replaceAll(' style=""', ''));
+        sharedMarkup.set(`${id}:${size}`, (await page.locator(`${selector} .custom-widget-content`).innerHTML()).replaceAll(' style=""', '').replace(/ data-scroll-key="[^"]*"/g, ''));
         if (process.env.CARD_SCREENSHOTS) {
           fs.mkdirSync(process.env.CARD_SCREENSHOTS, { recursive: true });
           await page.locator(selector).screenshot({ style: ".toast-region { visibility: hidden; }", path: path.join(process.env.CARD_SCREENSHOTS, `${id}-${size}.png`) });
@@ -111,7 +113,7 @@ let browser;
         const size = await card.evaluate(n => [...n.classList].find(c => c.startsWith('card-size-'))?.replace('card-size-', ''));
         assert(size, `${view} card ${i} must declare a shared size`);
         const id = await card.getAttribute('data-dashboard-card');
-        if (id) assert.equal((await card.locator('.custom-widget-content').innerHTML()).replaceAll(' style=""', ''), sharedMarkup.get(`${id}:${size}`), `${view}: ${id} must use identical custom card content`);
+        if (id) assert.equal((await card.locator('.custom-widget-content').innerHTML()).replaceAll(' style=""', '').replace(/ data-scroll-key="[^"]*"/g, ''), sharedMarkup.get(`${id}:${size}`), `${view}: ${id} must use identical custom card content`);
         // Standalone task page uses all available width; grid cards share exact columns.
         if (view !== 'tasks') await inspect(`${width} ${view} ${i}`, `#app-view .${view === 'courses' ? 'course-card' : 'card'}:nth-child(${i + 1})`, size);
         else assert(Math.round((await card.boundingBox()).height) >= 434, 'the task page card fills the window but never shrinks below the large size');
@@ -160,7 +162,7 @@ let browser;
   assert.equal(await directCandidate.locator('[data-not-required-toggle]').count(), 1, 'candidate should be directly dismissible');
   assert.equal(await directCandidate.locator('a[target="_blank"]').count(), 1, 'candidate should link directly to the report');
   await directCandidate.locator('[data-manual-toggle]').click();
-  assert.equal(await page.locator(`[data-custom-card="next-candidates"] [data-report-key=${JSON.stringify(directCandidateKey)}]`).count(), 0, 'direct completion should remove the candidate');
+  assert.equal(await page.locator(`[data-custom-card="next-candidates"] [data-report-key=${JSON.stringify(directCandidateKey)}]`).and(page.locator('.is-manual')).count(), 1, 'direct completion should keep the candidate in place');
   await page.setViewportSize({ width: 390, height: 1000 });
   await page.evaluate(() => localStorage.setItem('test-empty-lists', '1'));
   await page.reload();
@@ -177,7 +179,7 @@ let browser;
   }
   for (const { id, size } of variants) {
     await page.locator(`[data-custom-card="${id}"] [data-card-size="${size}"]`).click();
-    sharedMarkup.set(`${id}:${size}`, (await page.locator(`[data-custom-card="${id}"] .custom-widget-content`).innerHTML()).replaceAll(' style=""', ''));
+    sharedMarkup.set(`${id}:${size}`, (await page.locator(`[data-custom-card="${id}"] .custom-widget-content`).innerHTML()).replaceAll(' style=""', '').replace(/ data-scroll-key="[^"]*"/g, ''));
   }
   // Verify the dormant home layout too, without enabling it in the product.
   await page.route('**/dashboard.js', async route => {
@@ -192,7 +194,7 @@ let browser;
   for (const card of await page.locator('#app-view [data-dashboard-card]').all()) {
     const id = await card.getAttribute('data-dashboard-card');
     const size = await card.evaluate(n => [...n.classList].find(c => c.startsWith('card-size-')).replace('card-size-', ''));
-    assert.equal((await card.locator('.custom-widget-content').innerHTML()).replaceAll(' style=""', ''), sharedMarkup.get(`${id}:${size}`), `${id}: dormant home must share content too`);
+    assert.equal((await card.locator('.custom-widget-content').innerHTML()).replaceAll(' style=""', '').replace(/ data-scroll-key="[^"]*"/g, ''), sharedMarkup.get(`${id}:${size}`), `${id}: dormant home must share content too`);
   }
   for (const [i, size] of homeSizes.entries()) await inspect(`home insights ${i}`, `#app-view .card:nth-child(${i + 1})`, size);
   await page.evaluate(() => {

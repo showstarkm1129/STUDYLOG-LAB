@@ -166,8 +166,9 @@
     copy: { label: "表をコピー", action: "表をコピー" }
   };
 
-  // Chromeのダウンロードフォルダーに保存する。配布物の一括保存でフォルダー名を決めていれば、その中に保存する。
+  // 保存先は save-destination.js の2択。Chromeのダウンロードでは、配布物の一括保存でフォルダー名を決めていれば、その中に保存する。
   const Rules = globalThis.StudylogDownloadRules;
+  const Destination = globalThis.StudylogSaveDestination;
   const Sheet = globalThis.StudylogSheetRules;
 
   async function baseFolder() {
@@ -175,18 +176,24 @@
     return Rules.folderOf(stored?.[Rules.SETTINGS_KEY]);
   }
 
-  async function writeTable(title, table, format, suffix = "解答") {
+  const downloadError = message => Object.assign(new Error(message), { name: "QuizDownloadError" });
+
+  // folder は「保存先を指定」で選んだフォルダー。null なら Chromeのダウンロードに保存する。
+  async function writeTable(folder, title, table, format, suffix = "解答") {
     const base = (title.replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_").replace(/[. ]+$/g, "").slice(0, 100) || "Quiz") + `_${suffix}`;
-    const directory = [await baseFolder()];
     const filename = `${base}.${FORMATS[format].extension}`;
     // CSVはExcelで日本語を読めるようBOMを付ける。.xlsxはシート名を「解答」「問題」にする。
-    const url = format === "xlsx"
-      ? Sheet.xlsxDataUrl(await Sheet.xlsx([{ name: suffix, rows: table }]))
-      : Rules.dataUrl(`\ufeff${csvText(table)}`, "text/csv");
+    const content = format === "xlsx" ? await Sheet.xlsx([{ name: suffix, rows: table }]) : `\ufeff${csvText(table)}`;
+    if (folder) {
+      const name = await Destination.write(folder, { filename, content }).catch(error => { throw downloadError(error.message); });
+      return { name, path: folder.name };
+    }
+    const directory = [await baseFolder()];
+    const url = format === "xlsx" ? Sheet.xlsxDataUrl(content) : Rules.dataUrl(content, "text/csv");
     // 同名のファイルは上書きせず、連番で保存する（Chromeが「名前 (1).csv」にする）。
     const result = await chrome.runtime.sendMessage({ type: "studylog-bridge:download", url, directory, filename });
-    if (!result) throw Object.assign(new Error("拡張機能が応答しません。ページを再読み込みしてください。"), { name: "QuizDownloadError" });
-    if (!result.ok) throw Object.assign(new Error(result.error || "ファイルを保存できませんでした。"), { name: "QuizDownloadError" });
+    if (!result) throw downloadError("拡張機能が応答しません。ページを再読み込みしてください。");
+    if (!result.ok) throw downloadError(result.error || "ファイルを保存できませんでした。");
     return { name: result.filename || filename, path: ["ダウンロード", ...directory.filter(Boolean)].join(" / ") };
   }
 
@@ -227,6 +234,7 @@
         <fieldset><legend>保存方法</legend><div class="studylog-quiz-export-modes">
           ${Object.entries(FORMATS).map(([value, format]) => `<label><input type="radio" name="studylog-quiz-export-mode" value="${value}"${value === "csv" ? " checked" : ""}> ${format.label}</label>`).join("")}
         </div></fieldset>
+        <fieldset data-destination-field><legend>保存先</legend></fieldset>
         <p class="studylog-quiz-export-note" data-hint></p>
         <footer><span data-count></span><button type="button" data-export></button></footer>
       </fieldset>
@@ -236,7 +244,7 @@
     if (questions) {
       query("h2").textContent = "問題を保存";
       query(".studylog-quiz-export-note").textContent = "ページ・番号・問題文・回答群・記述した解答を保存します。選択した解答は含みません。"
-        + (pages.length > 1 ? " 選んだページの問題を、画面を移動せずに取得します。" : " 現在のページを保存します。");
+        + (pages.length > 1 ? "" : " 現在のページを保存します。");
     }
     query("[data-title]").textContent = title;
     for (const page of pages) {
@@ -262,6 +270,8 @@
       return selectedRows();
     };
     const format = () => query('[name="studylog-quiz-export-mode"]:checked').value;
+    const target = Destination.create({ key: "quiz", onChange: () => update(), onPick: () => { query("[data-status]").textContent = ""; }, onError: message => { query("[data-status]").textContent = message; } });
+    query("[data-destination-field]").append(target.element);
     const update = () => {
       const selected = dialog.querySelectorAll("[data-page]:checked").length;
       query("[data-all]").checked = selected === pages.length;
@@ -269,10 +279,11 @@
       const pending = selectedPages().some(page => !rowsByPage.has(page));
       query("[data-count]").textContent = `${selected} / ${pages.length}ページ` + (pending ? "（保存時に取得）" : `・${selectedRows().length}行`);
       query("[data-export]").textContent = FORMATS[format()].action;
-      query("[data-export]").disabled = !selected;
-      const place = `「${["ダウンロード", folder].filter(Boolean).join(" / ")}」に保存します。同名のファイルは上書きしません。`;
+      query("[data-destination-field]").hidden = format() === "copy";
+      query("[data-export]").disabled = !selected || (format() !== "copy" && target.missing());
+      const place = target.missing() ? "「フォルダーを選ぶ」で保存先を選んでください。"
+        : `「${target.toFolder() ? target.folderName() : ["ダウンロード", folder].filter(Boolean).join(" / ")}」に保存します。同名のファイルは上書きしません。`;
       query("[data-hint]").textContent = format() === "copy" ? "選んだページの表をコピーします。Excel や Googleスプレッドシートに貼り付けると、列に分かれます。"
-        : format() === "xlsx" ? `${place} Excel・Googleスプレッドシートで開けます。長い文は折り返して表示します。`
         : place;
     };
     dialog.addEventListener("change", event => {
@@ -292,19 +303,25 @@
     });
     const exportTable = async () => {
       if (busy) return;
-      if (!selectedPages().length) return;
+      const chosen = format();
+      if (!selectedPages().length || (chosen !== "copy" && target.missing())) return;
+      const destination = chosen === "copy" ? null : target.folder();
       busy = true;
       query("[data-controls]").disabled = true;
       query("[data-close]").disabled = true;
       query("[data-fallback]").hidden = true;
       const status = query("[data-status]");
       try {
-        const chosen = format();
+        // 許可の確認は利用者の操作が有効なうちに出す必要があるため、問題の取得より先に行う。
+        if (destination && !await target.allow()) {
+          status.textContent = Destination.DENIED;
+          return;
+        }
         const rows = await collectRows();
         const table = tableRows(rows, questions ? questionColumns : resultColumns);
         if (chosen !== "copy") {
           status.textContent = "保存しています…";
-          const saved = await writeTable(title, table, chosen, questions ? "問題" : "解答");
+          const saved = await writeTable(destination, title, table, chosen, questions ? "問題" : "解答");
           status.textContent = `${rows.length}行を「${saved.path} / ${saved.name}」に保存しました。`;
         } else {
           try {

@@ -60,6 +60,9 @@ const server = http.createServer((req, res) => {
     const unreadRow = inbox.locator('[data-task-group="feedback:unread"] .task-row');
     assert.deepEqual(await unreadRow.evaluate((row) => [...row.children].map((child) => child.className)), ["task-check", "task-badges", "row-main", "completion-state", "task-actions"]);
     assert.match(await unreadRow.innerText(), /確認しました。\n次回も頑張ってください。/);
+    // 区切り名と重なる「未読・既読」の小さな文字と、返信と関係しないクイズの一括保存は出さない。
+    assert.equal(await unreadRow.locator(".completion-state small").count(), 0);
+    assert.equal(await inbox.locator("[data-quiz-bulk-export]").count(), 0, "the quiz export belongs to the task lists, not to replies");
     assert.equal(await page.locator('[data-task-filter="feedback"]').innerText(), "返信 2", "the tab count stays unfiltered");
     assert.match(await inbox.locator(".task-view-note").innerText(), /^3 \/ 4件を表示中/);
 

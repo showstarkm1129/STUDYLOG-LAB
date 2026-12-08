@@ -19,4 +19,12 @@ assert.equal(rules.similarity(unnecessary, otherCourse), 0, "similarity must not
 assert.equal(rules.similarity(unnecessary, otherKind), 0, "similarity must not cross task kinds");
 assert.equal(rules.notRequiredMatch(similar, [unnecessary, similar], preferences).score, 1);
 assert.equal(rules.notRequiredMatch(unnecessary, [unnecessary, similar], preferences), null, "a decided item is a status, not a suggestion");
+for (const [status, label] of [
+  ["完了 (59/100点)", "完了"],
+  ["完了（6.5／10点）", "完了"],
+  ["提出済 (100点)", "提出済"],
+  ["提出済 (未採点)", "提出済 (未採点)"],
+  ["未提出", "未提出"],
+  ["", "状態なし"]
+]) assert.equal(rules.statusLabel(status), label, `status label of ${status}`);
 console.log("task rule smoke test: ok");

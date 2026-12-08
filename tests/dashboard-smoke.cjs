@@ -154,7 +154,8 @@ let browser;
   await page.mouse.click(5, 5);
   assert.equal(await page.locator("#course-dialog").evaluate((dialog) => dialog.open), false, "course dialog should close from a backdrop click");
 
-  await page.click("#topbar-data-button");
+  await page.click("#open-settings-menu");
+  await page.click("#open-data-dialog");
   assert(await page.locator("#data-dialog").evaluate((dialog) => dialog.open));
   await collectFeatureInfo();
   assert.match(await page.locator("#data-quality").innerText(), /科目情報/);

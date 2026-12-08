@@ -62,6 +62,7 @@ const server = http.createServer((request, response) => {
 
     // 1限は09:00-09:50なので、09:30は監視窓の内側にあたる。
     await page.goto(`http://127.0.0.1:${port}/dashboard.html?now=2026-09-02T09:30:00`, { waitUntil: "networkidle" });
+    await page.click("#open-settings-menu");
     await page.click("#open-attendance-watch-dialog");
     await page.waitForSelector("#attendance-watch-dialog[open]");
     const notifyWhileViewing = page.locator('[data-attendance-watch="notifyWhileViewing"]');
@@ -90,6 +91,7 @@ const server = http.createServer((request, response) => {
 
     // 授業のない時間帯では、理由と次の予定を示す。
     await page.goto(`http://127.0.0.1:${port}/dashboard.html?now=2026-09-02T07:00:00`, { waitUntil: "networkidle" });
+    await page.click("#open-settings-menu");
     await page.click("#open-attendance-watch-dialog");
     await page.waitForSelector("#attendance-watch-dialog[open]");
     const idleText = await page.locator("#attendance-watch-body").innerText();
@@ -97,6 +99,7 @@ const server = http.createServer((request, response) => {
     assert.match(idleText, /次の監視は 08:55 から（Webアプリ基礎S）/);
 
     await page.goto(`http://127.0.0.1:${port}/dashboard.html?now=2026-09-03T09:30:00`, { waitUntil: "networkidle" });
+    await page.click("#open-settings-menu");
     await page.click("#open-attendance-watch-dialog");
     await page.waitForSelector("#attendance-watch-dialog[open]");
     assert.match(await page.locator("#attendance-watch-body").innerText(), /今日の時間割に授業がありません/);

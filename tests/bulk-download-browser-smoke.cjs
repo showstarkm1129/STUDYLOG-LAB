@@ -3,7 +3,7 @@ const path = require("node:path");
 const assert = require("node:assert/strict");
 const { chromium } = require("playwright");
 const root = path.resolve(__dirname, "..");
-const scripts = ["rules/date-rules.js", "rules/attendance-rules.js", "rules/attendance-watch-rules.js", "rules/digest-rules.js", "rules/task-rules.js", "rules/auto-sync-rules.js", "rules/download-rules.js", "bulk-download.js", "content.js"];
+const scripts = ["rules/date-rules.js", "rules/attendance-rules.js", "rules/attendance-watch-rules.js", "rules/digest-rules.js", "rules/task-rules.js", "rules/auto-sync-rules.js", "rules/download-rules.js", "save-destination.js", "bulk-download.js", "content.js"];
 const snapshot = {
   academicYear: 2026, collectedAt: new Date().toISOString(), reports: [],
   courses: [{ classId: "101", name: "数学" }, { classId: "202", name: "英語" }, { classId: "303", name: "日付未確認" }],
@@ -86,7 +86,7 @@ const materials = id => `<div id="div-class-contents" directory_id="${id}">
       const url = new URL(request.url());
       requests.push(url.pathname);
       if (cloudFixture && url.pathname.endsWith("getLessonList.php")) return route.fulfill({ body: '<table><tr><th>実施日</th><th>実施単元</th></tr><tr><td>10/01(木) 4～5限 <small>(先生)</small></td><td>03_仮想化技術(1)<br>04_仮想化技術(2)<br>補足<br></td></tr><tr><td>10/08(木) 4～5限</td><td>05_仮想化技術(3)<br></td></tr></table>' });
-      if (cloudFixture && url.pathname === "/lms/" && request.method() === "GET") return route.fulfill({ contentType: "text/html", body: '<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="/bulk-download.css"></head><body><table data-start-date="2026-10-01"><thead><tr><th>時限</th><th>木曜日</th></tr></thead><tbody><tr><th>4限</th><td class="top-timetable-table-td"><a href="/lms/class/10238/172342/">クラウドコンピューティングⅡ</a></td></tr></tbody></table></body></html>' });
+      if (cloudFixture && url.pathname === "/lms/" && request.method() === "GET") return route.fulfill({ contentType: "text/html", body: '<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="/save-destination.css"><link rel="stylesheet" href="/bulk-download.css"></head><body><table data-start-date="2026-10-01"><thead><tr><th>時限</th><th>木曜日</th></tr></thead><tbody><tr><th>4限</th><td class="top-timetable-table-td"><a href="/lms/class/10238/172342/">クラウドコンピューティングⅡ</a></td></tr></tbody></table></body></html>' });
       if (request.method() === "POST") {
         const params = new URLSearchParams(request.postData());
         const classId = params.get("class_id");
@@ -118,8 +118,8 @@ const materials = id => `<div id="div-class-contents" directory_id="${id}">
         if (url.pathname.endsWith("/html")) return route.fulfill({ contentType: "text/html", body: '<input type="password">' });
         return route.fulfill({ contentType: "application/pdf", headers: { "Content-Disposition": "attachment; filename*=UTF-8''%E8%B3%87%E6%96%99.pdf" }, body: "file contents" });
       }
-      if (/\/lms\/class\/\d+\/\d+\//.test(url.pathname)) return route.fulfill({ contentType: "text/html", body: `<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="/content.css"><link rel="stylesheet" href="/bulk-download.css"></head><body>${materials(url.pathname.split("/")[4])}</body></html>` });
-      if (url.pathname === "/lms/") return route.fulfill({ contentType: "text/html", body: `<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="/content.css"><link rel="stylesheet" href="/bulk-download.css"><style>footer{position:absolute;height:50px;width:100%;bottom:0} input{color:white} label{color:white}</style></head><body>
+      if (/\/lms\/class\/\d+\/\d+\//.test(url.pathname)) return route.fulfill({ contentType: "text/html", body: `<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="/content.css"><link rel="stylesheet" href="/save-destination.css"><link rel="stylesheet" href="/bulk-download.css"></head><body>${materials(url.pathname.split("/")[4])}</body></html>` });
+      if (url.pathname === "/lms/") return route.fulfill({ contentType: "text/html", body: `<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="/content.css"><link rel="stylesheet" href="/save-destination.css"><link rel="stylesheet" href="/bulk-download.css"><style>footer{position:absolute;height:50px;width:100%;bottom:0} input{color:white} label{color:white}</style></head><body>
         <table data-start-date="2026-09-28"><thead><tr><th>時限</th><th data-date="2026-09-28">月曜日</th><th data-date="2026-09-29">火曜日</th><th data-date="2026-09-30">水曜日</th></tr></thead><tbody>
         <tr><th>1限</th><td class="top-timetable-table-td"><a href="/lms/class/101/11/">数学</a></td><td class="top-timetable-table-td"><a href="/lms/class/101/">数学</a></td><td class="top-timetable-table-td"><a href="/lms/class/303/">日付未確認</a></td></tr>
         <tr><th>3限</th><td class="top-timetable-table-td"><a href="/lms/class/202/">英語</a></td><td></td><td></td></tr>${failEnglish ? '<tr><th>4限</th><td class="top-timetable-table-td"><a href="/lms/class/303/">日付未確認</a></td><td></td><td></td></tr>' : ''}</tbody></table></body></html>` });
@@ -170,7 +170,8 @@ const materials = id => `<div id="div-class-contents" directory_id="${id}">
     assert(!requests.some(url => /^\/lms\/class\/\d+\/\d+\/$/.test(url)), "calendar does not rely on static course-page HTML");
     assert.match(await dialog.locator("[data-items]").innerText(), /資料 11/, "directory titles must not replace file titles");
     assert.equal(await dialog.locator(".is-next").getAttribute("data-forward"), "", "selected materials guide the user to the next menu");
-    assert.match(await dialog.locator("[data-next]").innerText(), /保存先へ/);
+    // 次に押す場所は強調だけで示し、手順の案内文は出さない。
+    assert.equal(await dialog.locator(".studylog-download-next").isVisible(), false, "no step-by-step hint when nothing is missing");
     assert.equal(await dialog.locator("[data-item-group]").count(), 2, "materials are grouped by date and course");
     assert.equal(await dialog.locator("[data-item-date]").count(), 1, "the shared date appears once above its courses");
     await dialog.locator('[data-course-none="101"]').click();
@@ -307,7 +308,7 @@ const materials = id => `<div id="div-class-contents" directory_id="${id}">
     await page.getByRole("button", { name: "2026-09-30の配布物を一括保存", exact: true }).click();
     await dialog.locator("[data-forward]").click();
     await dialog.locator("[data-forward]").click();
-    await page.waitForFunction(() => document.querySelector("[data-status]")?.textContent.includes("0件の配布物"));
+    await page.waitForFunction(() => document.querySelector("[data-status]")?.textContent.includes("授業回を選択してください"));
     await dialog.locator('[data-page="2"]').waitFor({ state: "visible" });
     assert.equal(await dialog.locator("[data-errors]").innerText(), "", "missing date mapping is a selection step, not an unrecoverable error");
     assert.equal(await dialog.locator(".is-next").getAttribute("data-round-step"), "");
@@ -513,7 +514,7 @@ const materials = id => `<div id="div-class-contents" directory_id="${id}">
     assert.equal(await dialog.locator("[data-class]").count(), 1, "changing to a single day removes courses exclusive to the old day");
     assert.equal(await dialog.locator('[data-class="101"]').count(), 1);
     await go(0);
-    await page.waitForFunction(() => document.querySelector("[data-count]")?.textContent === "4 / 4件を選択" && document.querySelector("[data-status]")?.textContent.includes("取得しました") && document.querySelector("[data-items]")?.textContent.includes("資料 12"));
+    await page.waitForFunction(() => document.querySelector("[data-count]")?.textContent === "4 / 4件を選択" && document.querySelector("[data-items]")?.textContent.includes("資料 12"));
     assert.deepEqual(materialRequests.slice(autoRequestStart), ["101:12"], "rapid date changes produce one retrieval for the final selection");
     await go(3);
     await dialog.locator("[data-none]").click();
@@ -543,7 +544,7 @@ const materials = id => `<div id="div-class-contents" directory_id="${id}">
     await page.getByRole("button", { name: "2026-10-01の配布物を一括保存", exact: true }).click();
     await go(3);
     await dialog.locator("[data-load]").click();
-    await page.waitForFunction(() => document.querySelector("[data-status]")?.textContent.includes("取得しました"));
+    await page.waitForFunction(() => document.querySelector("#studylog-bulk-download [data-item]") && document.querySelector("#studylog-bulk-download")?.dataset.busy === "false");
     assert.equal(await dialog.locator("[data-item]").count(), 4, "a fresh snapshot with a direct calendar link must still retrieve sibling units on the same date");
     assert.deepEqual(materialRequests.slice(cloudRequestStart), ["10238:172342", "10238:172343"], "fetch both explicit same-day units once, excluding other dates and ambiguous duplicate titles");
     assert.match(await dialog.locator("[data-items]").innerText(), /VMware Workstation Pro 25H2 のインストール\.pdf/);
@@ -575,7 +576,7 @@ const materials = id => `<div id="div-class-contents" directory_id="${id}">
     await dialog.locator('[data-date="2026-10-01"]').uncheck();
     await go(3);
     await dialog.locator("[data-load]").click();
-    await page.waitForFunction(() => document.querySelector("[data-status]")?.textContent.includes("0件の配布物を取得しました"));
+    await page.waitForFunction(() => document.querySelector("#studylog-bulk-download [data-unavailable]"));
     assert.equal(await dialog.locator("[data-unavailable]").count(), 1, "a genuinely empty date/course still shows one small empty message");
     assert.match(await dialog.locator("[data-unavailable]").innerText(), /保存できる配布物・URLはありません/);
     await page.keyboard.press("Escape");

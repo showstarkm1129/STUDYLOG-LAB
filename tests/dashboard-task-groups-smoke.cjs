@@ -65,6 +65,30 @@ let browser;
   const url = `http://127.0.0.1:${server.address().port}/dashboard.html?now=2026-07-30T08:30:00`;
   await page.goto(url, { waitUntil: "networkidle" });
 
+  // 「対応不要の可能性」があれば開いた直後に確認する。対象外の切り替えで行は動かず、閉じたら聞き直さない。
+  const review = page.locator("#not-required-review-dialog[open]");
+  const reviewConfirm = page.locator("#not-required-review-confirm");
+  assert.deepEqual(await review.locator(".review-row strong").allTextContents(), ["課題28 SSL 提出先"]);
+  assert.equal(await reviewConfirm.textContent(), "1件を対応不要にする");
+  await review.locator(".review-row .row-main").click();
+  assert.match(await review.locator(".review-row").innerText(), /対象外[\s\S]*対象に戻す/);
+  assert.equal(await reviewConfirm.isDisabled(), true, "nothing selected cannot be confirmed");
+  await review.locator(".review-row .task-check").click();
+  assert.equal(await reviewConfirm.textContent(), "1件を対応不要にする");
+  await review.getByRole("button", { name: "今は対応不要にしない" }).click();
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem("studylogDashboardPreferencesV1")).notRequiredSkipped?.length === 1);
+  await page.reload({ waitUntil: "networkidle" });
+  assert.equal(await review.count(), 0, "a closed confirmation is not repeated");
+
+  // ホームの候補も、押した行はその場に残る。
+  const candidates = page.locator("[data-dashboard-card='next-candidates'] .candidate-task-row");
+  const before = await candidates.locator("strong").allTextContents();
+  await candidates.first().locator(".task-check").click();
+  await page.locator("[data-dashboard-card='next-candidates'] .candidate-task-row.is-manual").waitFor();
+  assert.deepEqual(await candidates.locator("strong").allTextContents(), before, "the checked row stays on the home card");
+  await candidates.first().locator(".task-check").click();
+  await page.locator("[data-dashboard-card='next-candidates'] .candidate-task-row.is-manual").waitFor({ state: "detached" });
+
   // ホームの候補は今日 → 最近過ぎたもの → 近い未来の順。
   const homeTitles = await page.locator("[data-dashboard-card='next-candidates'] .candidate-task-row strong").allTextContents();
   assert.deepEqual(homeTitles.slice(0, 3), ["今日の実施日", "過去の実施日", "授業日だけの宿題"], `home candidates: ${homeTitles.join(" > ")}`);
@@ -83,7 +107,7 @@ let browser;
 
   const appText = await page.locator("#app-view").innerText();
   assert.doesNotMatch(appText, /優先度/, "the score-based priority must be gone");
-  assert.match(await page.locator("body").innerText(), /経過2・今日1・明日1/, "the page header must summarise near dates");
+  assert.equal(await page.locator(".page-header p, .page-header .eyebrow").count(), 0, "the page header shows only the title");
 
   let current = await groups();
   assert.deepEqual(current.map((group) => group.label), ["日付を過ぎた項目", "今日", "明日", "7日以内", "8日以降", "日付なし"]);
@@ -113,7 +137,7 @@ let browser;
 
   await page.click('[data-task-view-group="course"]');
   current = await groups();
-  assert.deepEqual(current.map((group) => group.label), ["データベース設計", "Webアプリ基礎"], "courses with more items come first");
+  assert.deepEqual(current.map((group) => group.label), ["Webアプリ基礎", "データベース設計"], "courses are ordered by name, not by how many items they have");
   assert.match(await page.locator('.task-group[data-task-group="course:1002"] summary').innerText(), /経過1・明日1/);
 
   await page.selectOption('[data-task-view-select="course"]', "1001");
@@ -128,9 +152,68 @@ let browser;
   await page.click('[data-task-view-group="date"]');
   await page.click('[data-task-view-order="asc"]');
   await page.click('[data-bulk-manual="date:overdue"]');
-  await page.waitForSelector('.task-group[data-task-group="date:overdue"]', { state: "detached" });
+  const overdue = page.locator('.task-group[data-task-group="date:overdue"]');
+  await overdue.locator(".task-row.is-manual").first().waitFor();
+  assert.equal(await overdue.locator(".task-row.is-manual").count(), 2, "completed rows stay until the page changes");
+  assert.equal(await overdue.locator(".task-group-count").textContent(), "0件");
+  assert.match(await page.locator('[data-task-filter="manual"]').textContent(), /手動完了 2/);
+  await overdue.locator(".task-check").first().click();
+  await page.waitForFunction(() => document.querySelector('[data-task-group="date:overdue"] .task-group-count').textContent === "1件");
+  await overdue.locator(".task-check").first().click();
+  await page.waitForFunction(() => document.querySelector('[data-task-group="date:overdue"] .task-group-count').textContent === "0件");
   await page.click('[data-task-filter="manual"]');
   assert.deepEqual((await groups()).flatMap((group) => group.titles).sort(), ["授業日だけの宿題", "過去の実施日"].sort(), "bulk completion moves a whole group");
+  await page.click('[data-task-filter="pending"]');
+  assert.equal(await overdue.count(), 0, "rows leave the list after switching tabs");
+
+  // 一括ボタンも同じ確認を通り、対応不要にした行はその場に残る。
+  const similar = page.locator("#app-view .task-row", { hasText: "課題28 SSL 提出先" });
+  await page.click("[data-mark-possible-not-required]");
+  await reviewConfirm.click();
+  await similar.locator(".not-required-pill").waitFor();
+  assert.equal(await review.count(), 0);
+  await similar.locator("[data-not-required-toggle]").click();
+  await similar.locator(".not-required-pill").waitFor({ state: "detached" });
+  assert.equal(await review.count(), 0, "an item the user restored is not asked again");
+
+  // 対応不要を押すと、似た項目をその場で確認する。
+  await page.click('[data-task-filter="not-required"]');
+  const source = page.locator("#app-view .task-row", { hasText: "課題27 SSL 提出先" });
+  await source.locator("[data-not-required-toggle]").click();
+  await source.locator(".not-required-pill").waitFor({ state: "detached" });
+  assert.equal(await source.count(), 1, "a restored row stays in the not-required list");
+  assert.equal(await review.count(), 0);
+  await page.evaluate(() => {
+    const prefs = JSON.parse(localStorage.getItem("studylogDashboardPreferencesV1"));
+    localStorage.setItem("studylogDashboardPreferencesV1", JSON.stringify({ ...prefs, notRequiredExcluded: [], notRequiredSkipped: [] }));
+  });
+  await page.reload({ waitUntil: "networkidle" });
+  await openTasks();
+  await page.click('[data-task-filter="pending"]');
+  await source.locator("[data-not-required-toggle]").click();
+  await review.waitFor();
+  assert.deepEqual(await review.locator(".review-row strong").allTextContents(), ["課題28 SSL 提出先"]);
+  await page.keyboard.press("Escape");
+  await review.waitFor({ state: "detached" });
+  assert.equal(await source.locator(".not-required-pill").count(), 1, "the dismissed row stays in the pending list");
+
+  // 行を操作して描き直しても、一覧のスクロール位置はそのまま。タブを替えた時は先頭から。
+  await page.click('[data-task-filter="pending"]');
+  // 見本の件数では一覧が短いので、高さを絞ってスクロールできるようにする。
+  await page.addStyleTag({ content: ".widget-task-scroll { flex: none; height: 200px; }" });
+  const list = page.locator(".widget-task-scroll");
+  const scrollTop = () => list.evaluate((element) => element.scrollTop);
+  await list.evaluate((element) => element.querySelectorAll("details").forEach((item) => { item.open = true; }));
+  await list.evaluate((element) => { element.scrollTop = 50; });
+  assert.equal(await scrollTop(), 50, "the task list must be scrollable for this check");
+  // click() だと Playwright がボタンまでスクロールするため、イベントだけを送る。
+  await list.locator("[data-manual-toggle]").last().dispatchEvent("click");
+  await list.locator(".task-row.is-manual").waitFor({ state: "attached" });
+  assert.equal(await scrollTop(), 50, "completing a task must keep the scroll position");
+  await page.locator('[data-task-view-order="desc"]').dispatchEvent("click");
+  assert.equal(await scrollTop(), 50, "changing the order must keep the scroll position");
+  await page.click('[data-task-filter="manual"]');
+  assert.equal(await scrollTop(), 0, "another tab starts from the top");
 
   assert.deepEqual(errors, [], `unexpected page errors: ${errors.join("\n")}`);
   console.log("dashboard task groups smoke test: ok");

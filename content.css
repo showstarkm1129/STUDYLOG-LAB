@@ -87,7 +87,7 @@
 #studylog-bridge-root .studylog-course-shortcut:focus-visible { outline: 3px solid #176b4d; outline-offset: 3px; }
 
 .studylog-course-room-current { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin-bottom: 6px; }
-.studylog-course-room-current > span,
+#studylog-current-course-room[hidden] { display: none; }
 .studylog-course-room-current > small { font-size: 12px; font-weight: 400; }
 #studylog-bridge-root .studylog-course-shortcut-icon { display: block; width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 2; }
 .studylog-course-shortcut-content { min-width: 0; }
@@ -127,8 +127,7 @@
 }
 #studylog-course-room-banner .studylog-course-room-current { flex: 0 1 auto; }
 #studylog-course-room-banner a { flex: 1 1 220px; border-left: 1px solid #c3d9cc; padding-left: 16px; color: #176b4d; text-decoration: none; }
-#studylog-course-room-banner a > span,
-#studylog-course-room-banner .studylog-course-room-current > span { font-size: 12px; }
+#studylog-course-room-banner a > span { font-size: 12px; }
 #studylog-course-room-banner a > span { flex-basis: 100%; }
 #studylog-course-room-banner a > small { font-size: 12px; }
 #studylog-course-room-banner a > strong,
@@ -202,13 +201,6 @@
   justify-content: space-between;
   margin-bottom: 14px;
   padding-bottom: 12px;
-}
-
-.studylog-context-head > div > span {
-  color: var(--studylog-green);
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: .12em;
 }
 
 #studylog-bridge-panel h2 {
@@ -334,7 +326,7 @@
   background: #eee7fb;
   border-radius: 999px;
   color: #6745a8;
-  font-size: 9px;
+  font-size: 10px;
   font-style: normal;
   font-weight: 800;
   margin-top: 4px;

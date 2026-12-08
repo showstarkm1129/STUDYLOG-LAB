@@ -1,6 +1,7 @@
 (() => {
   "use strict";
 
+  const MATCH_THRESHOLD = 0.72;
   const array = (value) => Array.isArray(value) ? value : [];
   const normalize = (value) => String(value || "").normalize("NFKC").replace(/\s+/g, " ").trim().toLowerCase();
 
@@ -16,6 +17,15 @@
       .replace(/(?:第\s*)?\d+(?:\.\d+)?\s*(?:回|週|章|限|日|問|点)?/g, " # ")
       .replace(/[\s_\-‐‑‒–—―・:：/\\()[\]{}「」『』【】（）]+/g, " ")
       .trim();
+  }
+
+  // 絞り込みに使う状態名。「完了 (59/100点)」「提出済 (80点)」の点数は落とし、「提出済 (未採点)」の区別は残す。
+  function statusLabel(status) {
+    return String(status || "")
+      .normalize("NFKC")
+      .replace(/\(\s*-?\d+(?:\.\d+)?(?:\s*\/\s*\d+(?:\.\d+)?)?\s*点\s*\)/g, "")
+      .replace(/\s+/g, " ")
+      .trim() || "状態なし";
   }
 
   function comparableKind(value) {
@@ -57,6 +67,10 @@
     return diceSimilarity(leftPattern, rightPattern);
   }
 
+  function isSimilar(left, right) {
+    return similarity(left, right) >= MATCH_THRESHOLD;
+  }
+
   function notRequiredSet(preferences) {
     return new Set(array(preferences?.notRequired));
   }
@@ -74,7 +88,7 @@
       if (!notRequired.has(reportKey(candidate))) return;
       if (candidate?.status && !/未完了|未提出|未回答|未受験|未実施/.test(candidate.status)) return;
       const score = similarity(report, candidate);
-      if (score < 0.72 || score <= (best?.score || 0)) return;
+      if (score < MATCH_THRESHOLD || score <= (best?.score || 0)) return;
       best = {
         score,
         reference: candidate,
@@ -90,7 +104,9 @@
     normalize,
     reportKey,
     titlePattern,
+    statusLabel,
     similarity,
+    isSimilar,
     isNotRequired,
     notRequiredMatch
   });
