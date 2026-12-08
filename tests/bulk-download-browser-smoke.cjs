@@ -170,7 +170,8 @@ const materials = id => `<div id="div-class-contents" directory_id="${id}">
     assert(!requests.some(url => /^\/lms\/class\/\d+\/\d+\/$/.test(url)), "calendar does not rely on static course-page HTML");
     assert.match(await dialog.locator("[data-items]").innerText(), /資料 11/, "directory titles must not replace file titles");
     assert.equal(await dialog.locator(".is-next").getAttribute("data-forward"), "", "selected materials guide the user to the next menu");
-    assert.match(await dialog.locator("[data-next]").innerText(), /保存先へ/);
+    // 次に押す場所は強調だけで示し、手順の案内文は出さない。
+    assert.equal(await dialog.locator(".studylog-download-next").isVisible(), false, "no step-by-step hint when nothing is missing");
     assert.equal(await dialog.locator("[data-item-group]").count(), 2, "materials are grouped by date and course");
     assert.equal(await dialog.locator("[data-item-date]").count(), 1, "the shared date appears once above its courses");
     await dialog.locator('[data-course-none="101"]').click();
@@ -307,7 +308,7 @@ const materials = id => `<div id="div-class-contents" directory_id="${id}">
     await page.getByRole("button", { name: "2026-09-30の配布物を一括保存", exact: true }).click();
     await dialog.locator("[data-forward]").click();
     await dialog.locator("[data-forward]").click();
-    await page.waitForFunction(() => document.querySelector("[data-status]")?.textContent.includes("0件の配布物"));
+    await page.waitForFunction(() => document.querySelector("[data-status]")?.textContent.includes("授業回を選択してください"));
     await dialog.locator('[data-page="2"]').waitFor({ state: "visible" });
     assert.equal(await dialog.locator("[data-errors]").innerText(), "", "missing date mapping is a selection step, not an unrecoverable error");
     assert.equal(await dialog.locator(".is-next").getAttribute("data-round-step"), "");
@@ -513,7 +514,7 @@ const materials = id => `<div id="div-class-contents" directory_id="${id}">
     assert.equal(await dialog.locator("[data-class]").count(), 1, "changing to a single day removes courses exclusive to the old day");
     assert.equal(await dialog.locator('[data-class="101"]').count(), 1);
     await go(0);
-    await page.waitForFunction(() => document.querySelector("[data-count]")?.textContent === "4 / 4件を選択" && document.querySelector("[data-status]")?.textContent.includes("取得しました") && document.querySelector("[data-items]")?.textContent.includes("資料 12"));
+    await page.waitForFunction(() => document.querySelector("[data-count]")?.textContent === "4 / 4件を選択" && document.querySelector("[data-items]")?.textContent.includes("資料 12"));
     assert.deepEqual(materialRequests.slice(autoRequestStart), ["101:12"], "rapid date changes produce one retrieval for the final selection");
     await go(3);
     await dialog.locator("[data-none]").click();
@@ -543,7 +544,7 @@ const materials = id => `<div id="div-class-contents" directory_id="${id}">
     await page.getByRole("button", { name: "2026-10-01の配布物を一括保存", exact: true }).click();
     await go(3);
     await dialog.locator("[data-load]").click();
-    await page.waitForFunction(() => document.querySelector("[data-status]")?.textContent.includes("取得しました"));
+    await page.waitForFunction(() => document.querySelector("#studylog-bulk-download [data-item]") && document.querySelector("#studylog-bulk-download")?.dataset.busy === "false");
     assert.equal(await dialog.locator("[data-item]").count(), 4, "a fresh snapshot with a direct calendar link must still retrieve sibling units on the same date");
     assert.deepEqual(materialRequests.slice(cloudRequestStart), ["10238:172342", "10238:172343"], "fetch both explicit same-day units once, excluding other dates and ambiguous duplicate titles");
     assert.match(await dialog.locator("[data-items]").innerText(), /VMware Workstation Pro 25H2 のインストール\.pdf/);
@@ -575,7 +576,7 @@ const materials = id => `<div id="div-class-contents" directory_id="${id}">
     await dialog.locator('[data-date="2026-10-01"]').uncheck();
     await go(3);
     await dialog.locator("[data-load]").click();
-    await page.waitForFunction(() => document.querySelector("[data-status]")?.textContent.includes("0件の配布物を取得しました"));
+    await page.waitForFunction(() => document.querySelector("#studylog-bulk-download [data-unavailable]"));
     assert.equal(await dialog.locator("[data-unavailable]").count(), 1, "a genuinely empty date/course still shows one small empty message");
     assert.match(await dialog.locator("[data-unavailable]").innerText(), /保存できる配布物・URLはありません/);
     await page.keyboard.press("Escape");

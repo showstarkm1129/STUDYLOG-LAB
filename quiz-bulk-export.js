@@ -267,7 +267,7 @@
     dialog.id = "studylog-quiz-bulk-export";
     dialog.setAttribute("aria-labelledby", "studylog-quiz-bulk-title");
     dialog.innerHTML = `
-      <header><div><h2 id="studylog-quiz-bulk-title">クイズの解答をまとめて保存</h2><p>科目の成績一覧から、受験したクイズの最新の解答を読み取ります。受験や送信はしません。</p></div><button type="button" data-close aria-label="閉じる">×</button></header>
+      <header><div><h2 id="studylog-quiz-bulk-title">クイズの解答をまとめて保存</h2></div><button type="button" data-close aria-label="閉じる">×</button></header>
       <div class="quiz-bulk-body" data-controls>
         <label class="quiz-bulk-course">科目 <select data-course aria-label="科目"></select></label>
         <div class="quiz-bulk-list-head"><label><input type="checkbox" data-all> 選べるクイズをすべて選択</label><span data-summary></span></div>

@@ -81,8 +81,7 @@ let slots = [
       slots = unavailable;
       await visit();
       assert.equal(await link.getAttribute("href"), null);
-      assert.equal(await link.getAttribute("aria-disabled"), "true");
-      assert.match(await link.innerText(), /次の授業なし/);
+      assert.equal(await link.isVisible(), false, "no destination, no button");
     }
     for (const pathname of ["/lms/class/10183/", "/lms/content/other/"]) {
       await visit(pathname);

@@ -232,7 +232,7 @@
     dialog.id = "studylog-bulk-download";
     dialog.setAttribute("aria-labelledby", "studylog-download-title");
     dialog.innerHTML = `
-      <header><div><p class="studylog-download-kicker">HANDOUT QUEST / PAPER EDITION</p><h2 id="studylog-download-title">${lessonScope ? lessonScope.length === 1 ? "この回の配布物を保存" : `選択した${lessonScope.length}回の配布物を保存` : scope.directoryId ? "この回の配布物を保存" : "配布物を一括保存"}</h2></div><button type="button" data-close aria-label="閉じる">×</button></header>
+      <header><div><h2 id="studylog-download-title">${lessonScope ? lessonScope.length === 1 ? "この回の配布物を保存" : `選択した${lessonScope.length}回の配布物を保存` : scope.directoryId ? "この回の配布物を保存" : "配布物を一括保存"}</h2></div><button type="button" data-close aria-label="閉じる">×</button></header>
       <nav aria-label="一括保存の手順" class="studylog-download-steps">${["日付", "科目", "授業回", "配布物", "保存先"].map((label, index) => `<button type="button" data-step="${index}"><span>${index + 1}</span>${label}</button>`).join("")}</nav>
       <p data-selection-summary class="studylog-download-summary"></p>
       <div class="studylog-download-next"><p data-next role="status" aria-live="polite"></p></div>
@@ -321,19 +321,20 @@
       let next = null;
       let hint;
       if (state.busy) hint = "処理中です。完了するまでお待ちください。";
-      else if (state.step === 0) { next = dates.size ? "[data-forward]" : "[data-date-step]"; hint = dates.size ? "日付を確認したら、科目へ進んでください。" : "対象の日付を1つ以上選んでください。"; }
-      else if (state.step === 1) { next = classes.size ? "[data-forward]" : "[data-course-step]"; hint = classes.size ? "科目を確認したら、授業回・配布物を確認してください。" : "対象の科目を1つ以上選んでください。"; }
-      else if (state.step === 2) { next = missingRounds && !count ? "[data-round-step]" : "[data-forward]"; hint = missingRounds ? count ? "授業回を選択できます。未選択の科目を含めず、取得済みの配布物だけ保存することもできます。" : "この日に保存する授業回を選んでください。" : "授業回を確認したら、配布物へ進んでください。"; }
+      else if (state.step === 0) { next = dates.size ? "[data-forward]" : "[data-date-step]"; hint = ""; }
+      else if (state.step === 1) { next = classes.size ? "[data-forward]" : "[data-course-step]"; hint = ""; }
+      else if (state.step === 2) { next = missingRounds && !count ? "[data-round-step]" : "[data-forward]"; hint = missingRounds ? count ? "授業回を選択できます。未選択の科目を含めず、取得済みの配布物だけ保存することもできます。" : "この日に保存する授業回を選んでください。" : ""; }
       else if (!dates.size || !classes.size) hint = "上部の「日付」「科目」から対象を選んでください。";
-      else if (!state.loaded) { next = state.step === 3 ? "[data-load]" : null; hint = state.loadTimer ? "選択が落ち着くと配布物を自動取得します。すぐに取得する場合は「配布物を取得」を押してください。" : "対象が変更されています。「配布物」で一覧を更新してください。"; }
+      else if (!state.loaded) { next = state.step === 3 ? "[data-load]" : null; hint = state.loadTimer ? "" : "対象が変更されています。「配布物」で一覧を更新してください。"; }
       else if (!state.items.length) hint = missingRounds ? "上部の「授業回」で保存する回を選んでください。" : "配布物が見つかりません。上部から別の日付・科目を選んでください。";
       else if (!count && state.completed) hint = "保存が完了しました。追加で保存する場合は配布物を選んでください。";
-      else if (!count) { next = state.step === 3 ? "[data-item-step]" : null; hint = "「配布物」で保存する項目にチェックを入れてください。"; }
-      else if (state.step === 3) { next = "[data-forward]"; hint = `${count}件を選択中。${missingRounds ? "授業回が未選択の科目は含めず、取得済みの項目を保存できます。" : "選び終えたら保存先へ進んでください。"}`; }
-      else { next = "[data-save]"; hint = `${count}件を選択中。「選択した配布物を保存」を押してください。`; }
+      else if (!count) { next = state.step === 3 ? "[data-item-step]" : null; hint = ""; }
+      else if (state.step === 3) { next = "[data-forward]"; hint = missingRounds ? "授業回が未選択の科目は含めず、取得済みの項目を保存できます。" : ""; }
+      else { next = "[data-save]"; hint = ""; }
       dialog.querySelectorAll(".is-next").forEach(el => { el.classList.remove("is-next"); el.removeAttribute("aria-describedby"); });
       query("[data-next]").id = "studylog-download-next";
       query("[data-next]").textContent = hint;
+      query("[data-next]").parentElement.hidden = !hint;
       if (next) { query(next).classList.add("is-next"); query(next).setAttribute("aria-describedby", "studylog-download-next"); }
     };
     const go = step => {
@@ -499,7 +500,7 @@
         state.loaded = true;
         renderItems();
         const remaining = state.pendingRounds.filter(item => !state.roundChoices.has(item.key)).length;
-        status(`${state.items.length}件の配布物を取得しました。${remaining ? `${remaining}件の日付・科目は授業回を選択してください。` : ""}${errors.length ? "取得できなかった授業があります。" : ""}`);
+        status(`${remaining ? `${remaining}件の日付・科目は授業回を選択してください。` : ""}${errors.length ? "取得できなかった授業があります。" : ""}`);
       } finally { renderCourses(); renderDates(); renderRounds(); showErrors(errors); busy(false); }
     };
     const scheduleLoad = () => {

@@ -236,7 +236,7 @@
     if (questions) {
       query("h2").textContent = "問題を保存";
       query(".studylog-quiz-export-note").textContent = "ページ・番号・問題文・回答群・記述した解答を保存します。選択した解答は含みません。"
-        + (pages.length > 1 ? " 選んだページの問題を、画面を移動せずに取得します。" : " 現在のページを保存します。");
+        + (pages.length > 1 ? "" : " 現在のページを保存します。");
     }
     query("[data-title]").textContent = title;
     for (const page of pages) {
@@ -272,7 +272,6 @@
       query("[data-export]").disabled = !selected;
       const place = `「${["ダウンロード", folder].filter(Boolean).join(" / ")}」に保存します。同名のファイルは上書きしません。`;
       query("[data-hint]").textContent = format() === "copy" ? "選んだページの表をコピーします。Excel や Googleスプレッドシートに貼り付けると、列に分かれます。"
-        : format() === "xlsx" ? `${place} Excel・Googleスプレッドシートで開けます。長い文は折り返して表示します。`
         : place;
     };
     dialog.addEventListener("change", event => {

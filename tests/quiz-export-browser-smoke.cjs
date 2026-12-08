@@ -195,7 +195,7 @@ const parseTsv = text => parseCsv(text, "\t");
 
     // Excel 形式で保存すると、同じ表を「解答」シートに持つ .xlsx になる。
     await page.getByLabel("Excel（.xlsx）で保存", { exact: true }).check();
-    assert.match(await dialog.locator("[data-hint]").innerText(), /Googleスプレッドシートで開けます/);
+    assert.doesNotMatch(await dialog.locator("[data-hint]").innerText(), /Googleスプレッドシートで開けます/, "the save note keeps only the location");
     await page.getByRole("button", { name: "Excelで保存", exact: true }).click();
     await page.getByRole("status").filter({ hasText: "ダウンロード / ダイジェスト04_解答.xlsx" }).waitFor();
     const savedXlsx = await page.evaluate(() => window.__files["ダイジェスト04_解答.xlsx"]);
