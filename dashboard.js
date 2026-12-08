@@ -806,8 +806,9 @@
     if (!nextCourse) return `${cardHead("次の科目", "", "next-course")}<div class="widget-next-course"><div><h3>次の授業はありません</h3></div><span class="widget-period">--</span></div>`;
     const slot = nextCourse.slot;
     const time = PERIOD_TIMES[Number(slot.period)];
-    const teacher = esc(slot.teacherName || "教師未取得");
-    const detail = `<strong class="widget-course-room">${esc(slot.room ? `${slot.room}教室` : "教室未取得")}</strong>` + (size === "medium" ? `<p>${esc(nextCourseTiming(nextCourse))} · ${esc(time?.start || "時刻不明")}開始 · ${teacher}</p>` : `<p>${esc(time?.start || "時刻不明")}開始 · ${teacher}</p>`);
+    // 分からない教室・教師は「未取得」と書かず、省く。
+    const timing = [size === "medium" ? nextCourseTiming(nextCourse) : "", `${time?.start || "時刻不明"}開始`, slot.teacherName || ""].filter(Boolean).join(" · ");
+    const detail = `${slot.room ? `<strong class="widget-course-room">${esc(`${slot.room}教室`)}</strong>` : ""}<p>${esc(timing)}</p>`;
     const exam = unitExamForSlot(slot);
     // スタログ側の拡張機能が、その日の授業回フォルダへ移動する。
     const lesson = slot.directoryId && /^\d+$/.test(String(slot.directoryId)) ? `${encodeURIComponent(slot.directoryId)}/` : "";
@@ -826,7 +827,7 @@
   function renderTodayLessonsWidget() {
     const { today } = todayWidgetContext();
     const limit = 3;
-    return `${cardHead("今日の授業", today.length ? `${new Set(today.map((slot) => String(slot.classId))).size}科目` : "")}<div class="widget-list">${today.slice(0, limit).map((slot) => `<div class="widget-list-row"><div><strong>${esc(slot.courseName || courseName(slot.classId))}</strong><span>${esc(PERIOD_TIMES[Number(slot.period)]?.start || "時刻不明")} · ${esc(slot.teacherName || "教師未取得")} · ${esc(slot.room ? `${slot.room}教室` : "教室未取得")}</span></div><span class="kind-pill">${esc(slot.period)}限</span></div>`).join("") || `<div class="empty-inline">今日の時間割はありません。</div>`}</div>`;
+    return `${cardHead("今日の授業", today.length ? `${new Set(today.map((slot) => String(slot.classId))).size}科目` : "")}<div class="widget-list">${today.slice(0, limit).map((slot) => `<div class="widget-list-row"><div><strong>${esc(slot.courseName || courseName(slot.classId))}</strong><span>${esc([PERIOD_TIMES[Number(slot.period)]?.start || "時刻不明", slot.teacherName, slot.room ? `${slot.room}教室` : ""].filter(Boolean).join(" · "))}</span></div><span class="kind-pill">${esc(slot.period)}限</span></div>`).join("") || `<div class="empty-inline">今日の時間割はありません。</div>`}</div>`;
   }
 
   function renderNextCandidatesWidget(size) {

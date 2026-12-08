@@ -104,7 +104,8 @@ const server = http.createServer(async (request, response) => {
     assert(!state.years[2026].directoriesByClass["10200"], "failed courses must stay due for automatic retry");
     assert(state.years[2026].directoriesByClass["10183"]);
     const status = await page.locator("#studylog-bridge-status").textContent();
-    assert.match(status, /4科目は授業回・日付の一部を取得できませんでした/, status);
+    assert.match(status, /4科目は一部取得できませんでした/, status);
+    assert.match(await page.locator("#studylog-bridge-status").getAttribute("title"), /一部取得できなかった科目: /, "course names move to the tooltip");
     assert.deepEqual(errors, []);
     console.log("collect merge browser smoke test: ok");
   } finally {
