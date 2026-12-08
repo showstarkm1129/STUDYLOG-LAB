@@ -206,10 +206,9 @@ let browser;
   await list.evaluate((element) => element.querySelectorAll("details").forEach((item) => { item.open = true; }));
   await list.evaluate((element) => { element.scrollTop = 50; });
   assert.equal(await scrollTop(), 50, "the task list must be scrollable for this check");
-  const pendingCount = await list.locator("[data-manual-toggle]").count();
   // click() だと Playwright がボタンまでスクロールするため、イベントだけを送る。
   await list.locator("[data-manual-toggle]").last().dispatchEvent("click");
-  await page.waitForFunction((count) => document.querySelectorAll(".widget-task-scroll [data-manual-toggle]").length < count, pendingCount);
+  await list.locator(".task-row.is-manual").waitFor({ state: "attached" });
   assert.equal(await scrollTop(), 50, "completing a task must keep the scroll position");
   await page.locator('[data-task-view-order="desc"]').dispatchEvent("click");
   assert.equal(await scrollTop(), 50, "changing the order must keep the scroll position");
