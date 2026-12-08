@@ -1,6 +1,7 @@
 (() => {
   "use strict";
 
+  const MATCH_THRESHOLD = 0.72;
   const array = (value) => Array.isArray(value) ? value : [];
   const normalize = (value) => String(value || "").normalize("NFKC").replace(/\s+/g, " ").trim().toLowerCase();
 
@@ -66,6 +67,10 @@
     return diceSimilarity(leftPattern, rightPattern);
   }
 
+  function isSimilar(left, right) {
+    return similarity(left, right) >= MATCH_THRESHOLD;
+  }
+
   function notRequiredSet(preferences) {
     return new Set(array(preferences?.notRequired));
   }
@@ -83,7 +88,7 @@
       if (!notRequired.has(reportKey(candidate))) return;
       if (candidate?.status && !/未完了|未提出|未回答|未受験|未実施/.test(candidate.status)) return;
       const score = similarity(report, candidate);
-      if (score < 0.72 || score <= (best?.score || 0)) return;
+      if (score < MATCH_THRESHOLD || score <= (best?.score || 0)) return;
       best = {
         score,
         reference: candidate,
@@ -101,6 +106,7 @@
     titlePattern,
     statusLabel,
     similarity,
+    isSimilar,
     isNotRequired,
     notRequiredMatch
   });

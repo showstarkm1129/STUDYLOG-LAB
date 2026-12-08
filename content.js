@@ -2075,11 +2075,17 @@
       }
     }
     if (disposition === "not-required") {
-      if (notRequired.has(key)) notRequired.delete(key);
-      else {
+      // ダッシュボードの一括の確認で、自分で解除した項目を聞き直さない。
+      const excluded = new Set(array(preferences.notRequiredExcluded));
+      if (notRequired.has(key)) {
+        notRequired.delete(key);
+        excluded.add(key);
+      } else {
         notRequired.add(key);
         completed.delete(key);
+        excluded.delete(key);
       }
+      preferences.notRequiredExcluded = [...excluded];
     }
     preferences.manualCompleted = [...completed];
     preferences.notRequired = [...notRequired];

@@ -189,6 +189,24 @@
       </div>
     </dialog>
 
+    <dialog id="not-required-review-dialog" class="modal wide-modal" aria-labelledby="not-required-review-title">
+      <div class="modal-card">
+        <header>
+          <div>
+            <p class="eyebrow">NOT REQUIRED</p>
+            <h2 id="not-required-review-title">これらの項目を一括で対応不要にしてよろしいですか</h2>
+            <p class="review-note">対応不要にした項目と名前が似ています。必要な項目は✓を外すと対象外になります。</p>
+          </div>
+          <button class="icon-button" data-close-dialog="not-required-review-dialog" type="button" aria-label="閉じる">×</button>
+        </header>
+        <div id="not-required-review-body"></div>
+        <div class="modal-actions review-actions">
+          <button id="not-required-review-confirm" class="primary-button" type="button"></button>
+          <button class="secondary-button" data-close-dialog="not-required-review-dialog" type="button">今は対応不要にしない</button>
+        </div>
+      </div>
+    </dialog>
+
     <dialog id="completion-settings-dialog" class="modal wide-modal">
       <div class="modal-card">
         <header>

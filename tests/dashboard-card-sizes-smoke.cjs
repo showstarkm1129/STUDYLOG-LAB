@@ -162,7 +162,7 @@ let browser;
   assert.equal(await directCandidate.locator('[data-not-required-toggle]').count(), 1, 'candidate should be directly dismissible');
   assert.equal(await directCandidate.locator('a[target="_blank"]').count(), 1, 'candidate should link directly to the report');
   await directCandidate.locator('[data-manual-toggle]').click();
-  assert.equal(await page.locator(`[data-custom-card="next-candidates"] [data-report-key=${JSON.stringify(directCandidateKey)}]`).count(), 0, 'direct completion should remove the candidate');
+  assert.equal(await page.locator(`[data-custom-card="next-candidates"] [data-report-key=${JSON.stringify(directCandidateKey)}]`).and(page.locator('.is-manual')).count(), 1, 'direct completion should keep the candidate in place');
   await page.setViewportSize({ width: 390, height: 1000 });
   await page.evaluate(() => localStorage.setItem('test-empty-lists', '1'));
   await page.reload();
