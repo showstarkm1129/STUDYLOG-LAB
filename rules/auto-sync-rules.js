@@ -17,9 +17,10 @@
   const timestamp = (value) => Date.parse(value || "") || 0;
   const due = (value, interval, now) => now - timestamp(value) >= interval;
 
+  // 4月始まりの年度。端末のタイムゾーンによらず日本時間で決める（日本時間に夏時間は無い）。
   function currentAcademicYear(now = Date.now()) {
-    const date = new Date(now);
-    return date.getMonth() >= 3 ? date.getFullYear() : date.getFullYear() - 1;
+    const date = new Date(Number(now) + 9 * 60 * 60 * 1000);
+    return date.getUTCMonth() >= 3 ? date.getUTCFullYear() : date.getUTCFullYear() - 1;
   }
 
   function reportInterval(academicYear, pendingCount, currentYear) {

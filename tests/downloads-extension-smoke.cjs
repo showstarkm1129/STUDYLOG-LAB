@@ -6,7 +6,7 @@ const assert = require("node:assert/strict");
 const { chromium } = require("playwright");
 
 // 実際の Chromium に拡張機能を読み込み、background.js が chrome.downloads で保存できることを確かめる。
-// STUDYLOG_EXTENSION_ROOT を指定すると、配布用フォルダ（dist/studylog-bridge）で同じ確認を行う。
+// STUDYLOG_EXTENSION_ROOT を指定すると、配布用フォルダ（dist/studylog-lab）で同じ確認を行う。
 const root = path.resolve(process.env.STUDYLOG_EXTENSION_ROOT || path.resolve(__dirname, ".."));
 const work = fs.mkdtempSync(path.join(os.tmpdir(), "studylog-downloads-test-"));
 const downloadsDir = path.join(work, "Downloads");

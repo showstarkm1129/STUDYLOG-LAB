@@ -18,7 +18,7 @@
   </defs>
   <rect width="960" height="500" rx="24" fill="#f3f6f2"/>
   <g font-family="'Segoe UI','Yu Gothic',sans-serif" fill="#17251f">
-    <text x="40" y="48" font-size="13" font-weight="700" letter-spacing="3">STUDYLOG LAB · ICON CONCEPTS</text>
+    <text x="40" y="48" font-size="13" font-weight="700" letter-spacing="3">STUDYLOG-LAB · ICON CONCEPTS</text>
     <text x="40" y="87" font-size="25" font-weight="700">小さくても、学びの道具だと伝わるマーク。</text>
     <g fill="#fff" stroke="#dbe3dd"><rect x="30" y="116" width="290" height="348" rx="18"/><rect x="335" y="116" width="290" height="348" rx="18"/><rect x="640" y="116" width="290" height="348" rx="18"/></g>
     <use href="#book-check" x="123" y="147" width="104" height="104"/>

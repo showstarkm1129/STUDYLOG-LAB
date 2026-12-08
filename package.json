@@ -10,7 +10,8 @@
   "scripts": {
     "build": "node scripts/build-dist.cjs --no-zip",
     "package": "node scripts/build-dist.cjs",
-    "test:quiz-export": "node tests/quiz-export-browser-smoke.cjs",
+    "test:quiz-export": "node tests/sheet-rules-smoke.cjs && node tests/quiz-export-browser-smoke.cjs && node tests/quiz-bulk-export-browser-smoke.cjs",
+    "test:quiz-assist": "node tests/quiz-assist-browser-smoke.cjs && node tests/quiz-assist-extension-smoke.cjs",
     "test:mail": "node tests/mail-browser-smoke.cjs",
     "test:calendar-course": "node tests/calendar-course-browser-smoke.cjs && node tests/timetable-lesson-browser-smoke.cjs",
     "test:course-sections": "node tests/course-sections-browser-smoke.cjs",
@@ -20,21 +21,22 @@
     "test:bulk-download": "node tests/bulk-download-browser-smoke.cjs && node tests/downloads-extension-smoke.cjs",
     "test:report-feedback": "node tests/report-feedback-rules-smoke.cjs && node tests/report-feedback-browser-smoke.cjs && node tests/report-feedback-dashboard-smoke.cjs",
     "test:collect-merge": "node tests/collect-merge-browser-smoke.cjs",
-    "test": "node tests/quiz-export-browser-smoke.cjs && node tests/collect-merge-browser-smoke.cjs && node tests/mail-browser-smoke.cjs && node tests/calendar-course-browser-smoke.cjs && node tests/timetable-lesson-browser-smoke.cjs && node tests/attendance-watch-background-smoke.cjs && node tests/attendance-watch-extension-smoke.cjs && node tests/past-courses-browser-smoke.cjs && node tests/bulk-download-browser-smoke.cjs && node tests/downloads-extension-smoke.cjs && node tests/iportal-smoke.cjs && node tests/iportal-inline-browser-smoke.cjs && node tests/quick-memo-browser-smoke.cjs && node tests/date-rules-smoke.cjs && node tests/date-browser-smoke.cjs && node tests/attendance-rules-smoke.cjs && node tests/attendance-watch-rules-smoke.cjs && node tests/ms-signin-rules-smoke.cjs && node tests/slack-link-rules-smoke.cjs && node tests/discord-webhook-rules-smoke.cjs && node tests/auto-sync-rules-smoke.cjs && node tests/background-smoke.cjs && node tests/dashboard-custom-pages-smoke.cjs && node tests/dashboard-task-groups-smoke.cjs && node tests/dashboard-lessons-smoke.cjs && node tests/dashboard-icons-smoke.cjs && node tests/dashboard-layout-smoke.cjs && node tests/dashboard-card-sizes-smoke.cjs && node tests/digest-rules-smoke.cjs && node tests/task-rules-smoke.cjs && node tests/report-feedback-rules-smoke.cjs && node tests/report-feedback-browser-smoke.cjs && node tests/report-feedback-dashboard-smoke.cjs && node tests/attendance-dialog-smoke.cjs && node tests/auto-sync-browser-smoke.cjs && node tests/next-course-browser-smoke.cjs && node tests/course-sections-browser-smoke.cjs && node tests/attendance-watch-browser-smoke.cjs && node tests/ms-signin-browser-smoke.cjs && node tests/connections-browser-smoke.cjs && node tests/backup-rules-smoke.cjs && node tests/backup-dashboard-smoke.cjs",
+    "test": "node tests/sheet-rules-smoke.cjs && node tests/quiz-export-browser-smoke.cjs && node tests/quiz-bulk-export-browser-smoke.cjs && node tests/quiz-assist-browser-smoke.cjs && node tests/quiz-assist-extension-smoke.cjs && node tests/collect-merge-browser-smoke.cjs && node tests/mail-browser-smoke.cjs && node tests/calendar-course-browser-smoke.cjs && node tests/timetable-lesson-browser-smoke.cjs && node tests/attendance-watch-background-smoke.cjs && node tests/attendance-watch-extension-smoke.cjs && node tests/past-courses-browser-smoke.cjs && node tests/bulk-download-browser-smoke.cjs && node tests/downloads-extension-smoke.cjs && node tests/iportal-smoke.cjs && node tests/iportal-inline-browser-smoke.cjs && node tests/quick-memo-browser-smoke.cjs && node tests/date-rules-smoke.cjs && node tests/date-browser-smoke.cjs && node tests/attendance-rules-smoke.cjs && node tests/attendance-watch-rules-smoke.cjs && node tests/ms-signin-rules-smoke.cjs && node tests/slack-link-rules-smoke.cjs && node tests/discord-webhook-rules-smoke.cjs && node tests/auto-sync-rules-smoke.cjs && node tests/background-smoke.cjs && node tests/dashboard-custom-pages-smoke.cjs && node tests/dashboard-task-groups-smoke.cjs && node tests/dashboard-lessons-smoke.cjs && node tests/dashboard-icons-smoke.cjs && node tests/dashboard-layout-smoke.cjs && node tests/dashboard-card-sizes-smoke.cjs && node tests/digest-rules-smoke.cjs && node tests/task-rules-smoke.cjs && node tests/report-feedback-rules-smoke.cjs && node tests/report-feedback-browser-smoke.cjs && node tests/report-feedback-dashboard-smoke.cjs && node tests/attendance-dialog-smoke.cjs && node tests/auto-sync-browser-smoke.cjs && node tests/academic-year-rollover-browser-smoke.cjs && node tests/next-course-browser-smoke.cjs && node tests/dashboard-next-course-smoke.cjs && node tests/course-sections-browser-smoke.cjs && node tests/attendance-watch-browser-smoke.cjs && node tests/ms-signin-browser-smoke.cjs && node tests/connections-browser-smoke.cjs && node tests/backup-rules-smoke.cjs && node tests/backup-dashboard-smoke.cjs && node tests/notices-extension-smoke.cjs",
+    "test:notices": "node tests/notices-extension-smoke.cjs",
     "test:backup": "node tests/backup-rules-smoke.cjs && node tests/backup-dashboard-smoke.cjs"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/showstarkm1129/sutarogu.git"
+    "url": "git+https://github.com/showstarkm1129/STUDYLOG-LAB.git"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "type": "commonjs",
   "bugs": {
-    "url": "https://github.com/showstarkm1129/sutarogu/issues"
+    "url": "https://github.com/showstarkm1129/STUDYLOG-LAB/issues"
   },
-  "homepage": "https://github.com/showstarkm1129/sutarogu#readme",
+  "homepage": "https://github.com/showstarkm1129/STUDYLOG-LAB#readme",
   "devDependencies": {
     "@playwright/test": "^1.62.1",
     "@types/node": "^26.2.0"

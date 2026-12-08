@@ -4,15 +4,20 @@
   // Microsoft のサインイン中に差し込まれる「アカウントをセキュリティ保護しましょう」を、
   // Microsoft 自身が用意した「今はスキップ」リンクを押して閉じる。
   // 認証情報には一切触れず、押すのは判定済みのスキップ操作だけに限る。
+  // スタログから始まったサインインだと確かめられたタブでだけ動く。確かめられなければ何もしない。
 
   const rules = globalThis.StudylogMsSigninRules;
   if (!rules) return;
 
   const SETTINGS_KEY = "studylogMsSigninV1";
-  const MARK_KEY = "studylogMsSigninSeenV1";
+  // 以前の版が全タブ共通で残していた印。今は使わないので消す。
+  const LEGACY_MARK_KEY = "studylogMsSigninSeenV1";
+  // サインイン側（login.microsoftonline.com など）でタブごとに持つ「スタログから来た」印。
+  const ENTRY_KEY = "studylogMsSigninEntryV1";
+  // スタログから入ってから中断画面が出るまでの猶予。パスワード入力などに十分な長さにする。
+  const ENTRY_TTL_MS = 15 * 60 * 1000;
+  const MARK_MESSAGE = "studylog-bridge:ms-signin-mark";
   const DEFAULTS = Object.freeze({ skipSecurityInfo: true, advanceProofUp: true, keepSignedIn: false });
-  // 中断画面を見てから登録画面に着くまでの猶予。これを過ぎたら自分で設定しに来たとみなす。
-  const MARK_TTL_MS = 2 * 60 * 1000;
   const LOG = "[studylog:ms-signin]";
   const SELECTOR = 'a, button, input[type="button"], input[type="submit"], [role="button"], [role="link"]';
   const WATCH_MS = 30 * 1000;
@@ -26,7 +31,7 @@
   let deadline = Date.now() + WATCH_MS;
   let observer = null;
   let timer = 0;
-  let recentInterrupt = false;
+  let studylog = false;
   let marked = false;
 
   function visible(element) {
@@ -52,23 +57,83 @@
     }));
   }
 
-  // 登録画面側の content script に「サインインから飛ばされてきた」ことを伝える。
+  function sendMark(action) {
+    return new Promise((resolve) => {
+      try {
+        chrome.runtime.sendMessage({ type: MARK_MESSAGE, action }, (response) => {
+          void chrome.runtime.lastError;
+          resolve(response?.marked === true);
+        });
+      } catch {
+        resolve(false);
+      }
+    });
+  }
+
+  // 同じタブの登録画面に「スタログのサインインから飛ばされてきた」ことを伝える。
   function markInterrupt() {
     if (marked) return;
     marked = true;
-    try {
-      chrome.storage.local.set({ [MARK_KEY]: { at: Date.now() } });
-    } catch {
-      // 印が残せなくても referrer で判定できる場合がある。
-    }
+    sendMark("set");
   }
 
   function clearInterruptMark() {
+    sendMark("clear");
+  }
+
+  function base64ToBytes(value) {
+    const binary = atob(String(value).replace(/-/g, "+").replace(/_/g, "/").replace(/\s+/g, ""));
+    return Uint8Array.from(binary, (char) => char.charCodeAt(0));
+  }
+
+  // Redirect binding の SAMLRequest は deflate してから base64 にしてある。要求元を取り出す。
+  async function issuerFromUrl(url) {
+    const encoded = rules.samlRequestOf(url);
+    if (!encoded) return null;
     try {
-      chrome.storage.local.remove(MARK_KEY);
+      const bytes = base64ToBytes(encoded);
+      let xml = "";
+      try {
+        const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+        xml = await new Response(stream).text();
+      } catch {
+        // POST binding で来た値は圧縮されていない。
+        xml = new TextDecoder().decode(bytes);
+      }
+      return rules.samlIssuer(xml) || null;
     } catch {
-      // 消せなくても TTL で失効する。
+      return null;
     }
+  }
+
+  function readEntry() {
+    try {
+      const at = Number(JSON.parse(sessionStorage.getItem(ENTRY_KEY) || "null")?.at) || 0;
+      return at > 0 && Date.now() - at < ENTRY_TTL_MS;
+    } catch {
+      return false;
+    }
+  }
+
+  function writeEntry(signal) {
+    try {
+      if (signal === "studylog") sessionStorage.setItem(ENTRY_KEY, JSON.stringify({ at: Date.now() }));
+      else if (signal === "other") sessionStorage.removeItem(ENTRY_KEY);
+    } catch {
+      // 印が残せなければ、この先の画面では何もしないだけ。
+    }
+  }
+
+  // このタブのサインインがスタログから始まったかどうかを決める。
+  async function resolveStudylog() {
+    const kind = rules.hostKind(location.hostname.toLowerCase());
+    if (kind === "interrupt") {
+      const signal = rules.entrySignal({ url: location.href, referrer: document.referrer, issuer: await issuerFromUrl(location.href) });
+      writeEntry(signal);
+      return readEntry();
+    }
+    if (kind === "registration") return sendMark("check");
+    return false;
   }
 
   function remember(entry) {
@@ -95,9 +160,8 @@
 
     const state = rules.assess({
       url: location.href,
-      referrer: document.referrer,
       text: document.body.innerText || document.body.textContent || "",
-      recentInterrupt
+      studylog
     });
 
     if (state.screen === "security-info" && settings.skipSecurityInfo) {
@@ -141,18 +205,31 @@
     timer = setInterval(tick, 500);
   }
 
-  function boot() {
+  function loadSettings() {
+    return new Promise((resolve) => {
+      try {
+        chrome.storage.local.get([SETTINGS_KEY], (stored) => resolve({ ...DEFAULTS, ...(stored?.[SETTINGS_KEY] || {}) }));
+      } catch {
+        resolve({ ...DEFAULTS });
+      }
+    });
+  }
+
+  async function boot() {
     try {
-      chrome.storage.local.get([SETTINGS_KEY, MARK_KEY], (stored) => {
-        settings = { ...DEFAULTS, ...(stored?.[SETTINGS_KEY] || {}) };
-        const seenAt = Number(stored?.[MARK_KEY]?.at) || 0;
-        recentInterrupt = seenAt > 0 && Date.now() - seenAt < MARK_TTL_MS;
-        if (!settings.skipSecurityInfo && !settings.keepSignedIn) return;
-        start();
-      });
+      chrome.storage.local.remove(LEGACY_MARK_KEY);
     } catch {
-      start();
+      // 古い印が残っていても、今は読まないので影響はない。
     }
+    // 入口の判断は設定に関係なく毎回行い、スタログ以外のサインインでは印を消しておく。
+    const [loaded, fromStudylog] = await Promise.all([loadSettings(), resolveStudylog()]);
+    settings = loaded;
+    studylog = fromStudylog;
+    if (!studylog) return;
+    if (!settings.skipSecurityInfo && !settings.keepSignedIn) return;
+    // 待っている間に読み込みが進んでいても、見張り期間は判断が付いた時点から数える。
+    deadline = Date.now() + WATCH_MS;
+    start();
   }
 
   if (document.readyState === "loading") {

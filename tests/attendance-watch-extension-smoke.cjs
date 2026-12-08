@@ -6,7 +6,7 @@ const https = require("node:https");
 const { execFileSync } = require("node:child_process");
 const { chromium } = require("playwright");
 
-// STUDYLOG_EXTENSION_ROOT を指定すると、配布用フォルダ（dist/studylog-bridge）で同じ確認を行う。
+// STUDYLOG_EXTENSION_ROOT を指定すると、配布用フォルダ（dist/studylog-lab）で同じ確認を行う。
 const root = path.resolve(process.env.STUDYLOG_EXTENSION_ROOT || path.resolve(__dirname, ".."));
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), "studylog-attendance-test-"));
 const origin = "https://portal.iwasaki.ac.jp";
