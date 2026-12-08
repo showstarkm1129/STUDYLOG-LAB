@@ -34,6 +34,7 @@ let browser;
   }, snapshot);
   const url = `http://127.0.0.1:${server.address().port}/dashboard.html?now=2026-09-24T08:00:00`;
   await page.goto(url);
+  await page.click("#open-settings-menu");
   await page.click('#add-custom-page');
   await page.fill('#page-settings-name', 'サイズ検証');
   await page.click('#page-settings-form button[type="submit"]');

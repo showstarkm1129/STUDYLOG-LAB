@@ -146,6 +146,7 @@ function installMocks({ extensionId, webhook, clientId }) {
     page.on("console", (message) => { if (message.type() === "error") errors.push(message.text()); });
     await page.addInitScript(installMocks, { extensionId: EXTENSION_ID, webhook: WEBHOOK, clientId: CLIENT_ID });
     await page.goto(`http://127.0.0.1:${port}/dashboard.html`, { waitUntil: "networkidle" });
+    await page.click("#open-settings-menu");
     await page.click("#open-attendance-watch-dialog");
     await page.waitForSelector("#attendance-watch-dialog[open]");
 
@@ -313,6 +314,7 @@ function installMocks({ extensionId, webhook, clientId }) {
     // 出席確認とは関係なく、サイドバーからも同じ画面に入れる。
     await page.click("#connection-dialog [data-close-dialog]");
     await page.click("#attendance-watch-dialog [data-close-dialog]");
+    await page.click("#open-settings-menu");
     await page.click("#open-connection-dialog");
     await page.waitForSelector("#connection-dialog[open]");
     assert.equal(await page.locator("#connection-dialog .connection-card[data-service='slack']").count(), 1);

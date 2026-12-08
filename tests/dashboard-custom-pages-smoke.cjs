@@ -78,6 +78,7 @@ let browser;
   await page.click('[data-close-dialog="course-dialog"]');
 
   await page.click('[data-view="home"]');
+  await page.click("#open-settings-menu");
   await page.click("#add-custom-page");
   await page.click('[data-icon-choice="tasks"]');
   await page.fill("#page-settings-name", "今日やること");
@@ -103,12 +104,15 @@ let browser;
   await page.dragAndDrop('[data-custom-card="next-course"]', ".custom-grid", { targetPosition: { x: 500, y: 720 } });
   await page.waitForFunction(() => Number(document.querySelector('[data-custom-card="next-course"]')?.style.gridRowStart) >= 3);
 
+  await page.click("#open-settings-menu");
   await page.click("#add-custom-page");
   await page.click('[data-icon-choice="attendance"]');
   await page.fill("#page-settings-name", "出席管理");
   await page.click('#page-settings-form button[type="submit"]');
   await page.waitForSelector(".custom-page-empty");
   assert.equal(await page.locator(".nav-item").count(), 6, "multiple custom pages should be supported");
+  assert.equal(await page.locator("#open-more-pages").isHidden(), true, "six pages fit in the icon rail without the overflow button");
+  assert.equal(await page.locator("#settings-menu").isHidden(), true, "the settings menu should close after choosing an item");
   const secondCustomId = await page.locator(".nav-entry.is-active").getAttribute("data-page-entry");
 
   if (!await page.locator("[data-open-card-catalog]").count()) await page.click("[data-toggle-layout-edit]");
@@ -143,6 +147,7 @@ let browser;
   assert(simulatorBounds.simulatorBottom <= simulatorBounds.contentBottom, `small simulator must not overflow below its content area: ${JSON.stringify(simulatorBounds)}`);
   assert(simulatorBounds.simulatorLeft >= simulatorBounds.contentLeft && simulatorBounds.simulatorRight <= simulatorBounds.contentRight, `small simulator must stay within the card content width: ${JSON.stringify(simulatorBounds)}`);
 
+  await page.click("#open-settings-menu");
   await page.click("#organize-pages");
   assert.equal(await page.locator("[data-page-shift]").count(), 0, "pages are reordered by drag and drop only");
   const firstEntryId = await page.locator("[data-page-entry]").first().getAttribute("data-page-entry");
@@ -162,7 +167,7 @@ let browser;
   await page.click(`[data-page-entry="${firstCustomId}"] [data-edit-custom-page]`);
   assert.equal(await page.locator("#page-settings-id").inputValue(), firstCustomId, "the organize edit button should open that page's settings");
   await page.click('[data-close-dialog="page-settings-dialog"]');
-  await page.click("#organize-pages");
+  await page.click("#finish-organize-pages");
 
   await page.reload({ waitUntil: "networkidle" });
   await page.waitForSelector('[data-custom-card="next-course"]');
@@ -178,6 +183,7 @@ let browser;
   await page.waitForFunction(() => document.querySelector(".page-header h1")?.textContent.includes("学習チェック"));
 
   const downloadPromise = page.waitForEvent("download");
+  await page.click("#open-settings-menu");
   await page.click("#open-data-dialog");
   await page.click(".legacy-json summary");
   await page.click("#json-export");
@@ -198,6 +204,7 @@ let browser;
   await page.waitForFunction(() => document.querySelectorAll(".nav-item").length === 5);
 
   // 整理モードの削除ボタン: キャンセルでは消えず、確定すると開始ページも標準ページへ戻る。
+  await page.click("#open-settings-menu");
   await page.click("#organize-pages");
   page.once("dialog", (dialog) => dialog.dismiss());
   await page.click(`[data-page-entry="${firstCustomId}"] [data-delete-custom-page]`);
@@ -206,6 +213,29 @@ let browser;
   await page.click(`[data-page-entry="${firstCustomId}"] [data-delete-custom-page]`);
   await page.waitForFunction(() => document.querySelectorAll(".nav-item").length === 4);
   assert.equal(await page.locator('[data-page-entry="home"] [data-set-start-page]').getAttribute("aria-pressed"), "true", "deleting the start page should fall back to home");
+  await page.click("#finish-organize-pages");
+
+  // 縦帯に入りきらないページは「…」の中に入り、整理中はすべてのページを名前つきで並べる。
+  for (const name of ["予定", "復習", "試験"]) {
+    await page.click("#open-settings-menu");
+    await page.click("#add-custom-page");
+    await page.fill("#page-settings-name", name);
+    await page.click('#page-settings-form button[type="submit"]');
+    await page.waitForFunction((title) => document.querySelector(".page-header h1")?.textContent.includes(title), name);
+  }
+  assert.equal(await page.locator(".nav-item").count(), 6, "the icon rail should show at most six pages");
+  assert.equal(await page.locator("#open-more-pages").isVisible(), true, "the overflow button should appear for the seventh page");
+  assert.equal(await page.locator("#open-more-pages").evaluate((button) => button.classList.contains("is-active")), true, "the overflow button should mark the open page inside it");
+  await page.click('[data-view="home"]');
+  await page.click("#open-more-pages");
+  await page.click('#more-pages-menu [role="menuitem"]');
+  assert.match(await page.locator(".page-header h1").innerText(), /試験/, "choosing a page from the overflow menu should open it");
+  assert.equal(await page.locator("#more-pages-menu").isHidden(), true);
+  await page.click("#open-settings-menu");
+  await page.click("#organize-pages");
+  assert.equal(await page.locator(".nav-item").count(), 7, "organizing should list every page");
+  assert.equal(await page.locator("#open-more-pages").isHidden(), true);
+  await page.click("#finish-organize-pages");
 
   assert.deepEqual(errors, [], `browser errors:\n${errors.join("\n")}`);
   await browser.close();
