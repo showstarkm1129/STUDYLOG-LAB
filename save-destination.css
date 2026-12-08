@@ -1,0 +1,23 @@
+/* 保存先の2択（Chromeのダウンロード／保存先を指定）。色は置き先の画面が --destination-* で合わせる。 */
+.studylog-destination { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; width: 100%; min-width: 0; text-align: left; }
+.studylog-destination .studylog-destination-row { display: flex; align-items: center; gap: 10px; min-width: 0; margin: 0; }
+.studylog-destination label.studylog-destination-option {
+  display: flex; flex: 1 1 0; align-items: center; gap: 8px; min-width: 0; margin: 0; padding: 8px 10px; overflow: hidden; white-space: nowrap; cursor: pointer;
+  border: 1px solid var(--destination-line, #c9d3cc); border-radius: var(--destination-radius, 7px); background: var(--destination-bg, transparent); font-weight: 600;
+}
+.studylog-destination label.studylog-destination-option:has(input:checked) { border-color: var(--destination-active-line, #176b4d); background: var(--destination-active-bg, #eef5f0); }
+.studylog-destination label.studylog-destination-option:has(input:disabled) { opacity: .55; cursor: default; }
+.studylog-destination .studylog-destination-option input { flex: 0 0 auto; width: 16px; height: 16px; margin: 0; accent-color: var(--destination-accent, #176b4d); }
+.studylog-destination .studylog-destination-option svg { flex: 0 0 auto; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
+.studylog-destination .studylog-destination-option span { overflow: hidden; text-overflow: ellipsis; }
+.studylog-destination button {
+  flex: 0 0 auto; width: 9.5em; margin: 0; padding: 7px 8px; cursor: pointer;
+  border: 1px solid var(--destination-line, #c9d3cc); border-radius: var(--destination-radius, 7px); background: transparent; color: inherit; font: 600 12px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+.studylog-destination button:disabled { opacity: .5; cursor: default; }
+.studylog-destination small { display: block; font-size: 12px; }
+.studylog-destination small:empty { display: none; }
+@media (max-width: 600px) {
+  .studylog-destination label.studylog-destination-option { gap: 6px; padding-inline: 8px; font-size: 12px; }
+  .studylog-destination button { width: 7.5em; padding-inline: 4px; font-size: 11px; }
+}
