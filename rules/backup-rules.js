@@ -23,7 +23,8 @@
     "studylogSavePermissionV1",
     "studylogBridgeStatusRefreshV1",
     "studylogQuizTraceV1",
-    "studylogBridgeDebug"
+    "studylogBridgeDebug",
+    "studylogNoticesCacheV1"
   ]);
 
   const CATEGORIES = Object.freeze([
@@ -33,7 +34,7 @@
     { id: "feedback", label: "先生からの返信", description: "取得済みの返信と既読の記録", keys: ["studylogReportFeedbackV1", "studylogReportFeedbackReadV1"], defaultSelected: true },
     { id: "attendance", label: "出席確認の見張りの記録", description: "確認の履歴と、受付状態の基準", keys: ["studylogAttendanceWatchStateV1"], defaultSelected: true },
     { id: "tools", label: "その他の機能の設定", description: "一括ダウンロードの保存先、Microsoft サインインの自動スキップ", keys: ["studylogDownloadSettingsV1", "studylogMsSigninV1"], defaultSelected: true },
-    { id: "other", label: "分類外のデータ", description: "上のどれにも当てはまらない Studylog のデータ", defaultSelected: true },
+    { id: "other", label: "分類外のデータ", description: "上のどれにも当てはまらない STUDYLOG-LAB のデータ", defaultSelected: true },
     { id: "connections", label: "Slack・Discord の連携情報", description: "通知の送り先（Webhook URL）と Slack のアクセストークン", sensitive: true, defaultSelected: false }
   ]);
   const CATEGORY_IDS = CATEGORIES.map((category) => category.id);
@@ -176,7 +177,7 @@
       try { parsed = JSON.parse(input); }
       catch { return { ok: false, message: "JSONとして読めません" }; }
     }
-    if (!isBackup(parsed)) return { ok: false, message: "Studylog のバックアップファイルではありません" };
+    if (!isBackup(parsed)) return { ok: false, message: "STUDYLOG-LAB のバックアップファイルではありません" };
     const version = Number(parsed.formatVersion);
     if (!Number.isInteger(version) || version < 1) return { ok: false, message: "バックアップの形式の版が読めません" };
     if (version > FORMAT_VERSION) return { ok: false, message: "新しい版の拡張機能で作られたファイルです。拡張機能を更新してから読み込んでください" };
@@ -268,7 +269,7 @@
   function fileName(now = Date.now()) {
     const date = new Date(now);
     const pad = (value) => String(value).padStart(2, "0");
-    return `studylog-backup-${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}.json`;
+    return `studylog-lab-backup-${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}.json`;
   }
 
   globalThis.StudylogBackupRules = Object.freeze({

@@ -2,6 +2,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const assert = require("node:assert/strict");
 const { chromium } = require("playwright");
+const { readXlsx, fromDataUrl } = require("./xlsx-read.cjs");
 const root = path.resolve(__dirname, "..");
 const manifest = JSON.parse(fs.readFileSync(path.join(root, "manifest.json"), "utf8"));
 const scripts = manifest.content_scripts[0].js;
@@ -49,8 +50,8 @@ const questionFixture = `<!doctype html><html><head><meta charset="utf-8"><title
   <script>function loadQuestions(){return glexa.ajax({action:'plugin_quiz_student_ajax_page_question_list',params:{quiz_id:998,page_number:1,content_id:997,plugin_id:999},element:'#div-questions'});}</script>
   ${scripts.slice(0, scripts.indexOf("content.js") + 1).map(file => `<script src="/${file}"></script>`).join("")}</body></html>`;
 
-// 実際にCSVを読み戻して、引用符やセル内改行が列を壊さないことを確認する。
-function parseCsv(text) {
+// 実際にCSV・TSVを読み戻して、引用符やセル内改行が列を壊さないことを確認する。
+function parseCsv(text, delimiter = ",") {
   const rows = [];
   let row = [], value = "", quoted = false;
   for (let i = 0; i < text.length; i++) {
@@ -58,14 +59,15 @@ function parseCsv(text) {
     if (char === '"') {
       if (quoted && text[i + 1] === '"') { value += '"'; i++; }
       else quoted = !quoted;
-    } else if (char === "," && !quoted) { row.push(value); value = ""; }
-    else if (char === "\r" && text[i + 1] === "\n" && !quoted) {
-      row.push(value); rows.push(row); row = []; value = ""; i++;
+    } else if (char === delimiter && !quoted) { row.push(value); value = ""; }
+    else if ((char === "\n" || (char === "\r" && text[i + 1] === "\n")) && !quoted) {
+      row.push(value); rows.push(row); row = []; value = ""; if (char === "\r") i++;
     } else value += char;
   }
   assert(!quoted);
   return rows;
 }
+const parseTsv = text => parseCsv(text, "\t");
 
 (async () => {
   const browser = await chromium.launch({ headless: true });
@@ -88,7 +90,9 @@ function parseCsv(text) {
         window.__downloads.push(message);
         if (window.__writeFail) return { ok: false, error: "ダウンロードフォルダーに書き込めません。Chromeの「ダウンロード」の保存先を確認してください。" };
         const directory = window.StudylogDownloadRules.joinPath(message.directory);
-        const text = decodeURIComponent(message.url.slice(message.url.indexOf(",") + 1));
+        // .xlsx は base64 のまま残し、テスト側で開く。
+        const comma = message.url.indexOf(",");
+        const text = message.url.slice(0, comma).endsWith(";base64") ? message.url : decodeURIComponent(message.url.slice(comma + 1));
         window.__bom = text.charCodeAt(0) === 0xfeff;
         const dot = message.filename.lastIndexOf(".");
         let name = message.filename;
@@ -96,10 +100,17 @@ function parseCsv(text) {
         window.__files[[directory, name].filter(Boolean).join("/")] = window.__bom ? text.slice(1) : text;
         return { ok: true, id: window.__downloads.length, filename: name };
       };
-      Object.defineProperty(navigator, "clipboard", { value: { async writeText(csv) {
-        if (window.__copyFail) throw new DOMException("denied", "NotAllowedError");
-        window.__copied = csv;
-      } } });
+      Object.defineProperty(navigator, "clipboard", { value: {
+        async writeText(text) {
+          if (window.__copyFail) throw new DOMException("denied", "NotAllowedError");
+          window.__copied = text;
+        },
+        async write([item]) {
+          if (window.__copyFail) throw new DOMException("denied", "NotAllowedError");
+          window.__copied = await (await item.getType("text/plain")).text();
+          window.__copiedHtml = await (await item.getType("text/html")).text();
+        }
+      } });
     });
     await page.route("https://portal.iwasaki.ac.jp/**", route => {
       const url = new URL(route.request().url());
@@ -115,7 +126,7 @@ function parseCsv(text) {
       return route.fulfill({ contentType: "text/html", body: fixture });
     });
     await page.goto("https://portal.iwasaki.ac.jp/lms/plugin/quiz/view/78596");
-    const button = page.getByRole("button", { name: "CSV保存", exact: true });
+    const button = page.getByRole("button", { name: "CSV・Excel保存", exact: true });
     const dialog = page.getByRole("dialog");
     const assertButtonPosition = async () => {
       const bounds = await button.evaluate(el => {
@@ -163,7 +174,7 @@ function parseCsv(text) {
     await button.click();
     await assertDialogLayout();
     assert(await page.getByLabel("全ページを選択").isChecked());
-    assert(await page.getByLabel("ダウンロードに保存", { exact: true }).isChecked());
+    assert(await page.getByLabel("CSVで保存", { exact: true }).isChecked());
     assert.equal(await dialog.locator("[data-page]:checked").count(), 2);
     assert.match(await dialog.locator("[data-hint]").innerText(), /「ダウンロード」に保存します/);
     await page.getByRole("button", { name: "CSVを保存", exact: true }).click();
@@ -182,24 +193,37 @@ function parseCsv(text) {
     await page.getByRole("button", { name: "CSVを保存", exact: true }).click();
     await page.getByRole("status").filter({ hasText: "ダウンロード / ダイジェスト04_解答 (2).csv" }).waitFor();
 
-    await page.getByLabel("CSVをコピー", { exact: true }).check();
-    await page.getByRole("button", { name: "CSVをコピー", exact: true }).click();
+    // Excel 形式で保存すると、同じ表を「解答」シートに持つ .xlsx になる。
+    await page.getByLabel("Excel（.xlsx）で保存", { exact: true }).check();
+    assert.match(await dialog.locator("[data-hint]").innerText(), /Googleスプレッドシートで開けます/);
+    await page.getByRole("button", { name: "Excelで保存", exact: true }).click();
+    await page.getByRole("status").filter({ hasText: "ダウンロード / ダイジェスト04_解答.xlsx" }).waitFor();
+    const savedXlsx = await page.evaluate(() => window.__files["ダイジェスト04_解答.xlsx"]);
+    assert(savedXlsx.startsWith("data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64,"));
+    const book = readXlsx(fromDataUrl(savedXlsx));
+    assert.deepEqual(book.names, ["解答"]);
+    assert.deepEqual(book.sheets[0], rows);
+
+    await page.getByLabel("表をコピー", { exact: true }).check();
+    await page.getByRole("button", { name: "表をコピー", exact: true }).click();
     await page.getByRole("status").filter({ hasText: "コピーしました" }).waitFor();
-    assert.equal(await page.evaluate(() => window.__copied), fullCsv);
+    assert.deepEqual(parseTsv(await page.evaluate(() => window.__copied)), rows, "copy as tab-separated text so spreadsheets split columns");
+    const copiedHtml = await page.evaluate(() => window.__copiedHtml);
+    assert.match(copiedHtml, /<td style="mso-number-format:'\\@'">問題, &quot;引用&quot;<br>次の行<\/td>/, "copy an HTML table that keeps line breaks in cells");
     await page.getByLabel("ページ 1", { exact: true }).uncheck();
     assert(await page.getByLabel("全ページを選択").evaluate(el => el.indeterminate));
-    await page.getByRole("button", { name: "CSVをコピー", exact: true }).click();
+    await page.getByRole("button", { name: "表をコピー", exact: true }).click();
     await page.getByRole("status").filter({ hasText: "コピーしました" }).waitFor();
-    assert.deepEqual(parseCsv(await page.evaluate(() => window.__copied)), [rows[0], rows[3], rows[4]]);
+    assert.deepEqual(parseTsv(await page.evaluate(() => window.__copied)), [rows[0], rows[3], rows[4]]);
     await page.getByLabel("ページ 2", { exact: true }).uncheck();
-    assert(await page.getByRole("button", { name: "CSVをコピー", exact: true }).isDisabled());
+    assert(await page.getByRole("button", { name: "表をコピー", exact: true }).isDisabled());
     await page.getByLabel("全ページを選択").check();
 
     await page.evaluate(() => { window.__copyFail = true; });
-    await page.getByRole("button", { name: "CSVをコピー", exact: true }).click();
-    await page.getByLabel("CSV文字列").waitFor();
-    assert.equal(await page.getByLabel("CSV文字列").inputValue(), fullCsv.replace(/\r\n/g, "\n"));
-    await page.getByLabel("ダウンロードに保存", { exact: true }).check();
+    await page.getByRole("button", { name: "表をコピー", exact: true }).click();
+    await page.getByLabel("コピーする表").waitFor();
+    assert.deepEqual(parseTsv(await page.getByLabel("コピーする表").inputValue()), rows);
+    await page.getByLabel("CSVで保存", { exact: true }).check();
     await page.evaluate(() => { window.__writeFail = true; });
     await page.getByRole("button", { name: "CSVを保存", exact: true }).click();
     await page.getByRole("status").filter({ hasText: "ダウンロードフォルダーに書き込めません" }).waitFor();
@@ -207,7 +231,7 @@ function parseCsv(text) {
     await page.getByRole("button", { name: "閉じる", exact: true }).click();
     await button.click();
     assert(await page.getByLabel("全ページを選択").isChecked(), "reset defaults on reopening");
-    assert(await page.getByLabel("ダウンロードに保存", { exact: true }).isChecked());
+    assert(await page.getByLabel("CSVで保存", { exact: true }).isChecked());
     if (process.env.QUIZ_EXPORT_SCREENSHOT) await page.screenshot({ path: process.env.QUIZ_EXPORT_SCREENSHOT });
     await page.setViewportSize({ width: 375, height: 700 });
     await assertDialogLayout();
@@ -262,33 +286,33 @@ function parseCsv(text) {
     await button.click();
     await assertDialogLayout();
     assert.equal(await dialog.locator("[data-page]:checked").count(), 2);
-    await page.getByLabel("CSVをコピー", { exact: true }).check();
-    await page.getByRole("button", { name: "CSVをコピー", exact: true }).click();
+    await page.getByLabel("表をコピー", { exact: true }).check();
+    await page.getByRole("button", { name: "表をコピー", exact: true }).click();
     await page.getByRole("status").filter({ hasText: "コピーしました" }).waitFor();
-    const resultRows = parseCsv(await page.evaluate(() => window.__copied));
+    const resultRows = parseTsv(await page.evaluate(() => window.__copied));
     assert.deepEqual(resultRows[0], rows[0]);
     assert.equal(resultRows.length, 5);
     assert.deepEqual(resultRows[1], ["1", "1", '問題, "引用"\n次の行', "A", "B", '説明, "引用"\n次の行\n続き']);
     assert.deepEqual(resultRows[2], ["1", "2", "問題2", "C", "", ""]);
     assert.deepEqual(resultRows[4], ["2", "3", "複数解答の問題", "E", "F", "解説4"]);
     await page.getByLabel("ページ 1", { exact: true }).uncheck();
-    await page.getByRole("button", { name: "CSVをコピー", exact: true }).click();
+    await page.getByRole("button", { name: "表をコピー", exact: true }).click();
     await page.getByRole("status").filter({ hasText: "コピーしました" }).waitFor();
-    assert.equal(parseCsv(await page.evaluate(() => window.__copied)).length, 3);
+    assert.equal(parseTsv(await page.evaluate(() => window.__copied)).length, 3);
 
     await page.goto("https://portal.iwasaki.ac.jp/lms/plugin/quiz/view/999?questions=1");
     const originalUrl = page.url();
     await button.click();
-    assert.equal(await dialog.locator("h2").innerText(), "問題をCSV保存");
+    assert.equal(await dialog.locator("h2").innerText(), "問題を保存");
     assert.equal(await dialog.locator("[data-page]:checked").count(), 3);
     assert.equal(questionRequests.length, 0, "opening export does not fetch additional questions");
     await page.getByLabel("全ページを選択").uncheck();
     await page.getByLabel("ページ 1", { exact: true }).check();
-    await page.getByLabel("CSVをコピー", { exact: true }).check();
-    await page.getByRole("button", { name: "CSVをコピー", exact: true }).click();
+    await page.getByLabel("表をコピー", { exact: true }).check();
+    await page.getByRole("button", { name: "表をコピー", exact: true }).click();
     await page.getByRole("status").filter({ hasText: "コピーしました" }).waitFor();
     const questionCsv = await page.evaluate(() => window.__copied);
-    const questionRows = parseCsv(questionCsv);
+    const questionRows = parseTsv(questionCsv);
     assert.equal(questionRows.length, 5);
     assert.equal(questionRequests.length, 0, "current-page export uses only the current DOM");
     assert.deepEqual(questionRows[0], ["ページ", "番号", "問題文", "回答群", "記述した解答"]);
@@ -302,7 +326,13 @@ function parseCsv(text) {
     assert.equal(await page.locator('[name="page_number"]').inputValue(), "2");
 
     await page.getByLabel("全ページを選択").check();
-    await page.getByLabel("ダウンロードに保存", { exact: true }).check();
+    await page.getByLabel("Excel（.xlsx）で保存", { exact: true }).check();
+    await page.getByRole("button", { name: "Excelで保存", exact: true }).click();
+    await page.getByRole("status").filter({ hasText: "練習クイズ_問題.xlsx" }).waitFor();
+    const questionBook = readXlsx(fromDataUrl(await page.evaluate(() => window.__files["練習クイズ_問題.xlsx"])));
+    assert.deepEqual(questionBook.names, ["問題"]);
+    assert.equal(questionBook.sheets[0].length, 13);
+    await page.getByLabel("CSVで保存", { exact: true }).check();
     await page.getByRole("button", { name: "CSVを保存", exact: true }).click();
     await page.getByRole("status").filter({ hasText: "保存しました" }).waitFor();
     const allQuestionCsv = await page.evaluate(() => window.__files["練習クイズ_問題.csv"]);
@@ -332,10 +362,10 @@ function parseCsv(text) {
     await page.getByRole("status").filter({ hasText: "ページ 3 の問題を取得できませんでした" }).waitFor();
     assert.equal(await page.evaluate(() => Object.keys(window.__files).length), savedFileCount, "never save incomplete CSV as an all-pages success");
     await page.getByLabel("ページ 3", { exact: true }).uncheck();
-    await page.getByLabel("CSVをコピー", { exact: true }).check();
-    await page.getByRole("button", { name: "CSVをコピー", exact: true }).click();
+    await page.getByLabel("表をコピー", { exact: true }).check();
+    await page.getByRole("button", { name: "表をコピー", exact: true }).click();
     await page.getByRole("status").filter({ hasText: "コピーしました" }).waitFor();
-    assert.equal(parseCsv(await page.evaluate(() => window.__copied)).length, 9);
+    assert.equal(parseTsv(await page.evaluate(() => window.__copied)).length, 9);
     await page.getByRole("button", { name: "閉じる", exact: true }).click();
     await page.evaluate(() => {
       [...document.scripts].find(script => script.textContent.includes("function loadQuestions"))?.remove();
@@ -348,13 +378,13 @@ function parseCsv(text) {
     failQuestionPage = "";
     wrongQuestionPage = "2";
     await button.click();
-    await page.getByLabel("CSVをコピー", { exact: true }).check();
-    await page.getByRole("button", { name: "CSVをコピー", exact: true }).click();
+    await page.getByLabel("表をコピー", { exact: true }).check();
+    await page.getByRole("button", { name: "表をコピー", exact: true }).click();
     await page.getByRole("status").filter({ hasText: "ページ 2 の問題を取得できませんでした" }).waitFor();
     assert.equal(await page.evaluate(() => window.__copied), undefined, "reject a response for a different page instead of duplicating current-page questions");
     assert.deepEqual(posts, [], "exporting does not submit answers or update results");
     assert.deepEqual(errors, []);
-    console.log("quiz CSV export browser smoke test: ok");
+    console.log("quiz export browser smoke test: ok");
   } finally {
     await browser.close();
   }

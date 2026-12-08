@@ -1,0 +1,11 @@
+{
+  "latestVersion": "1.7.2",
+  "downloadUrl": "https://github.com/showstarkm1129/STUDYLOG-LAB/releases/latest",
+  "notices": [
+    {
+      "id": "2026-12-02",
+      "title": "お知らせ機能を追加しました",
+      "body": "新しいバージョンや大事な変更があると、スタログやダッシュボードの右下でお知らせします。\n見逃したものは、ダッシュボード左下の「お知らせ」から読めます。"
+    }
+  ]
+}

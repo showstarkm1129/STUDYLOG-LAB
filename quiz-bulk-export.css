@@ -1,0 +1,39 @@
+/* ダッシュボードの「クイズの解答をまとめてCSV保存」。色はダッシュボードのテーマ変数に合わせる。 */
+#studylog-quiz-bulk-export {
+  box-sizing: border-box; width: min(720px, calc(100vw - 32px)); max-height: calc(100dvh - 40px);
+  margin: auto; padding: 0; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius);
+  background: var(--surface); color: var(--ink); box-shadow: var(--shadow); font-size: 13px; line-height: 1.6;
+}
+#studylog-quiz-bulk-export[open] { display: flex; flex-direction: column; }
+#studylog-quiz-bulk-export::backdrop { background: rgba(20, 22, 19, 0.45); }
+#studylog-quiz-bulk-export * { box-sizing: border-box; }
+#studylog-quiz-bulk-export header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; padding: 20px 24px 12px; border-bottom: 1px solid var(--line); }
+#studylog-quiz-bulk-export h2 { margin: 0; font-size: 18px; }
+#studylog-quiz-bulk-export header p { margin: 4px 0 0; color: var(--muted); font-size: 12px; }
+#studylog-quiz-bulk-export [data-close] { border: 0; background: transparent; color: var(--muted); font-size: 22px; line-height: 1; padding: 2px 6px; cursor: pointer; }
+#studylog-quiz-bulk-export .quiz-bulk-body { display: flex; flex-direction: column; gap: 12px; min-height: 0; flex: 1; overflow: auto; padding: 16px 24px; }
+#studylog-quiz-bulk-export .quiz-bulk-course { display: flex; align-items: center; gap: 10px; font-weight: 600; }
+#studylog-quiz-bulk-export select { min-width: 260px; max-width: 100%; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); font: inherit; }
+#studylog-quiz-bulk-export .quiz-bulk-list-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; }
+#studylog-quiz-bulk-export label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+#studylog-quiz-bulk-export input { margin: 0; accent-color: var(--brand); }
+#studylog-quiz-bulk-export .quiz-bulk-list { min-height: 120px; max-height: 360px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-soft); }
+#studylog-quiz-bulk-export .quiz-bulk-item { display: grid; grid-template-columns: auto 80px minmax(90px, 150px) minmax(0, 1fr) auto; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+#studylog-quiz-bulk-export .quiz-bulk-item:last-child { border-bottom: 0; }
+#studylog-quiz-bulk-export .quiz-bulk-item:hover:not(.is-disabled) { background: var(--surface-strong); }
+#studylog-quiz-bulk-export .quiz-bulk-item.is-disabled { cursor: default; color: var(--muted); }
+#studylog-quiz-bulk-export .quiz-bulk-lesson { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#studylog-quiz-bulk-export .quiz-bulk-date { font-variant-numeric: tabular-nums; white-space: nowrap; }
+#studylog-quiz-bulk-export .quiz-bulk-date.is-unknown { color: var(--muted); font-size: 11px; }
+#studylog-quiz-bulk-export .quiz-bulk-title { overflow-wrap: anywhere; }
+#studylog-quiz-bulk-export .quiz-bulk-meta { color: var(--muted); font-size: 11px; white-space: nowrap; }
+#studylog-quiz-bulk-export .is-error { color: var(--danger); }
+#studylog-quiz-bulk-export .quiz-bulk-empty { margin: 0; padding: 24px 12px; text-align: center; color: var(--muted); }
+#studylog-quiz-bulk-export fieldset { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 0; padding: 0; border: 0; }
+#studylog-quiz-bulk-export legend { width: 100%; margin-bottom: 6px; padding: 0; font-weight: 600; }
+#studylog-quiz-bulk-export .quiz-bulk-note { margin: 0; color: var(--muted); font-size: 12px; }
+#studylog-quiz-bulk-export footer { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 24px; border-top: 1px solid var(--line); }
+#studylog-quiz-bulk-export [data-count] { color: var(--muted); font-size: 12px; }
+#studylog-quiz-bulk-export button:disabled { opacity: 0.5; cursor: default; }
+#studylog-quiz-bulk-export .quiz-bulk-status { margin: 0; padding: 0 24px 16px; overflow-wrap: anywhere; }
+#studylog-quiz-bulk-export .quiz-bulk-status:empty { display: none; }

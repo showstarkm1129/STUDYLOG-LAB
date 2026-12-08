@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 拡張機能の配布用フォルダ dist/studylog-bridge/ と zip を作る。
+// 拡張機能の配布用フォルダ dist/studylog-lab/ と zip を作る。
 // manifest.json と拡張ページから参照をたどり、実際に使うファイルだけをコピーする。
 // 参照先が存在しない場合は失敗する。
 //
@@ -16,7 +16,7 @@ const { execFileSync } = require("child_process");
 
 const ROOT = path.resolve(__dirname, "..");
 const OUT_DIR = path.join(ROOT, "dist");
-const OUT = path.join(OUT_DIR, "studylog-bridge");
+const OUT = path.join(OUT_DIR, "studylog-lab");
 
 // manifest から参照されないが、拡張ページとして直接開くページ。
 const EXTRA_ENTRIES = ["iportal.html"];
@@ -147,11 +147,11 @@ function main() {
     fs.copyFileSync(path.join(ROOT, file), dest);
   }
   const total = files.reduce((sum, f) => sum + fs.statSync(path.join(ROOT, f)).size, 0);
-  console.log(`dist/studylog-bridge/ に ${files.length} ファイル (${(total / 1024).toFixed(0)} KB) をコピーしました。`);
+  console.log(`dist/studylog-lab/ に ${files.length} ファイル (${(total / 1024).toFixed(0)} KB) をコピーしました。`);
 
   if (!process.argv.includes("--no-zip")) {
     const { version } = JSON.parse(fs.readFileSync(path.join(ROOT, "manifest.json"), "utf8"));
-    const zip = path.join(OUT_DIR, `studylog-bridge-${version}.zip`);
+    const zip = path.join(OUT_DIR, `studylog-lab-${version}.zip`);
     fs.rmSync(zip, { force: true });
     if (process.platform === "win32") {
       // Git Bash の GNU tar は zip を作れないので、Windows 付属の bsdtar を明示して使う。

@@ -153,28 +153,55 @@
     return rows.length ? { rows } : null;
   }
 
-  function csvText(rows, headings = columns) {
-    return [headings, ...rows.map(row => row.values)]
-      .map(values => values.map(value => `"${value.replace(/"/g, '""')}"`).join(","))
-      .join("\r\n") + "\r\n";
+  const tableRows = (rows, headings) => [headings, ...rows.map(row => row.values)];
+
+  function csvText(table) {
+    return table.map(values => values.map(value => `"${value.replace(/"/g, '""')}"`).join(",")).join("\r\n") + "\r\n";
   }
+
+  // 保存の形式。copy はタブ区切り（とHTMLの表）でクリップボードへ入れ、表計算ソフトに貼り付けると列に分かれる。
+  const FORMATS = {
+    csv: { label: "CSVで保存", action: "CSVを保存", extension: "csv" },
+    xlsx: { label: "Excel（.xlsx）で保存", action: "Excelで保存", extension: "xlsx" },
+    copy: { label: "表をコピー", action: "表をコピー" }
+  };
 
   // Chromeのダウンロードフォルダーに保存する。配布物の一括保存でフォルダー名を決めていれば、その中に保存する。
   const Rules = globalThis.StudylogDownloadRules;
+  const Sheet = globalThis.StudylogSheetRules;
 
   async function baseFolder() {
     const stored = await chrome.storage.local.get(Rules.SETTINGS_KEY).catch(() => ({}));
     return Rules.folderOf(stored?.[Rules.SETTINGS_KEY]);
   }
 
-  async function writeCsv(title, csv, suffix = "解答") {
+  async function writeTable(title, table, format, suffix = "解答") {
     const base = (title.replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_").replace(/[. ]+$/g, "").slice(0, 100) || "Quiz") + `_${suffix}`;
     const directory = [await baseFolder()];
-    // 同名のCSVは上書きせず、連番で保存する（Chromeが「名前 (1).csv」にする）。
-    const result = await chrome.runtime.sendMessage({ type: "studylog-bridge:download", url: Rules.dataUrl(`\ufeff${csv}`, "text/csv"), directory, filename: `${base}.csv` });
+    const filename = `${base}.${FORMATS[format].extension}`;
+    // CSVはExcelで日本語を読めるようBOMを付ける。.xlsxはシート名を「解答」「問題」にする。
+    const url = format === "xlsx"
+      ? Sheet.xlsxDataUrl(await Sheet.xlsx([{ name: suffix, rows: table }]))
+      : Rules.dataUrl(`\ufeff${csvText(table)}`, "text/csv");
+    // 同名のファイルは上書きせず、連番で保存する（Chromeが「名前 (1).csv」にする）。
+    const result = await chrome.runtime.sendMessage({ type: "studylog-bridge:download", url, directory, filename });
     if (!result) throw Object.assign(new Error("拡張機能が応答しません。ページを再読み込みしてください。"), { name: "QuizDownloadError" });
-    if (!result.ok) throw Object.assign(new Error(result.error || "CSVを保存できませんでした。"), { name: "QuizDownloadError" });
-    return { name: result.filename || `${base}.csv`, path: ["ダウンロード", ...directory.filter(Boolean)].join(" / ") };
+    if (!result.ok) throw Object.assign(new Error(result.error || "ファイルを保存できませんでした。"), { name: "QuizDownloadError" });
+    return { name: result.filename || filename, path: ["ダウンロード", ...directory.filter(Boolean)].join(" / ") };
+  }
+
+  // HTMLの表も入れると、セル内の改行が貼り付け先で保たれる。使えない環境ではタブ区切りの文字列だけを入れる。
+  async function copyTable(table) {
+    const tsv = Sheet.tsvText(table);
+    if (typeof ClipboardItem === "function" && navigator.clipboard.write) {
+      await navigator.clipboard.write([new ClipboardItem({
+        "text/plain": new Blob([tsv], { type: "text/plain" }),
+        "text/html": new Blob([Sheet.htmlTable(table)], { type: "text/html" })
+      })]);
+    } else {
+      await navigator.clipboard.writeText(tsv);
+    }
+    return tsv;
   }
 
   function openExport(table, button, questions = false) {
@@ -190,25 +217,24 @@
     dialog.id = "studylog-quiz-export";
     dialog.setAttribute("aria-labelledby", "studylog-quiz-export-title");
     dialog.innerHTML = `
-      <header><div><h2 id="studylog-quiz-export-title">解答をCSV保存</h2><p data-title></p></div><button type="button" data-close aria-label="閉じる">×</button></header>
-      <p class="studylog-quiz-export-note">ページ・問題番号・問題・正解・解答・解説を、1つのCSVにまとめます。</p>
+      <header><div><h2 id="studylog-quiz-export-title">解答を保存</h2><p data-title></p></div><button type="button" data-close aria-label="閉じる">×</button></header>
+      <p class="studylog-quiz-export-note">ページ・問題番号・問題・正解・解答・解説を、1つの表にまとめます。</p>
       <fieldset data-controls>
         <fieldset><legend>保存するページ</legend>
           <label class="studylog-quiz-export-all"><input type="checkbox" data-all checked> 全ページを選択</label>
           <div class="studylog-quiz-export-pages" data-pages></div>
         </fieldset>
         <fieldset><legend>保存方法</legend><div class="studylog-quiz-export-modes">
-          <label><input type="radio" name="studylog-quiz-export-mode" value="directory" checked> ダウンロードに保存</label>
-          <label><input type="radio" name="studylog-quiz-export-mode" value="copy"> CSVをコピー</label>
+          ${Object.entries(FORMATS).map(([value, format]) => `<label><input type="radio" name="studylog-quiz-export-mode" value="${value}"${value === "csv" ? " checked" : ""}> ${format.label}</label>`).join("")}
         </div></fieldset>
         <p class="studylog-quiz-export-note" data-hint></p>
         <footer><span data-count></span><button type="button" data-export></button></footer>
       </fieldset>
       <p role="status" data-status></p>
-      <div data-fallback hidden><label>コピーできない場合は、以下を選択してコピーしてください。<textarea readonly aria-label="CSV文字列"></textarea></label></div>`;
+      <div data-fallback hidden><label>コピーできない場合は、以下を選択してコピーしてください。<textarea readonly aria-label="コピーする表"></textarea></label></div>`;
     const query = selector => dialog.querySelector(selector);
     if (questions) {
-      query("h2").textContent = "問題をCSV保存";
+      query("h2").textContent = "問題を保存";
       query(".studylog-quiz-export-note").textContent = "ページ・番号・問題文・回答群・記述した解答を保存します。選択した解答は含みません。"
         + (pages.length > 1 ? " 選んだページの問題を、画面を移動せずに取得します。" : " 現在のページを保存します。");
     }
@@ -235,17 +261,19 @@
       }
       return selectedRows();
     };
+    const format = () => query('[name="studylog-quiz-export-mode"]:checked').value;
     const update = () => {
       const selected = dialog.querySelectorAll("[data-page]:checked").length;
-      const directory = query('[name="studylog-quiz-export-mode"]:checked').value === "directory";
       query("[data-all]").checked = selected === pages.length;
       query("[data-all]").indeterminate = selected > 0 && selected < pages.length;
       const pending = selectedPages().some(page => !rowsByPage.has(page));
       query("[data-count]").textContent = `${selected} / ${pages.length}ページ` + (pending ? "（保存時に取得）" : `・${selectedRows().length}行`);
-      query("[data-export]").textContent = directory ? "CSVを保存" : "CSVをコピー";
+      query("[data-export]").textContent = FORMATS[format()].action;
       query("[data-export]").disabled = !selected;
-      query("[data-hint]").textContent = !directory ? "選んだページのCSV文字列をクリップボードにコピーします。"
-        : `「${["ダウンロード", folder].filter(Boolean).join(" / ")}」に保存します。同名のファイルは上書きしません。`;
+      const place = `「${["ダウンロード", folder].filter(Boolean).join(" / ")}」に保存します。同名のファイルは上書きしません。`;
+      query("[data-hint]").textContent = format() === "copy" ? "選んだページの表をコピーします。Excel や Googleスプレッドシートに貼り付けると、列に分かれます。"
+        : format() === "xlsx" ? `${place} Excel・Googleスプレッドシートで開けます。長い文は折り返して表示します。`
+        : place;
     };
     dialog.addEventListener("change", event => {
       if (event.target.matches("[data-all]")) {
@@ -262,7 +290,7 @@
       if (active?.dialog === dialog) active.dialog = null;
       if (button.isConnected) button.focus();
     });
-    const exportCsv = async () => {
+    const exportTable = async () => {
       if (busy) return;
       if (!selectedPages().length) return;
       busy = true;
@@ -271,31 +299,31 @@
       query("[data-fallback]").hidden = true;
       const status = query("[data-status]");
       try {
-        if (query('[name="studylog-quiz-export-mode"]:checked').value === "directory") {
-          const rows = await collectRows();
-          status.textContent = "CSVを保存しています…";
-          const saved = await writeCsv(title, csvText(rows, questions ? questionColumns : resultColumns), questions ? "問題" : "解答");
+        const chosen = format();
+        const rows = await collectRows();
+        const table = tableRows(rows, questions ? questionColumns : resultColumns);
+        if (chosen !== "copy") {
+          status.textContent = "保存しています…";
+          const saved = await writeTable(title, table, chosen, questions ? "問題" : "解答");
           status.textContent = `${rows.length}行を「${saved.path} / ${saved.name}」に保存しました。`;
         } else {
-          const rows = await collectRows();
-          const csv = csvText(rows, questions ? questionColumns : resultColumns);
           try {
-            await navigator.clipboard.writeText(csv);
-            status.textContent = `${rows.length}行のCSVをコピーしました。`;
+            await copyTable(table);
+            status.textContent = `${rows.length}行の表をコピーしました。`;
           } catch {
             query("[data-fallback]").hidden = false;
             const textarea = query("textarea");
-            textarea.value = csv;
+            textarea.value = Sheet.tsvText(table);
             textarea.focus();
             textarea.select();
-            status.textContent = "クリップボードにアクセスできませんでした。CSV文字列を手動でコピーできます。";
+            status.textContent = "クリップボードにアクセスできませんでした。表示した表（タブ区切り）を手動でコピーできます。";
           }
         }
       } catch (error) {
         status.textContent = error.name === "AbortError" ? "保存をキャンセルしました。"
           : error.name === "QuizPageReadError" ? error.message
           : error.name === "QuizDownloadError" ? error.message
-          : "CSVを保存できませんでした。もう一度お試しください。";
+          : "保存できませんでした。もう一度お試しください。";
       } finally {
         busy = false;
         query("[data-controls]").disabled = false;
@@ -303,7 +331,7 @@
         update();
       }
     };
-    query("[data-export]").addEventListener("click", () => exportCsv());
+    query("[data-export]").addEventListener("click", () => exportTable());
     document.body.append(dialog);
     active.dialog = dialog;
     update();
@@ -333,7 +361,7 @@
       const button = document.createElement("button");
       button.id = "studylog-quiz-export-button";
       button.type = "button";
-      button.textContent = "CSV保存";
+      button.textContent = "CSV・Excel保存";
       button.setAttribute("aria-haspopup", "dialog");
       button.addEventListener("click", () => openExport(table, button, Boolean(questionData)));
       toolbar.append(button);

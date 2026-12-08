@@ -6,6 +6,10 @@
 
   const INTERRUPT_HOSTS = Object.freeze(["login.microsoftonline.com", "login.microsoft.com", "login.windows.net"]);
   const REGISTRATION_HOSTS = Object.freeze(["mysignins.microsoft.com", "account.activedirectory.windowsazure.com"]);
+  // スタログ（SAML の要求元）。ここから始まったサインインだけを扱う。
+  const STUDYLOG_HOST = "portal.iwasaki.ac.jp";
+  // スタログ以外のアプリがサインインを始めたことを示すパラメータ（OAuth / WS-Fed）。
+  const FOREIGN_APP_PARAMS = Object.freeze(["client_id", "wtrealm"]);
 
   // 登録画面へ送るだけのボタン。ここを押しても登録は始まらず、スキップできる画面に移るだけ。
   const PROOF_UP_ID = /^idSubmit_ProofUp/i;
@@ -36,6 +40,49 @@
     return "other";
   }
 
+  // SAMLRequest の XML から要求元（Issuer）を取り出す。
+  function samlIssuer(xml) {
+    const match = String(xml || "").match(/<(?:[A-Za-z0-9_-]+:)?Issuer\b[^>]*>([^<]*)</);
+    return match ? match[1].trim() : "";
+  }
+
+  function isStudylogIssuer(issuer) {
+    const value = String(issuer || "").trim().toLowerCase();
+    if (!value) return false;
+    // スタログの実物は「portal.iwasaki.ac.jp/lms」とスキーム無しで名乗るので、補ってからホストを比べる。
+    // URN など URL として読めない形のときは、ホスト名が取れずスタログとは扱わない。
+    const url = /^[a-z][a-z0-9+.-]*:\/\//.test(value) ? value : `https://${value}`;
+    return hostOf(url) === STUDYLOG_HOST;
+  }
+
+  function samlRequestOf(url) {
+    try {
+      return new URL(String(url || "")).searchParams.get("SAMLRequest") || "";
+    } catch {
+      return "";
+    }
+  }
+
+  // サインインの入口で、このサインインをどこが始めたかを判断する。
+  // "studylog" … スタログから来た確かな証拠がある / "other" … 他のアプリから来た証拠がある /
+  // "unknown" … どちらとも言えない（途中の画面など。直前までの判断を引き継ぐ）。
+  // issuer は SAMLRequest を展開して得た要求元。展開できなかったときは null。
+  function entrySignal({ url = "", referrer = "", issuer = null } = {}) {
+    if (issuer !== null && issuer !== undefined && String(issuer).trim()) {
+      return isStudylogIssuer(issuer) ? "studylog" : "other";
+    }
+    const from = hostOf(referrer);
+    if (from === STUDYLOG_HOST) return "studylog";
+    if (from && hostKind(from) === "other") return "other";
+    try {
+      const params = new URL(String(url || "")).searchParams;
+      if (FOREIGN_APP_PARAMS.some((name) => params.has(name))) return "other";
+    } catch {
+      // URL が読めなければ判断しない。
+    }
+    return "unknown";
+  }
+
   // 押してよいなら 2（明示的なスキップ）か 1（スキップの可能性）、押してはいけないなら 0。
   function labelScore(label) {
     const text = normalize(label);
@@ -46,15 +93,15 @@
     return 0;
   }
 
-  // recentInterrupt は「直前にサインイン側の中断画面を見た」印。リダイレクトで referrer が
-  // 落ちることがあるため、referrer だけに頼らずこの印でも登録画面を中断として扱う。
-  function assess({ url = "", referrer = "", text = "", recentInterrupt = false } = {}) {
+  // studylog は「このタブのサインインはスタログから始まった」という印。
+  // サインイン側ではタブ内の印、登録画面ではそのタブで中断画面を見た印を渡す。
+  // 印が無ければ、文言が一致しても何もしない（スタログ以外のサインインや、本人が設定しに来た場合）。
+  function assess({ url = "", text = "", studylog = false } = {}) {
     const host = hostOf(url);
     const kind = hostKind(host);
     if (kind === "other") return { screen: "other", reason: "host", host, hostKind: kind };
-    // 本人が設定しに来た場合まで邪魔しないよう、登録画面はサインインから飛ばされた時だけ扱う。
-    if (kind === "registration" && hostKind(hostOf(referrer)) !== "interrupt" && !recentInterrupt) {
-      return { screen: "other", reason: "not-interrupt", host, hostKind: kind };
+    if (studylog !== true) {
+      return { screen: "other", reason: kind === "registration" ? "not-interrupt" : "not-studylog", host, hostKind: kind };
     }
     const body = normalize(text);
     if (KMSI_PROMPT.test(body)) return { screen: "stay-signed-in", host, hostKind: kind };
@@ -89,7 +136,12 @@
   globalThis.StudylogMsSigninRules = Object.freeze({
     interruptHosts: INTERRUPT_HOSTS,
     registrationHosts: REGISTRATION_HOSTS,
+    studylogHost: STUDYLOG_HOST,
     normalize,
+    samlIssuer,
+    isStudylogIssuer,
+    samlRequestOf,
+    entrySignal,
     hostOf,
     hostKind,
     labelScore,

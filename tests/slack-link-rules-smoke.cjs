@@ -32,7 +32,7 @@ assert.match(rules.validateCredentials({ clientId: CLIENT_ID, clientSecret: "sho
 const manifest = rules.buildAppManifest({ redirectUri: REDIRECT });
 assert.equal(manifest.oauth_config.redirect_urls.join(","), REDIRECT);
 assert.equal(manifest.oauth_config.scopes.bot.join(","), "incoming-webhook");
-assert.equal(manifest.features.bot_user.display_name, "Studylog Bridge");
+assert.equal(manifest.features.bot_user.display_name, "STUDYLOG-LAB");
 assert.ok(manifest.display_information.name.length <= 35);
 const createUrl = new URL(rules.buildAppCreateUrl(manifest));
 assert.equal(createUrl.origin + createUrl.pathname, "https://api.slack.com/apps");

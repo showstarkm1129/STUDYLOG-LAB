@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const { chromium } = require("playwright");
 
 const root = path.resolve(__dirname, "..");
-const emptySnapshot = (startDate = "2026-09-22") => ({
+const emptySnapshot = (startDate = "2026-09-28") => ({
   schemaVersion: 1, academicYear: 2026, collectedAt: "2026-09-29T01:00:00Z",
   courses: [], reports: [], directories: [], timetableSlots: [],
   timetableWeekStart: startDate ? { startDate } : undefined
@@ -85,8 +85,22 @@ const exampleSlots = (attendance = "3/0/45", columns = [2, 3, 6]) => Array.from(
       const slots = exampleSlots(attendance);
       markup = calendar(slots, { sparse: true });
       await visit();
-      await waitDates(slots.map(slot => ["2026-09-24", "2026-09-25", "2026-09-28"][[2, 3, 6].indexOf(slot.columnIndex)]));
+      await waitDates(slots.map(slot => ["2026-09-30", "2026-10-01", "2026-10-04"][[2, 3, 6].indexOf(slot.columnIndex)]));
     }
+    // 前の訪問で切り替えた週（今日を含まない）は、開き直した画面の週とは限らないので列位置の基準にしない。
+    snapshot = emptySnapshot("2026-09-22");
+    markup = calendar(exampleSlots(), { sparse: true });
+    await visit();
+    await waitDates(exampleSlots().map(() => null));
+    // 見出しの年は、保存済みの古い週ではなく今日に近い年で読む。予定追加リンクの日付は年まで使う。
+    snapshot = emptySnapshot("2026-03-02");
+    markup = calendar(exampleSlots(), { headers: ["9/28", "9/29", "9/30", "10/1", "10/2", "10/3", "10/4"] });
+    await visit();
+    await waitDates(exampleSlots().map(slot => ["2026-09-30", "2026-10-01", "2026-10-04"][[2, 3, 6].indexOf(slot.columnIndex)]));
+    snapshot = emptySnapshot(null);
+    markup = `<div class="table-responsive"><table><tr>${["2027-09-28", "2027-09-29", "2027-09-30", "2027-10-01", "2027-10-02", "2027-10-03", "2027-10-04"].map(date => `<td class="week-data">${Number(date.slice(5, 7))}/${Number(date.slice(8))}<a href="/lms/schedule/form/0/${date}">✎</a></td>`).join("")}</tr></table>${calendar(exampleSlots())}</div>`;
+    await visit();
+    await waitDates(exampleSlots().map(slot => ["2027-09-30", "2027-10-01", "2027-10-04"][[2, 3, 6].indexOf(slot.columnIndex)]));
     snapshot = emptySnapshot();
     markup = calendar(exampleSlots(), { offset: 1, headers: ["2026-09-29", "2026-09-30", "2026-10-01", "2026-10-02", "2026-10-03", "2026-10-04", "2026-10-05"] });
     await visit();
@@ -112,10 +126,10 @@ const exampleSlots = (attendance = "3/0/45", columns = [2, 3, 6]) => Array.from(
     await waitDates(["2026-09-29", "2026-09-29", "2026-09-29"]);
 
     // 切り替え中は旧表を新しい週に付け替えない。成功後に新しいDOMを保存する。
-    snapshot = emptySnapshot("2026-09-22");
+    snapshot = emptySnapshot("2026-09-28");
     markup = calendar(exampleSlots("3/0/45", [0]));
     await visit();
-    await waitDates(["2026-09-22", "2026-09-22", "2026-09-22"]);
+    await waitDates(["2026-09-28", "2026-09-28", "2026-09-28"]);
     await page.waitForFunction(() => window.fetch.toString().includes("notifyIfScheduleRequest"));
     await page.evaluate(() => {
       window.__scheduleEvents = [];
@@ -127,15 +141,15 @@ const exampleSlots = (attendance = "3/0/45", columns = [2, 3, 6]) => Array.from(
     await page.waitForFunction(() => window.__scheduleEvents.length === 1);
     await page.evaluate(() => document.querySelector("#div-top-timetable1 td").append(document.createTextNode(" ")));
     await page.waitForTimeout(600);
-    assert.equal((await read()).timetableWeekStart.startDate, "2026-09-22");
-    assert.equal((await read()).timetableSlots[0].date, "2026-09-22");
+    assert.equal((await read()).timetableWeekStart.startDate, "2026-09-28");
+    assert.equal((await read()).timetableSlots[0].date, "2026-09-28");
     releaseSchedule();
     await page.evaluate(() => window.__pendingSchedule);
     await page.waitForTimeout(400);
-    assert.equal((await read()).timetableWeekStart.startDate, "2026-09-22", "response alone must not date the old DOM");
+    assert.equal((await read()).timetableWeekStart.startDate, "2026-09-28", "response alone must not date the old DOM");
     await page.evaluate(html => document.querySelector("#div-top-timetable1").outerHTML = html, calendar(exampleSlots("3/0/45", [0])));
     // 週を切り替えても、前の週に保存した授業日は残す。
-    await waitDates(["2026-09-22", "2026-09-22", "2026-09-22", "2026-09-29", "2026-09-29", "2026-09-29"]);
+    await waitDates(["2026-09-28", "2026-09-28", "2026-09-28", "2026-09-29", "2026-09-29", "2026-09-29"]);
     assert.equal((await read()).timetableWeekStart.startDate, "2026-09-29");
 
     const xhrSchedule = date => page.evaluate(startDate => new Promise(resolve => {
@@ -147,7 +161,7 @@ const exampleSlots = (attendance = "3/0/45", columns = [2, 3, 6]) => Array.from(
     assert.equal(await xhrSchedule("2026-10-06"), 200);
     assert.equal((await read()).timetableWeekStart.startDate, "2026-09-29");
     await page.evaluate(html => document.querySelector("#div-top-timetable1").outerHTML = html, calendar(exampleSlots("3/0/45", [0])));
-    await waitDates(["2026-09-22", "2026-09-22", "2026-09-22", "2026-09-29", "2026-09-29", "2026-09-29", "2026-10-06", "2026-10-06", "2026-10-06"]);
+    await waitDates(["2026-09-28", "2026-09-28", "2026-09-28", "2026-09-29", "2026-09-29", "2026-09-29", "2026-10-06", "2026-10-06", "2026-10-06"]);
     assert.equal(await xhrSchedule("2026-10-13"), 500);
     await page.waitForTimeout(400);
     assert.equal((await read()).timetableWeekStart.startDate, "2026-10-06", "failed requests keep the last displayed week");
@@ -229,6 +243,8 @@ const exampleSlots = (attendance = "3/0/45", columns = [2, 3, 6]) => Array.from(
     for (const file of process.argv.slice(2)) {
       snapshot = JSON.parse(fs.readFileSync(file, "utf8"));
       const sourceSlots = structuredClone(snapshot.timetableSlots);
+      // 保存された週は、その週を表示している日として読む。
+      await page.clock.setSystemTime(new Date(`${snapshot.timetableWeekStart.startDate}T10:00:00+09:00`));
       markup = calendar(sourceSlots);
       await visit();
       const expected = sourceSlots.map(slot => {
