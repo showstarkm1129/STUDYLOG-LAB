@@ -7,6 +7,7 @@
     <title>STUDYLOG-LAB Dashboard</title>
     <link rel="icon" type="image/png" href="icons/studylog-lab-32.png">
     <link rel="stylesheet" href="dashboard.css">
+    <link rel="stylesheet" href="save-destination.css">
     <link rel="stylesheet" href="bulk-download.css">
     <link rel="stylesheet" href="quiz-bulk-export.css">
     <link rel="stylesheet" href="notices.css">
@@ -77,9 +78,12 @@
               <strong>このファイルは他人に渡さないでください</strong>
               <span>Slack・Discord の送り先とアクセストークンが入ります。ファイルを持っている人は誰でも、あなたの通知先へ投稿できます。共有フォルダやクラウドに置かないでください。</span>
             </div>
+            <h4 class="save-destination-title">保存先</h4>
+            <div id="backup-destination"></div>
             <div class="modal-actions">
               <button id="backup-export" class="primary-button" type="button">バックアップを書き出す</button>
             </div>
+            <p id="backup-export-status" class="help-text save-destination-status" role="status"></p>
           </div>
           <div class="backup-panel">
             <h4>バックアップから復元</h4>
@@ -94,6 +98,8 @@
         </section>
         <details class="legacy-json">
           <summary>学習データだけのJSON（以前の形式）</summary>
+          <h4 class="save-destination-title">書き出しの保存先</h4>
+          <div id="json-destination"></div>
           <div class="modal-actions">
             <label class="secondary-button file-button">
               JSONを読み込む
@@ -101,6 +107,7 @@
             </label>
             <button id="json-export" class="secondary-button" type="button">JSONを書き出す</button>
           </div>
+          <p id="json-export-status" class="help-text save-destination-status" role="status"></p>
           <p class="help-text">学習データと一部の設定だけを扱います。メモ・返信・連携などは含みません。</p>
         </details>
       </form>
@@ -243,6 +250,7 @@
     <script src="rules/backup-rules.js"></script>
     <script src="report-feedback.js"></script>
     <script src="rules/download-rules.js"></script>
+    <script src="save-destination.js"></script>
     <script src="bulk-download.js"></script>
     <script src="rules/sheet-rules.js"></script>
     <script src="quiz-bulk-export.js"></script>

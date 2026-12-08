@@ -4,13 +4,15 @@
   const escape = value => String(value ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const unique = (items, key) => [...new Map(items.map(item => [key(item), item])).values()];
   const array = value => Array.isArray(value) ? value : [];
-  // 保存は background.js が chrome.downloads で行う。保存先は Chrome の既定のダウンロードフォルダーの下。
+  // 保存先は2つ（save-destination.js）。Chrome のダウンロードフォルダーの下へは background.js が chrome.downloads で保存し、
+  // 利用者が指定したフォルダーへは、この画面が直接書き込む。
   const Rules = globalThis.StudylogDownloadRules;
+  const Destination = globalThis.StudylogSaveDestination;
   const safeName = value => Rules.safeName(value);
   let active;
   // リンクを解決するスタログのオリジン。ダッシュボード（拡張機能のページ）から開くときは helpers.origin で渡す。
   let ORIGIN = location.origin;
-  // File System Access API で保存していたころの保存先の記憶は使わないため消す。
+  // 以前の形式の保存先の記憶は使わないため消す。
   try { indexedDB.deleteDatabase("studylog-bulk-download"); } catch { /* 消せなくても保存には影響しない。 */ }
 
   function fileLabel(link) {
@@ -246,7 +248,7 @@
       </section>
       <fieldset data-page="4" hidden><legend>保存先とファイル名</legend><p data-save-summary></p>
         <div class="studylog-download-save">
-          <div class="studylog-download-row"><span class="studylog-download-label">保存先</span><span class="studylog-download-destination"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Chromeのダウンロード</span><button type="button" data-open-settings title="Chromeの設定で、ダウンロードの保存先を変更します">変更</button></div>
+          <div class="studylog-download-row studylog-download-destinations"><span class="studylog-download-label">保存先</span><div data-destination></div></div>
           <label class="studylog-download-row"><span class="studylog-download-label">ファイル名</span><select data-naming><option value="original">元の名前</option><option value="date">日付_元の名前</option><option value="course">科目_元の名前</option><option value="date-course">日付_科目_元の名前</option></select></label>
           <details class="studylog-download-folders" data-folder-options><summary>フォルダーに分ける（任意）</summary><div>
             <label class="studylog-download-row"><span class="studylog-download-label">フォルダー</span><input type="text" data-folder-input maxlength="80" placeholder="例: 授業資料"></label>
@@ -261,16 +263,18 @@
       <p role="status" aria-live="polite" data-status></p><details data-error-details hidden><summary>取得・保存の詳細</summary><ul data-errors></ul></details>
       <footer><button type="button" data-back hidden>戻る</button><span data-count></span><button type="button" data-cancel hidden>処理を中止</button><button type="button" data-forward>科目へ進む</button><button type="button" data-save hidden disabled>選択した配布物を保存</button></footer>`;
     document.documentElement.append(dialog);
-    const state = { dialog, anchor, dates, classes, step: scope.directoryId || lessonScope ? 3 : 0, items: [], lessons: [], directoryCache: new Map(), roundChoices: new Map(), pendingRounds: [], lastDownloadId: null, busy: false, loaded: false, completed: false };
+    const state = { dialog, anchor, dates, classes, step: scope.directoryId || lessonScope ? 3 : 0, items: [], lessons: [], directoryCache: new Map(), roundChoices: new Map(), pendingRounds: [], lastDownloadId: null, folder: null, busy: false, loaded: false, completed: false };
     active = state;
     const query = selector => dialog.querySelector(selector);
     const status = message => { query("[data-status]").textContent = message; };
+    const target = Destination.create({ key: "materials", onChange: () => update(), onPick: () => { state.completed = false; status(""); update(); }, onError: status });
+    query("[data-destination]").replaceWith(target.element);
     const selected = () => state.items.filter(item => item.selected);
     const groupKey = item => query("[data-group]").value === "course" ? item.classId : item.date;
     const groupLabel = key => query("[data-group]").value === "course" ? courseName(key) : key === "@current" ? "日付未確認" : key;
     const dateLabel = date => date === "@current" ? "現在の授業（日付未確認）" : date === "@undated" ? "日付未確認" : new Intl.DateTimeFormat("ja-JP", { year: "numeric", month: "numeric", day: "numeric", weekday: "short", timeZone: "UTC" }).format(new Date(`${date}T00:00:00Z`));
     const folderName = () => query("[data-folder-input]").value.trim();
-    // ダウンロードフォルダーの中の保存先。例: スタログ/数学_101/
+    // 保存先（ダウンロードフォルダー、または選んだフォルダー）の中の位置。例: スタログ/数学_101/
     const directoryOf = item => {
       const mode = query("[data-group]").value;
       const key = groupKey(item);
@@ -298,8 +302,10 @@
       const unresolved = state.pendingRounds.filter(item => !state.roundChoices.has(item.key)).length;
       query("[data-save-summary]").textContent = unresolved ? `授業回が未選択の日付・科目${unresolved}件は含まれません。` : "";
       query("[data-name-preview]").textContent = count ? saveName(selected()[0]) : "資料.pdf";
-      query("[data-path-preview]").textContent = ["ダウンロード", ...(count ? directoryOf(selected()[0]) : [folderName()]).map(name => String(name || "").trim()).filter(Boolean).map(name => Rules.safeName(name, "_"))].join(" / ");
-      query("[data-show-folder]").hidden = state.lastDownloadId === null;
+      const root = !target.toFolder() ? "ダウンロード" : target.folderName() || "（フォルダー未選択）";
+      query("[data-path-preview]").textContent = [root, ...(count ? directoryOf(selected()[0]) : [folderName()]).map(name => String(name || "").trim()).filter(Boolean).map(name => Rules.safeName(name, "_"))].join(" / ");
+      target.setDisabled(state.busy);
+      query("[data-show-folder]").hidden = target.toFolder() || state.lastDownloadId === null;
       query("[data-url-note]").hidden = !selected().some(item => item.kind === "url");
       query("[data-back]").hidden = state.step === 0 || (lessonScope && state.step === 3);
       query("[data-forward]").hidden = state.step === 4;
@@ -309,7 +315,7 @@
       query("[data-forward]").disabled = state.busy || !dates.size || (state.step > 0 && !classes.size)
         || (state.step === 2 && missingRounds && (!state.loaded || !count)) || (state.step === 3 && (!state.loaded || !count));
       query("[data-count]").textContent = `${count} / ${state.items.length}件を選択`;
-      query("[data-save]").disabled = state.busy || !state.loaded || !count || !dates.size || !classes.size;
+      query("[data-save]").disabled = state.busy || !state.loaded || !count || !dates.size || !classes.size || target.missing();
       query("[data-load]").disabled = state.busy || !dates.size || !classes.size;
       dialog.querySelectorAll("[data-all], [data-none], [data-course-all], [data-course-none], [data-item], [data-shortcut]").forEach(el => { el.disabled = state.busy || !state.loaded || !state.items.length; });
       query("[data-items]").classList.toggle("is-stale", !state.loaded);
@@ -330,6 +336,7 @@
       else if (!count && state.completed) hint = "保存が完了しました。追加で保存する場合は配布物を選んでください。";
       else if (!count) { next = state.step === 3 ? "[data-item-step]" : null; hint = ""; }
       else if (state.step === 3) { next = "[data-forward]"; hint = missingRounds ? "授業回が未選択の科目は含めず、取得済みの項目を保存できます。" : ""; }
+      else if (target.missing()) { next = "[data-pick-folder]"; hint = "「フォルダーを選ぶ」で保存先を選んでください。"; }
       else { next = "[data-save]"; hint = ""; }
       dialog.querySelectorAll(".is-next").forEach(el => { el.classList.remove("is-next"); el.removeAttribute("aria-describedby"); });
       query("[data-next]").id = "studylog-download-next";
@@ -513,6 +520,7 @@
       update();
     };
     const rememberSettings = () => chrome.storage.local.set({ [Rules.SETTINGS_KEY]: { folder: folderName(), group: query("[data-group]").value, naming: query("[data-naming]").value } }).catch(() => {});
+    // Windows用のショートカット。Chrome は .url をフォルダーへ直接書き込ませないため、保存先の指定に関係なくダウンロードする。
     const downloadShortcut = item => {
       const url = URL.createObjectURL(new Blob([`[InternetShortcut]\r\nURL=${item.url}\r\n`], { type: "application/octet-stream" }));
       const link = document.createElement("a");
@@ -523,7 +531,7 @@
       link.click();
       link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 5000);
-      status("Chromeにショートカットのダウンロードを要求しました。ダウンロードの完了はChromeで確認してください。");
+      status(`Chromeにショートカットのダウンロードを要求しました。ダウンロードの完了はChromeで確認してください。${target.toFolder() ? "ショートカット（.url）は、指定したフォルダーには保存できません。" : ""}`);
     };
     // URL教材は、開くとリンク先へ移動できるHTMLとして保存する。自動転送やスクリプトは含めない。
     const linkHtml = item => `<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><title>${escape(item.title)}</title><style>body{font:16px/1.7 sans-serif;max-width:760px;margin:48px auto;padding:0 24px;overflow-wrap:anywhere}a{color:#176b4d}</style><h1>${escape(item.title)}</h1><p>${escape(item.date === "@current" ? "日付未確認" : item.date)} · ${escape(courseName(item.classId))}</p><a href="${escape(item.url)}" rel="noopener noreferrer">${escape(item.url)}</a></html>`;
@@ -531,39 +539,53 @@
       if (state.busy || !state.loaded) return;
       const pending = selected();
       if (!pending.length) return;
+      if (target.missing()) return;
+      const folder = target.folder();
       state.controller = new AbortController();
       const signal = state.controller.signal;
-      const cancel = () => chrome.runtime.sendMessage({ type: "studylog-bridge:download-cancel" }).catch(() => {});
+      const cancel = () => { if (!folder) chrome.runtime.sendMessage({ type: "studylog-bridge:download-cancel" }).catch(() => {}); };
       signal.addEventListener("abort", cancel);
       busy(true);
       const errors = [];
       let saved = 0;
+      let stopped = "";
+      const saveToDownloads = async (item, request) => {
+        const result = await chrome.runtime.sendMessage({ type: "studylog-bridge:download", directory: directoryOf(item), ...request });
+        if (!result) throw new Error("拡張機能が応答しません。ページを再読み込みしてください。");
+        if (Number.isInteger(result.id)) state.lastDownloadId = result.id;
+        if (result.canceled) state.controller.abort();
+        if (!result.ok) throw new Error(result.error || "保存できませんでした。");
+      };
       try {
+        if (!await target.allow()) {
+          status(Destination.DENIED);
+          return;
+        }
         for (const item of pending) {
           if (signal.aborted) break;
           status(`保存中 ${saved + errors.length + 1} / ${pending.length}件: ${item.title}`);
-          const request = item.kind === "url"
-            ? { url: Rules.dataUrl(linkHtml(item), "text/html"), filename: saveName(item) }
-            // 名前はサーバーが返したもの（Content-Disposition）を優先し、命名規則はbackground.jsで当てる。
-            : { url: item.url, prefix: prefixOf(item), fallbackName: item.filename, rejectHtml: true };
           try {
-            const result = await chrome.runtime.sendMessage({ type: "studylog-bridge:download", directory: directoryOf(item), ...request });
-            if (!result) throw new Error("拡張機能が応答しません。ページを再読み込みしてください。");
-            if (Number.isInteger(result.id)) state.lastDownloadId = result.id;
-            if (!result.ok) {
-              if (signal.aborted || result.canceled) break;
-              throw new Error(result.error || "保存できませんでした。");
+            if (folder) {
+              await Destination.write(folder, item.kind === "url"
+                ? { directory: directoryOf(item), filename: saveName(item), content: linkHtml(item) }
+                : { directory: directoryOf(item), url: item.url, prefix: prefixOf(item), fallbackName: item.filename }, signal);
+            } else {
+              await saveToDownloads(item, item.kind === "url"
+                ? { url: Rules.dataUrl(linkHtml(item), "text/html"), filename: saveName(item) }
+                // 名前はサーバーが返したもの（Content-Disposition）を優先し、命名規則はbackground.jsで当てる。
+                : { url: item.url, prefix: prefixOf(item), fallbackName: item.filename, rejectHtml: true });
             }
             item.selected = false;
             saved++;
             state.completed = !selected().length;
           } catch (error) {
             if (signal.aborted) break;
+            if (error instanceof Destination.FolderError) { stopped = error.message; break; }
             errors.push(`${item.title}: ${error.message}`);
           }
         }
         renderItems();
-        status(`${saved}件を保存しました。${signal.aborted ? "処理を中止しました。残りは再実行できます。" : errors.length ? `${errors.length}件の保存に失敗しました。失敗した項目は再実行できます。` : ""}`);
+        status(`${saved}件を${folder ? `「${folder.name}」に` : ""}保存しました。${signal.aborted ? "処理を中止しました。残りは再実行できます。" : stopped || (errors.length ? `${errors.length}件の保存に失敗しました。失敗した項目は再実行できます。` : "")}`);
         showErrors(errors);
       } finally { signal.removeEventListener("abort", cancel); busy(false); }
     };
@@ -604,7 +626,6 @@
       }
       else if (button.hasAttribute("data-cancel")) state.controller?.abort();
       else if (button.hasAttribute("data-load")) load().catch(error => status(`取得に失敗しました。${error.message}`));
-      else if (button.hasAttribute("data-open-settings")) chrome.runtime.sendMessage({ type: "studylog-bridge:download-settings" }).catch(() => {});
       else if (button.hasAttribute("data-show-folder")) chrome.runtime.sendMessage({ type: "studylog-bridge:download-show", id: state.lastDownloadId }).catch(() => {});
       else if (button.hasAttribute("data-save")) save().catch(error => status(`保存に失敗しました。${error.message}`));
       else if (button.hasAttribute("data-shortcut")) downloadShortcut(state.items[Number(button.dataset.shortcut)]);
@@ -624,7 +645,10 @@
     renderDates();
     renderCourses();
     dialog.showModal();
-    const settings = await chrome.storage.local.get(Rules.SETTINGS_KEY).then(stored => stored?.[Rules.SETTINGS_KEY] || {}).catch(() => ({}));
+    const [settings] = await Promise.all([
+      chrome.storage.local.get(Rules.SETTINGS_KEY).then(stored => stored?.[Rules.SETTINGS_KEY] || {}).catch(() => ({})),
+      target.ready
+    ]);
     if (!dialog.open || active !== state) return;
     query("[data-folder-input]").value = Rules.folderOf(settings);
     query("[data-group]").value = ["none", "course", "date"].includes(settings.group) ? settings.group : "none";
