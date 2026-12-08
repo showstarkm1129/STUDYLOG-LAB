@@ -63,6 +63,9 @@
     view: "home",
     taskFilter: "pending",
     lessonSelection: new Set(),
+    kept: new Map(),
+    keptScope: "",
+    review: null,
     showArchivedAttendance: false,
     showArchivedCourses: false,
     simulatorCourseId: null,
@@ -111,6 +114,8 @@
       showPortalScheduleMemo: normalized.showPortalScheduleMemo === true,
       manualCompleted: array(normalized.manualCompleted),
       notRequired: array(normalized.notRequired),
+      notRequiredExcluded: array(normalized.notRequiredExcluded),
+      notRequiredSkipped: array(normalized.notRequiredSkipped),
       completionIncludedCourseIds: Array.isArray(normalized.completionIncludedCourseIds)
         ? normalized.completionIncludedCourseIds.map(String)
         : null,
@@ -562,6 +567,32 @@
     return array(state.snapshot?.reports).filter(isNotRequired).map(enrichReport);
   }
 
+  // 手動完了・対応不要を操作した行は、押し間違いをその場で戻せるように、
+  // ページ移動・タブ切り替え・再読み込みまで元の一覧に残す（state.kept: 課題のキー → 残す一覧）。
+  const TASK_LISTS = Object.freeze({ pending: isEffectivelyPending, manual: isManualComplete, "not-required": isNotRequired });
+
+  // 状態を変える前に呼び、いま載っている一覧を覚える。
+  function keepInPlace(keys) {
+    const targets = new Set(keys);
+    array(state.snapshot?.reports).forEach((report) => {
+      const key = reportKey(report);
+      if (!targets.has(key) || state.kept.has(key)) return;
+      const list = Object.keys(TASK_LISTS).find((name) => TASK_LISTS[name](report));
+      if (list) state.kept.set(key, list);
+    });
+  }
+
+  // 表示用の一覧。件数や整理率には使わない。
+  function listedTasks(list) {
+    return array(state.snapshot?.reports)
+      .filter((report) => TASK_LISTS[list](report) || state.kept.get(reportKey(report)) === list)
+      .map(enrichReport);
+  }
+
+  function listedPendingTasks() {
+    return listedTasks("pending").sort(compareByNearness);
+  }
+
   function reportLink(report) {
     const path = String(report.href || "");
     return path.startsWith("/") ? `${PORTAL_ORIGIN}${path}` : "";
@@ -757,12 +788,15 @@
       const context = reportContext(report);
       if (actionable) {
         const link = reportLink(report);
-        return `<div class="widget-list-row candidate-task-row" data-report-key="${esc(report.key)}">
-          <button class="task-check" data-manual-toggle="${esc(report.key)}" type="button" aria-pressed="false" aria-label="チェックして手動完了にする" title="チェックして手動完了にする">✓</button>
+        const manual = isManualComplete(report);
+        const notRequired = isNotRequired(report);
+        const checkLabel = manual ? "チェックを外して未整理へ戻す" : notRequired ? "対応不要のため完了操作はできません" : "チェックして手動完了にする";
+        return `<div class="widget-list-row candidate-task-row${manual ? " is-manual" : ""}${notRequired ? " is-not-required" : ""}" data-report-key="${esc(report.key)}">
+          <button class="task-check${manual ? " is-manual" : ""}" data-manual-toggle="${esc(report.key)}" type="button" aria-pressed="${manual}" aria-label="${checkLabel}" title="${checkLabel}"${notRequired ? " disabled" : ""}>✓</button>
           <span class="kind-pill">${esc(report.kind || "項目")}</span>
           <div><strong>${esc(report.title || "名称なし")}</strong><span>${esc(courseName(report.classId))} · ${esc(context.date ? relativeDate(context.date) : "日付なし")}</span></div>
           ${reportStatus(report)}
-          <div class="task-actions"><button class="not-required-button" data-not-required-toggle="${esc(report.key)}" type="button">対応不要</button>${link ? `<a class="secondary-button" href="${esc(link)}" target="_blank" rel="noreferrer">開く</a>` : ""}</div>
+          <div class="task-actions"><button class="not-required-button${notRequired ? " is-active" : ""}" data-not-required-toggle="${esc(report.key)}" type="button">${notRequired ? "解除" : "対応不要"}</button>${link ? `<a class="secondary-button" href="${esc(link)}" target="_blank" rel="noreferrer">開く</a>` : ""}</div>
         </div>`;
       }
       return `<button class="widget-list-row widget-row-button" data-course-open="${esc(report.classId)}" data-report-key="${esc(report.key)}" type="button"><span class="widget-row-index">${index + 1}</span><div><strong>${esc(report.title || "名称なし")}</strong><span>${esc(courseName(report.classId))} · ${esc(context.date ? relativeDate(context.date) : "日付なし")}</span></div><span class="kind-pill">${esc(report.kind || "項目")}</span></button>`;
@@ -829,13 +863,15 @@
   }
 
   function renderNextCandidatesWidget(size) {
-    const { tasks, todayClassIds } = todayWidgetContext();
+    const { todayClassIds } = todayWidgetContext();
+    const listed = listedPendingTasks();
+    const tasks = listed.filter((report) => todayClassIds.has(String(report.classId)));
     const head = cardHead("次に確認する候補", "今日の科目の未対応を日付が近い順に", "next-candidates");
     if (size !== "large") return `${head}${compactTaskRows(tasks, 3, true)}`;
     // 大サイズは8行分の高さがある。今日の科目だけで埋まらないときは、区切り行のあとにほかの科目の未対応で埋める。
     const rowsThatFit = 8;
     const room = Math.max(0, rowsThatFit - tasks.length);
-    const others = room ? pendingTasks().filter((report) => !todayClassIds.has(String(report.classId))).slice(0, room) : [];
+    const others = room ? listed.filter((report) => !todayClassIds.has(String(report.classId))).slice(0, room) : [];
     return `${head}${compactTaskRows(tasks, rowsThatFit, true, { label: "ほかの科目の未対応", tasks: others })}`;
   }
 
@@ -1135,9 +1171,9 @@
 
   function taskSourceItems() {
     if (state.taskFilter === "lessons") return array(state.snapshot?.reports).map(enrichReport);
-    if (state.taskFilter === "manual") return manualTasks();
-    if (state.taskFilter === "not-required") return notRequiredTasks();
-    return pendingTasks();
+    if (state.taskFilter === "manual") return listedTasks("manual");
+    if (state.taskFilter === "not-required") return listedTasks("not-required");
+    return listedPendingTasks();
   }
 
   function applyTaskFilters(items) {
@@ -1182,9 +1218,11 @@
     const groups = groupTasks(items);
     if (!groups.length) return `<div class="empty-inline">該当する項目はありません。</div>`;
     return `<div class="task-groups">${groups.map((group) => {
-      const meta = taskView().group === "course" ? nearDateSummary(group.items) : "";
-      const action = bulk ? `<button class="quiet-button task-group-bulk" data-bulk-manual="${esc(group.id)}" type="button" title="この区切りの${group.items.length}件をすべて手動完了にします">すべて手動完了</button>` : "";
-      return `<details class="task-group" data-task-group="${esc(group.id)}"${isTaskGroupCollapsed(group) ? "" : " open"}><summary><strong>${esc(group.label)}</strong><span class="task-group-count">${group.items.length}件</span><span class="task-group-meta">${esc(meta)}</span>${action}</summary>${renderTaskRows(group.items, { showBadges: state.taskFilter === "pending", lessonPick: true })}</details>`;
+      // 件数は、その場に残している行を除いて数える。
+      const current = group.items.filter(TASK_LISTS[state.taskFilter] || TASK_LISTS.pending);
+      const meta = taskView().group === "course" ? nearDateSummary(current) : "";
+      const action = bulk && current.length ? `<button class="quiet-button task-group-bulk" data-bulk-manual="${esc(group.id)}" type="button" title="この区切りの${current.length}件をすべて手動完了にします">すべて手動完了</button>` : "";
+      return `<details class="task-group" data-task-group="${esc(group.id)}"${isTaskGroupCollapsed(group) ? "" : " open"}><summary><strong>${esc(group.label)}</strong><span class="task-group-count">${current.length}件</span><span class="task-group-meta">${esc(meta)}</span>${action}</summary>${renderTaskRows(group.items, { showBadges: state.taskFilter === "pending", lessonPick: true })}</details>`;
     }).join("")}</div>`;
   }
 
@@ -1357,6 +1395,7 @@
     if (!manualState.action) return;
     const completed = new Set(state.prefs.manualCompleted);
     const targets = manualState.action === "complete" ? lesson.reports.filter(isEffectivelyPending) : lesson.reports.filter(isManualComplete);
+    keepInPlace(targets.map((report) => report.key));
     targets.forEach((report) => manualState.action === "complete" ? completed.add(report.key) : completed.delete(report.key));
     state.prefs.manualCompleted = [...completed];
     await savePreferences({ rerender: true });
@@ -1478,6 +1517,7 @@
     if (!group?.items.length) return;
     if (!confirm(`「${group.label}」の${group.items.length}件をすべて手動完了にします。手動完了の一覧からいつでも戻せます。`)) return;
     const keys = new Set(group.items.map((report) => report.key));
+    keepInPlace(keys);
     state.prefs.manualCompleted = [...new Set([...state.prefs.manualCompleted, ...keys])];
     state.prefs.notRequired = state.prefs.notRequired.filter((key) => !keys.has(key));
     await savePreferences({ rerender: true });
@@ -1500,7 +1540,7 @@
     const heading = headings[state.taskFilter] || headings.pending;
     const feedbackUnread = feedbackEntries().filter((entry) => entry.unread).length;
     const lessonCount = allLessons().filter((lesson) => !lesson.orphan && !lesson.archived).length;
-    const filter = `<div class="filter-bar"><button class="filter-chip${state.taskFilter === "lessons" ? " is-active" : ""}" data-task-filter="lessons" type="button">授業回 ${lessonCount}</button><button class="filter-chip${state.taskFilter === "pending" ? " is-active" : ""}" data-task-filter="pending" type="button">未対応 ${pending.length}</button><button class="filter-chip${state.taskFilter === "manual" ? " is-active" : ""}" data-task-filter="manual" type="button">手動完了 ${manualCount}</button><button class="filter-chip${state.taskFilter === "not-required" ? " is-active" : ""}" data-task-filter="not-required" type="button">対応不要 ${notRequiredCount}</button><button class="filter-chip${state.taskFilter === "feedback" ? " is-active" : ""}${feedbackUnread ? " has-unread" : ""}" data-task-filter="feedback" type="button">返信 ${feedbackUnread}</button>${state.taskFilter === "pending" && possibleNotRequiredCount ? `<button class="secondary-button" data-mark-possible-not-required type="button">「対応不要の可能性」を一括で対応不要にする（${possibleNotRequiredCount}件）</button>` : ""}</div>`;
+    const filter = `<div class="filter-bar"><button class="filter-chip${state.taskFilter === "lessons" ? " is-active" : ""}" data-task-filter="lessons" type="button">授業回 ${lessonCount}</button><button class="filter-chip${state.taskFilter === "pending" ? " is-active" : ""}" data-task-filter="pending" type="button">未対応 ${pending.length}</button><button class="filter-chip${state.taskFilter === "manual" ? " is-active" : ""}" data-task-filter="manual" type="button">手動完了 ${manualCount}</button><button class="filter-chip${state.taskFilter === "not-required" ? " is-active" : ""}" data-task-filter="not-required" type="button">対応不要 ${notRequiredCount}</button><button class="filter-chip${state.taskFilter === "feedback" ? " is-active" : ""}${feedbackUnread ? " has-unread" : ""}" data-task-filter="feedback" type="button">返信 ${feedbackUnread}</button>${state.taskFilter === "pending" && possibleNotRequiredCount ? `<button class="secondary-button" data-mark-possible-not-required type="button">「対応不要の可能性」をまとめて確認（${possibleNotRequiredCount}件）</button>` : ""}</div>`;
     if (state.taskFilter === "feedback") return `${cardHead("先生からの返信", "提出したレポートに付いた評価コメントと得点です。既読はこの拡張機能の中だけで記録します", "report-feedback")}${filter}${renderFeedbackPanel()}`;
     if (state.taskFilter === "lessons") {
       const lessons = filteredLessons();
@@ -1508,7 +1548,8 @@
       const note = view.course || view.kind || view.status ? `<p class="task-view-note">${lessons.filter((lesson) => !lesson.orphan).length}回を表示中</p>` : "";
       return `${cardHead(heading[0], heading[1], "lesson-overview")}${filter}${taskViewControls()}${note}${renderLessonSaveBar()}<div class="widget-task-scroll">${renderLessonGroups(lessons)}</div>`;
     }
-    const shown = items.length === source.length ? "" : `<p class="task-view-note">${items.length} / ${source.length}件を表示中</p>`;
+    const currentCount = (list) => list.filter(TASK_LISTS[state.taskFilter] || TASK_LISTS.pending).length;
+    const shown = items.length === source.length ? "" : `<p class="task-view-note">${currentCount(items)} / ${currentCount(source)}件を表示中</p>`;
     return `${cardHead(heading[0], heading[1], "pending-inbox")}${filter}${taskViewControls()}${shown}${renderLessonSaveBar()}<div class="widget-task-scroll">${renderTaskGroups(items, { bulk: state.taskFilter === "pending" })}</div>`;
   }
 
@@ -1909,6 +1950,11 @@
   }
 
   function render() {
+    const scope = `${state.view}|${state.taskFilter}`;
+    if (scope !== state.keptScope) {
+      state.kept.clear();
+      state.keptScope = scope;
+    }
     hideFeatureInfo();
     updateTopbar();
     if (!pageExists(state.view)) state.view = state.prefs.pageOrder[0] || "home";
@@ -3130,6 +3176,7 @@
   }
 
   async function toggleManual(key) {
+    keepInPlace([key]);
     const completed = new Set(state.prefs.manualCompleted);
     const notRequired = new Set(state.prefs.notRequired);
     const wasCompleted = completed.has(key);
@@ -3148,6 +3195,7 @@
   }
 
   async function toggleNotRequired(key) {
+    keepInPlace([key]);
     const notRequired = new Set(state.prefs.notRequired);
     const completed = new Set(state.prefs.manualCompleted);
     const wasNotRequired = notRequired.has(key);
@@ -3158,20 +3206,126 @@
     }
     state.prefs.notRequired = [...notRequired];
     state.prefs.manualCompleted = [...completed];
+    // 自分で解除した項目は、一括の確認で聞き直さない。
+    rememberReview({ excluded: wasNotRequired ? [key] : [], answered: [key] });
     await storageSet({ [PREFS_KEY]: state.prefs });
     render();
     const dialog = $("#course-dialog");
     if (dialog.open && dialog.dataset.currentClassId) renderCourseDialog(dialog.dataset.currentClassId, dialog.dataset.currentAcademicYear);
     toast(wasNotRequired ? "対応不要を解除しました" : "対応不要にしました");
+    if (!wasNotRequired) promptNotRequired({ source: array(state.snapshot?.reports).find((report) => reportKey(report) === key), overDialog: true });
   }
 
-  async function markPossibleNotRequired() {
-    const candidates = pendingTasks().filter((report) => report.possibleNotRequired);
-    if (!candidates.length) return;
-    state.prefs.notRequired = [...new Set([...state.prefs.notRequired, ...candidates.map((report) => report.key)])];
+  // 一括の確認への答えを覚える。excluded は利用者が対象外にした項目、skipped は答えずに閉じた項目。
+  // answered の項目は、いったん両方から外してから登録し直す。
+  function rememberReview({ answered = [], excluded = [], skipped = [] }) {
+    const reset = new Set(answered);
+    const merge = (current, added) => [...new Set([...array(current).filter((key) => !reset.has(key)), ...added])];
+    state.prefs.notRequiredExcluded = merge(state.prefs.notRequiredExcluded, excluded);
+    state.prefs.notRequiredSkipped = merge(state.prefs.notRequiredSkipped, skipped);
+  }
+
+  function possibleNotRequiredTasks() {
+    return pendingTasks().filter((report) => report.possibleNotRequired);
+  }
+
+  // まだ聞いていない「対応不要の可能性」があれば確認する。
+  // source は今「対応不要」にした課題で、前に答えずに閉じた項目でも、これに似ていれば聞き直す。
+  function promptNotRequired({ source = null, overDialog = false } = {}) {
+    if (!snapshotReady() || state.layoutEditMode) return;
+    if (!overDialog && document.querySelector("dialog[open]")) return;
+    const excluded = new Set(state.prefs.notRequiredExcluded);
+    const skipped = new Set(state.prefs.notRequiredSkipped);
+    openNotRequiredReview(possibleNotRequiredTasks().filter((report) => !excluded.has(report.key)
+      && (!skipped.has(report.key) || Boolean(source && StudylogTaskRules.isSimilar(report, source)))));
+  }
+
+  function reviewRow(report) {
+    const link = reportLink(report);
+    const date = report.context.date ? `${report.context.label} ${formatDate(report.context.date)}` : "日付なし";
+    return `<div class="task-row review-row" data-review-key="${esc(report.key)}">
+      <button class="task-check" data-review-toggle type="button">✓</button>
+      <span class="kind-pill">${esc(report.kind || "項目")}</span>
+      <div class="row-main"><strong>${esc(report.title || "名称なし")}</strong><span>${esc(courseName(report.classId))} · ${esc(date)}</span><span>${esc(report.possibleNotRequired.reason)}</span></div>
+      <span class="not-required-pill" data-review-state></span>
+      <div class="task-actions"><button class="not-required-button" data-review-toggle type="button"></button>${link ? `<a class="secondary-button" href="${esc(link)}" target="_blank" rel="noreferrer">開く</a>` : ""}</div>
+    </div>`;
+  }
+
+  // 対象と対象外を切り替えても、行の位置は変えない。
+  function updateReviewRows() {
+    const { keys, off } = state.review;
+    $("#not-required-review-body").querySelectorAll("[data-review-key]").forEach((row) => {
+      const included = !off.has(row.dataset.reviewKey);
+      const label = included ? "チェックを外して対象外にする" : "チェックして対象に戻す";
+      const check = row.querySelector(".task-check");
+      row.classList.toggle("is-not-required", !included);
+      check.classList.toggle("is-manual", included);
+      check.setAttribute("aria-pressed", String(included));
+      check.setAttribute("aria-label", label);
+      check.title = label;
+      row.querySelector("[data-review-state]").textContent = included ? "対応不要にする" : "対象外";
+      row.querySelector(".not-required-button").textContent = included ? "対象外にする" : "対象に戻す";
+    });
+    const count = keys.length - off.size;
+    const confirmButton = $("#not-required-review-confirm");
+    confirmButton.textContent = `${count}件を対応不要にする`;
+    confirmButton.disabled = !count;
+  }
+
+  function openNotRequiredReview(items, off = []) {
+    const dialog = $("#not-required-review-dialog");
+    if (!items.length || dialog.open) return;
+    const sorted = [...items].sort((a, b) => courseName(a.classId).localeCompare(courseName(b.classId), "ja") || compareByDate("asc")(a, b));
+    state.review = { keys: sorted.map((report) => report.key), off: new Set(off) };
+    $("#not-required-review-body").innerHTML = `<div class="task-list">${sorted.map(reviewRow).join("")}</div>`;
+    updateReviewRows();
+    dialog.showModal();
+    dialog.querySelector(".modal-card").scrollTop = 0;
+  }
+
+  // 一括ボタンからは、答えた項目も含めて全部を出す。前に対象外にした項目は対象外のまま始める。
+  function reviewAllPossibleNotRequired() {
+    const items = possibleNotRequiredTasks();
+    const excluded = new Set(state.prefs.notRequiredExcluded);
+    openNotRequiredReview(items, items.filter((report) => excluded.has(report.key)).map((report) => report.key));
+  }
+
+  function toggleReviewRow(key) {
+    if (!state.review) return;
+    if (!state.review.off.delete(key)) state.review.off.add(key);
+    updateReviewRows();
+  }
+
+  async function confirmNotRequiredReview() {
+    if (!state.review) return;
+    const { keys, off } = state.review;
+    const pending = new Set(pendingTasks().map((report) => report.key));
+    const selected = keys.filter((key) => !off.has(key) && pending.has(key));
+    state.review = null;
+    $("#not-required-review-dialog").close();
+    keepInPlace(selected);
+    state.prefs.notRequired = [...new Set([...state.prefs.notRequired, ...selected])];
+    rememberReview({ answered: keys, excluded: [...off] });
     await storageSet({ [PREFS_KEY]: state.prefs });
     render();
-    toast(`${candidates.length}件を対応不要にしました`);
+    const dialog = $("#course-dialog");
+    if (dialog.open && dialog.dataset.currentClassId) renderCourseDialog(dialog.dataset.currentClassId, dialog.dataset.currentAcademicYear);
+    toast(`${selected.length}件を対応不要にしました`);
+    // 対応不要が増えたことで新しく該当した項目があれば、続けて確認する。
+    promptNotRequired({ overDialog: true });
+  }
+
+  // 対応不要にせずに閉じた（×・Esc・「今は対応不要にしない」）。
+  async function dismissNotRequiredReview() {
+    // 続けて次の確認を開いた場合は、前の画面の close を無視する。
+    if ($("#not-required-review-dialog").open) return;
+    $("#not-required-review-body").replaceChildren();
+    if (!state.review) return;
+    const { keys, off } = state.review;
+    state.review = null;
+    rememberReview({ answered: keys, excluded: [...off], skipped: keys.filter((key) => !off.has(key)) });
+    await storageSet({ [PREFS_KEY]: state.prefs });
   }
 
   function legacyUpdateSimulator(value) {
@@ -3283,6 +3437,7 @@
       }
     });
     $("#open-connection-dialog").addEventListener("click", openConnectionDialog);
+    $("#not-required-review-dialog").addEventListener("close", () => { dismissNotRequiredReview(); });
     $("#connection-dialog").addEventListener("close", () => {
       // 連携の結果を、開いたままの見張りの画面へ反映する。
       if ($("#attendance-watch-dialog").open) renderAttendanceWatchDialog().catch(() => {});
@@ -3444,7 +3599,10 @@
       const notRequired = event.target.closest("[data-not-required-toggle]");
       if (notRequired) return toggleNotRequired(notRequired.dataset.notRequiredToggle);
       const markPossibleNotRequiredButton = event.target.closest("[data-mark-possible-not-required]");
-      if (markPossibleNotRequiredButton) return markPossibleNotRequired();
+      if (markPossibleNotRequiredButton) return reviewAllPossibleNotRequired();
+      if (event.target.closest("#not-required-review-confirm")) return confirmNotRequiredReview();
+      const reviewKey = event.target.closest("[data-review-key]");
+      if (reviewKey && !event.target.closest("a")) return toggleReviewRow(reviewKey.dataset.reviewKey);
       const course = event.target.closest("[data-course-open]");
       if (course) return renderCourseDialog(course.dataset.courseOpen, course.dataset.courseYear);
       const close = event.target.closest("[data-close-dialog]");
@@ -3681,13 +3839,16 @@
     chrome.storage.onChanged.addListener((changes, areaName) => {
       if (areaName !== "local") return;
       let changed = false;
+      let dismissedElsewhere = false;
       if (changes[SNAPSHOT_KEY]) {
         state.snapshot = changes[SNAPSHOT_KEY].newValue || null;
         StudylogDateRules.sanitizeSnapshot(state.snapshot);
         changed = true;
       }
       if (changes[PREFS_KEY]) {
+        const before = new Set(state.prefs.notRequired);
         state.prefs = normalizePreferences(changes[PREFS_KEY].newValue || {});
+        dismissedElsewhere = state.prefs.notRequired.some((key) => !before.has(key));
         $("#show-portal-schedule-memo").checked = state.prefs.showPortalScheduleMemo;
         if (!pageExists(state.view)) state.view = state.prefs.startPageId;
         changed = true;
@@ -3703,6 +3864,8 @@
       if (!changed) return;
       updateDataSummary();
       render();
+      // 取り直した課題や、スタログ側で「対応不要」にした操作で、該当する項目が増えることがある。
+      if (changes[SNAPSHOT_KEY] || dismissedElsewhere) promptNotRequired();
     });
   }
 
@@ -3727,6 +3890,7 @@
     }
     updateDataSummary();
     render();
+    promptNotRequired();
     // 開いたまま日付が変わったら、「今日」・日付の区切りを含めて描き直す。
     let renderedDay = memoDay();
     setInterval(() => {
