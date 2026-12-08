@@ -16,10 +16,7 @@
       <aside class="sidebar" aria-label="メインメニュー">
         <div class="brand">
           <img class="brand-mark" src="icons/studylog-lab.svg" alt="" aria-hidden="true">
-          <div>
-            <strong>STUDYLOG-LAB</strong>
-            <span>student dashboard</span>
-          </div>
+          <strong>STUDYLOG-LAB</strong>
         </div>
 
         <nav class="main-nav" id="main-nav" aria-label="ページ"></nav>
@@ -30,7 +27,6 @@
         </div>
 
         <div class="sidebar-foot">
-          <div class="privacy-note"><span aria-hidden="true">●</span> データはこの端末内だけ</div>
           <button class="quiet-button full-width notices-open-button" id="open-notices-dialog" type="button">お知らせ<span class="notices-badge" id="notices-badge" hidden></span></button>
           <button class="quiet-button full-width" id="open-display-settings-dialog" type="button">表示設定</button>
           <button class="quiet-button full-width" id="open-attendance-watch-dialog" type="button">出席確認の見張り</button>
@@ -45,8 +41,7 @@
           <div class="topbar-title" id="topbar-default"><strong>学習状況</strong><span id="topbar-freshness">端末内データ</span></div>
           <div class="topbar-page-header" id="topbar-page-header" aria-live="polite" hidden></div>
           <div class="topbar-actions">
-            <span class="local-badge">● 外部送信なし</span>
-            <button class="secondary-button" id="topbar-data-button" type="button">データ管理</button>
+            <span class="topbar-updated" id="topbar-updated"></span>
           </div>
         </header>
 
@@ -58,7 +53,6 @@
       <form method="dialog" class="modal-card">
         <header>
           <div>
-            <p class="eyebrow">LOCAL DATA</p>
             <h2>データ管理</h2>
           </div>
           <button class="icon-button" value="cancel" aria-label="閉じる">×</button>
@@ -69,14 +63,13 @@
             <h3>データ品質</h3>
             <div id="data-quality-help"></div>
           </div>
-          <p>不足データと、影響する機能を確認できます。</p>
           <div id="data-quality"></div>
         </section>
         <section class="backup-section" aria-labelledby="backup-title">
           <div class="feature-title-row">
             <h3 id="backup-title">バックアップと復元</h3>
           </div>
-          <p>ブラウザや端末を変えるときに、この拡張機能のデータをまとめて1つのファイルに保存し、移した先で読み込みます。</p>
+          <p>ブラウザや端末を移すときに使います。</p>
           <div class="backup-panel" id="backup-export-panel">
             <h4>書き出す内容</h4>
             <div id="backup-export-options" class="backup-options"></div>
@@ -110,7 +103,6 @@
           </div>
           <p class="help-text">学習データと一部の設定だけを扱います。メモ・返信・連携などは含みません。</p>
         </details>
-        <p class="help-text">読み込んだデータは <code>chrome.storage.local</code> に保存します。外部通信は行いません。</p>
       </form>
     </dialog>
 
@@ -118,7 +110,6 @@
       <div class="modal-card">
         <header>
           <div>
-            <p class="eyebrow">DISPLAY</p>
             <h2 id="display-settings-title">表示設定</h2>
           </div>
           <button class="icon-button" data-close-dialog="display-settings-dialog" type="button" aria-label="閉じる">×</button>
@@ -127,7 +118,6 @@
           <input id="show-portal-schedule-memo" type="checkbox">
           <span><strong>スタログ標準のメモボタンを表示する</strong><small>カレンダーの日付・曜日の右にある、スタログ標準のメモボタンを表示します。</small></span>
         </label>
-        <p class="help-text">変更は自動保存され、開いているスタログのカレンダーにも反映されます。</p>
       </div>
     </dialog>
 
@@ -135,7 +125,6 @@
       <div class="modal-card">
         <header>
           <div>
-            <p class="eyebrow">NOTICES</p>
             <h2 id="notices-title">お知らせ</h2>
           </div>
           <button class="icon-button" data-close-dialog="notices-dialog" type="button" aria-label="閉じる">×</button>
@@ -152,7 +141,6 @@
       <div class="modal-card">
         <header>
           <div>
-            <p class="eyebrow">ATTENDANCE WATCH</p>
             <h2>出席確認の見張り</h2>
           </div>
           <button class="icon-button" data-close-dialog="attendance-watch-dialog" type="button" aria-label="閉じる">×</button>
@@ -165,7 +153,6 @@
       <div class="modal-card">
         <header>
           <div>
-            <p class="eyebrow">CONNECTIONS</p>
             <h2>サービス連携</h2>
           </div>
           <button class="icon-button" data-close-dialog="connection-dialog" type="button" aria-label="閉じる">×</button>
@@ -188,7 +175,6 @@
       <div class="modal-card">
         <header>
           <div>
-            <p class="eyebrow">COMPLETION SCOPE</p>
             <h2>課題の整理率：判定と対象科目</h2>
           </div>
           <button class="icon-button" data-close-dialog="completion-settings-dialog" aria-label="閉じる">×</button>
@@ -201,7 +187,6 @@
       <form id="page-settings-form" class="modal-card">
         <header>
           <div>
-            <p class="eyebrow">CUSTOM PAGE</p>
             <h2 id="page-settings-title">ページを追加</h2>
           </div>
           <button class="icon-button" data-close-dialog="page-settings-dialog" type="button" aria-label="閉じる">×</button>
@@ -215,7 +200,6 @@
           <input id="page-settings-icon" type="hidden" value="dashboard">
           <div id="page-icon-picker" class="icon-picker" role="radiogroup" aria-label="ページのアイコン"></div>
         </fieldset>
-        <p class="help-text">ページ名は24文字以内です。アイコンは一覧から1つ選択してください。</p>
         <div class="modal-actions page-settings-actions">
           <button class="quiet-button page-delete-button" id="delete-custom-page" type="button" hidden>ページを削除</button>
           <button class="primary-button" type="submit">保存</button>
@@ -227,7 +211,6 @@
       <div class="modal-card">
         <header>
           <div>
-            <p class="eyebrow">CARD CATALOG</p>
             <h2>カードを追加</h2>
           </div>
           <button class="icon-button" data-close-dialog="card-catalog-dialog" type="button" aria-label="閉じる">×</button>

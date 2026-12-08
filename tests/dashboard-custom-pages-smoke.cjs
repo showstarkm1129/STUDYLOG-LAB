@@ -178,7 +178,7 @@ let browser;
   await page.waitForFunction(() => document.querySelector(".page-header h1")?.textContent.includes("学習チェック"));
 
   const downloadPromise = page.waitForEvent("download");
-  await page.click("#topbar-data-button");
+  await page.click("#open-data-dialog");
   await page.click(".legacy-json summary");
   await page.click("#json-export");
   const download = await downloadPromise;

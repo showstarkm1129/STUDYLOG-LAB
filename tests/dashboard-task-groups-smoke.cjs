@@ -83,7 +83,7 @@ let browser;
 
   const appText = await page.locator("#app-view").innerText();
   assert.doesNotMatch(appText, /優先度/, "the score-based priority must be gone");
-  assert.match(await page.locator("body").innerText(), /経過2・今日1・明日1/, "the page header must summarise near dates");
+  assert.equal(await page.locator(".page-header p, .page-header .eyebrow").count(), 0, "the page header shows only the title");
 
   let current = await groups();
   assert.deepEqual(current.map((group) => group.label), ["日付を過ぎた項目", "今日", "明日", "7日以内", "8日以降", "日付なし"]);

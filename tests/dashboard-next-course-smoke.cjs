@@ -40,7 +40,6 @@ const server = http.createServer((request, response) => {
       } else {
         assert.match(content, /次の授業はありません/, `${time}: no more lessons today`);
       }
-      if (time === "08:00") assert.match(await page.locator(".page-header").innerText(), /今日の2科目だけを表示/, "the header counts courses, not lesson blocks");
       if (time === "08:00") assert.match(await card.locator(".widget-later-courses").innerText(), /3限[\s\S]*科目B[\s\S]*5限[\s\S]*科目B/, "later lessons list the separated B lessons");
     }
     assert.deepEqual(errors, []);
