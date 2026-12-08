@@ -94,6 +94,11 @@ const server = http.createServer((req, res) => {
     assert.deepEqual(await groups(), ["lesson-course:1:1"], "a kind filter keeps only lessons with a matching task");
     await inbox.locator("[data-task-view-reset]").click();
     assert.deepEqual(await groups(), ["lesson-course:2:1", "lesson-course:1:2"]);
+    const statuses = await inbox.locator('[data-task-view-select="status"] option').evaluateAll((nodes) => nodes.map((node) => node.value).filter(Boolean).sort());
+    assert.deepEqual(statuses, ["受験済", "提出済", "未提出"].sort(), "scores do not make separate status choices");
+    await inbox.locator('[data-task-view-select="status"]').selectOption("提出済");
+    assert.deepEqual(await groups(), ["lesson-course:1:1"], "a status filter matches scored items");
+    await inbox.locator("[data-task-view-reset]").click();
 
     // 1回分の「資料を保存」: 配布物の画面がその回の全ファイルを選んだ状態で開く。
     await inbox.locator('[data-lesson-save="1:12"]').click();

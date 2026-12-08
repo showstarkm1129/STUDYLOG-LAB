@@ -140,7 +140,8 @@
       orders,
       course: String(stored?.course || ""),
       kind: String(stored?.kind || ""),
-      status: String(stored?.status || ""),
+      // 以前の版が保存した点数入りの値も、今の選択肢にそろえる。
+      status: stored?.status ? StudylogTaskRules.statusLabel(stored.status) : "",
       collapsed
     };
   }
@@ -968,7 +969,7 @@
     const view = taskView();
     return items.filter((item) => (!view.course || String(item.classId) === view.course)
       && (!view.kind || (item.kind || "レポート") === view.kind)
-      && (!view.status || !item.status || item.status === view.status));
+      && (!view.status || !item.status || StudylogTaskRules.statusLabel(item.status) === view.status));
   }
 
   function renderFeedbackPanel() {
@@ -1144,7 +1145,7 @@
     const view = taskView();
     return items.filter((report) => (!view.course || String(report.classId) === view.course)
       && (!view.kind || (report.kind || "項目") === view.kind)
-      && (!view.status || (report.status || "状態なし") === view.status));
+      && (!view.status || StudylogTaskRules.statusLabel(report.status) === view.status));
   }
 
   function groupTasks(items, view = taskView()) {
@@ -1156,7 +1157,9 @@
         if (!groups.has(id)) groups.set(id, { id: `course:${id}`, label: courseName(report.classId), items: [] });
         groups.get(id).items.push(report);
       });
-      return [...groups.values()].sort((a, b) => b.items.length - a.items.length || a.label.localeCompare(b.label, "ja"));
+      // 件数順だと整理するたびに区切りが入れ替わるので、科目名の順に固定する。名前が取れていない科目は最後。
+      const unnamed = (group) => Number(!courseMap().has(group.id.slice("course:".length)));
+      return [...groups.values()].sort((a, b) => unnamed(a) - unnamed(b) || a.label.localeCompare(b.label, "ja", { numeric: true }));
     }
     const dated = DATE_BUCKETS.filter((bucket) => bucket.id !== "none");
     const buckets = [...(view.order === "desc" ? [...dated].reverse() : dated), DATE_BUCKETS.find((bucket) => bucket.id === "none")];
@@ -1209,7 +1212,7 @@
       <span class="task-view-segment" role="group" aria-label="日付の並び順">${chip("data-task-view-order", "asc", "昇順", view.order === "asc", "古い日付から")}${chip("data-task-view-order", "desc", "降順", view.order === "desc", "新しい日付から")}</span>` : ""}
       <select data-task-view-select="course" aria-label="科目で絞り込み">${taskViewOptions(courseEntries, view.course, "すべての科目")}</select>
       <select data-task-view-select="kind" aria-label="種類で絞り込み">${taskViewOptions(unique(source.map((report) => report.kind || "項目")), view.kind, "すべての種類")}</select>
-      <select data-task-view-select="status" aria-label="状態で絞り込み">${taskViewOptions(unique(source.map((report) => report.status || "状態なし")), view.status, "すべての状態")}</select>
+      <select data-task-view-select="status" aria-label="状態で絞り込み">${taskViewOptions(unique(source.map((report) => StudylogTaskRules.statusLabel(report.status))), view.status, "すべての状態")}</select>
       ${filtered ? `<button class="quiet-button" data-task-view-reset type="button">絞り込みを解除</button>` : ""}
       <button class="quiet-button task-view-quiz-export" data-quiz-bulk-export type="button" title="科目を選び、クイズの解答をまとめてCSVかExcel形式で保存します">クイズの解答をまとめて保存</button>
     </div>`;
@@ -1908,6 +1911,9 @@
     $("#topbar-freshness").textContent = snapshotReady() ? `最終取得 ${formatDateTime(state.snapshot.collectedAt)}` : "データ未読込";
   }
 
+  // 描き直すと一覧の中のスクロールが先頭に戻るため、同じ一覧には位置を引き継ぐ。タブを替えた一覧は先頭から出す。
+  const KEPT_SCROLL_SELECTOR = ".widget-task-scroll, .widget-list, .widget-table-scroll";
+
   function render() {
     hideFeatureInfo();
     updateTopbar();
@@ -1923,10 +1929,23 @@
     }
     const renderers = { home: renderHome, tasks: renderTasks, attendance: renderAttendance, courses: renderCourses };
     const page = customPage();
+    const scrolled = new Map($$(KEPT_SCROLL_SELECTOR).map((element) => [element.dataset.scrollKey, [element.scrollTop, element.scrollLeft]]));
     $("#app-view").innerHTML = page ? renderCustomPage(page) : (renderers[state.view] || renderHome)();
     topbarPageHeader.replaceChildren($("#app-view .page-header"));
     topbarPageHeader.hidden = false;
     $("#topbar-default").hidden = true;
+    restoreScroll(scrolled);
+  }
+
+  // キーは描いた時点で要素に持たせる。絞り込みは、描き直す前に state の方が先に変わるため。
+  function restoreScroll(scrolled) {
+    $$(KEPT_SCROLL_SELECTOR).forEach((element, index) => {
+      const card = element.closest("[data-dashboard-card]")?.dataset.dashboardCard || "";
+      const filter = element.matches(".widget-task-scroll") ? state.taskFilter : "";
+      element.dataset.scrollKey = `${state.view}|${card}|${filter}|${index}`;
+      const position = scrolled.get(element.dataset.scrollKey);
+      if (position) [element.scrollTop, element.scrollLeft] = position;
+    });
   }
 
   async function setView(view) {

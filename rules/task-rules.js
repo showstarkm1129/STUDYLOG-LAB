@@ -18,6 +18,15 @@
       .trim();
   }
 
+  // 絞り込みに使う状態名。「完了 (59/100点)」「提出済 (80点)」の点数は落とし、「提出済 (未採点)」の区別は残す。
+  function statusLabel(status) {
+    return String(status || "")
+      .normalize("NFKC")
+      .replace(/\(\s*-?\d+(?:\.\d+)?(?:\s*\/\s*\d+(?:\.\d+)?)?\s*点\s*\)/g, "")
+      .replace(/\s+/g, " ")
+      .trim() || "状態なし";
+  }
+
   function comparableKind(value) {
     const normalized = normalize(value);
     if (/課題|レポート|report/.test(normalized)) return "report";
@@ -90,6 +99,7 @@
     normalize,
     reportKey,
     titlePattern,
+    statusLabel,
     similarity,
     isNotRequired,
     notRequiredMatch
