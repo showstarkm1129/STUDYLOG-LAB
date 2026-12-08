@@ -3,7 +3,7 @@ const path = require("node:path");
 const assert = require("node:assert/strict");
 const { chromium } = require("playwright");
 const root = path.resolve(__dirname, "..");
-const scripts = ["rules/date-rules.js", "rules/attendance-rules.js", "rules/attendance-watch-rules.js", "rules/digest-rules.js", "rules/task-rules.js", "rules/auto-sync-rules.js", "rules/download-rules.js", "bulk-download.js", "content.js"];
+const scripts = ["rules/date-rules.js", "rules/attendance-rules.js", "rules/attendance-watch-rules.js", "rules/digest-rules.js", "rules/task-rules.js", "rules/auto-sync-rules.js", "rules/download-rules.js", "save-destination.js", "bulk-download.js", "content.js"];
 const snapshot = {
   academicYear: 2026, collectedAt: new Date().toISOString(), reports: [],
   courses: [{ classId: "101", name: "数学" }, { classId: "202", name: "英語" }, { classId: "303", name: "日付未確認" }],
@@ -86,7 +86,7 @@ const materials = id => `<div id="div-class-contents" directory_id="${id}">
       const url = new URL(request.url());
       requests.push(url.pathname);
       if (cloudFixture && url.pathname.endsWith("getLessonList.php")) return route.fulfill({ body: '<table><tr><th>実施日</th><th>実施単元</th></tr><tr><td>10/01(木) 4～5限 <small>(先生)</small></td><td>03_仮想化技術(1)<br>04_仮想化技術(2)<br>補足<br></td></tr><tr><td>10/08(木) 4～5限</td><td>05_仮想化技術(3)<br></td></tr></table>' });
-      if (cloudFixture && url.pathname === "/lms/" && request.method() === "GET") return route.fulfill({ contentType: "text/html", body: '<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="/bulk-download.css"></head><body><table data-start-date="2026-10-01"><thead><tr><th>時限</th><th>木曜日</th></tr></thead><tbody><tr><th>4限</th><td class="top-timetable-table-td"><a href="/lms/class/10238/172342/">クラウドコンピューティングⅡ</a></td></tr></tbody></table></body></html>' });
+      if (cloudFixture && url.pathname === "/lms/" && request.method() === "GET") return route.fulfill({ contentType: "text/html", body: '<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="/save-destination.css"><link rel="stylesheet" href="/bulk-download.css"></head><body><table data-start-date="2026-10-01"><thead><tr><th>時限</th><th>木曜日</th></tr></thead><tbody><tr><th>4限</th><td class="top-timetable-table-td"><a href="/lms/class/10238/172342/">クラウドコンピューティングⅡ</a></td></tr></tbody></table></body></html>' });
       if (request.method() === "POST") {
         const params = new URLSearchParams(request.postData());
         const classId = params.get("class_id");
@@ -118,8 +118,8 @@ const materials = id => `<div id="div-class-contents" directory_id="${id}">
         if (url.pathname.endsWith("/html")) return route.fulfill({ contentType: "text/html", body: '<input type="password">' });
         return route.fulfill({ contentType: "application/pdf", headers: { "Content-Disposition": "attachment; filename*=UTF-8''%E8%B3%87%E6%96%99.pdf" }, body: "file contents" });
       }
-      if (/\/lms\/class\/\d+\/\d+\//.test(url.pathname)) return route.fulfill({ contentType: "text/html", body: `<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="/content.css"><link rel="stylesheet" href="/bulk-download.css"></head><body>${materials(url.pathname.split("/")[4])}</body></html>` });
-      if (url.pathname === "/lms/") return route.fulfill({ contentType: "text/html", body: `<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="/content.css"><link rel="stylesheet" href="/bulk-download.css"><style>footer{position:absolute;height:50px;width:100%;bottom:0} input{color:white} label{color:white}</style></head><body>
+      if (/\/lms\/class\/\d+\/\d+\//.test(url.pathname)) return route.fulfill({ contentType: "text/html", body: `<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="/content.css"><link rel="stylesheet" href="/save-destination.css"><link rel="stylesheet" href="/bulk-download.css"></head><body>${materials(url.pathname.split("/")[4])}</body></html>` });
+      if (url.pathname === "/lms/") return route.fulfill({ contentType: "text/html", body: `<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="/content.css"><link rel="stylesheet" href="/save-destination.css"><link rel="stylesheet" href="/bulk-download.css"><style>footer{position:absolute;height:50px;width:100%;bottom:0} input{color:white} label{color:white}</style></head><body>
         <table data-start-date="2026-09-28"><thead><tr><th>時限</th><th data-date="2026-09-28">月曜日</th><th data-date="2026-09-29">火曜日</th><th data-date="2026-09-30">水曜日</th></tr></thead><tbody>
         <tr><th>1限</th><td class="top-timetable-table-td"><a href="/lms/class/101/11/">数学</a></td><td class="top-timetable-table-td"><a href="/lms/class/101/">数学</a></td><td class="top-timetable-table-td"><a href="/lms/class/303/">日付未確認</a></td></tr>
         <tr><th>3限</th><td class="top-timetable-table-td"><a href="/lms/class/202/">英語</a></td><td></td><td></td></tr>${failEnglish ? '<tr><th>4限</th><td class="top-timetable-table-td"><a href="/lms/class/303/">日付未確認</a></td><td></td><td></td></tr>' : ''}</tbody></table></body></html>` });

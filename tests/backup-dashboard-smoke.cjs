@@ -6,6 +6,7 @@ const assert = require("node:assert/strict");
 const dependencyRoot = process.argv[2];
 const { chromium } = require(dependencyRoot ? path.join(dependencyRoot, "playwright") : "playwright");
 const root = process.cwd();
+const { stubFolderPicker, readFolder } = require("./opfs-folder.cjs");
 const mime = { ".html": "text/html", ".css": "text/css", ".js": "text/javascript" };
 const SLACK = "https://hooks.slack.com/services/T000/B000/xxxxxxxxxxxxxxxxxxxxxxxx";
 const snapshot = {
@@ -77,6 +78,38 @@ let browser;
   const full = JSON.parse(fs.readFileSync(fullFile, "utf8"));
   assert.equal(full.includesSecrets, true);
   assert.equal(full.data.connections.slack.accessToken, "xoxe-secret");
+
+  // 「保存先を指定」では、選んだフォルダーに直接書き込む。既定は Chromeのダウンロード。
+  await source.evaluate(stubFolderPicker);
+  const backupDestination = source.locator("#backup-destination");
+  assert(await backupDestination.locator('[value="downloads"]').isChecked(), "既定は Chromeのダウンロード");
+  await backupDestination.locator('[value="folder"]').check();
+  assert(await source.isDisabled("#backup-export"), "フォルダーを選ぶまで書き出せない");
+  await backupDestination.locator("[data-pick-folder]").click();
+  await source.waitForSelector("#backup-export:not([disabled])");
+  const unexpected = [];
+  source.on("download", (item) => unexpected.push(item.suggestedFilename()));
+  await source.click("#backup-export");
+  await source.waitForFunction(() => /「指定先 \/ .+\.json」に保存しました/.test(document.querySelector("#backup-export-status").textContent));
+  await source.click(".legacy-json summary");
+  const jsonDestination = source.locator("#json-destination");
+  assert(await jsonDestination.locator('[value="downloads"]').isChecked(), "欄ごとに既定から始まる");
+  assert.equal(await jsonDestination.locator("[data-folder-label]").innerText(), "保存先を指定：指定先", "選んだフォルダーは共通で覚える");
+  await jsonDestination.locator('[value="folder"]').check();
+  await source.click("#json-export");
+  await source.waitForFunction(() => /に保存しました/.test(document.querySelector("#json-export-status").textContent));
+  const written = Object.entries(await readFolder(source));
+  assert.equal(written.length, 2);
+  assert.equal(JSON.parse(written.find(([name]) => name.includes("backup"))[1]).format, "studylog-backup");
+  assert.equal(JSON.parse(written.find(([name]) => name.includes("studylog-lab-dashboard"))[1]).studylogDashboard.schemaVersion, 4);
+  assert.deepEqual(unexpected, [], "Chromeのダウンロードは使わない");
+  if (process.env.BACKUP_DESTINATION_SCREENSHOT) await source.screenshot({ path: process.env.BACKUP_DESTINATION_SCREENSHOT });
+
+  // 画面を開き直すと、既定に戻る。
+  await source.evaluate(() => document.querySelector("#data-dialog").close());
+  await source.click("#open-data-dialog");
+  assert(await backupDestination.locator('[value="downloads"]').isChecked());
+  assert.equal(await source.textContent("#backup-export-status"), "");
   await source.close();
 
   // 新しいブラウザ：空の状態から復元する
