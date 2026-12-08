@@ -107,6 +107,7 @@ let browser;
 
   // 画面を開き直すと、既定に戻る。
   await source.evaluate(() => document.querySelector("#data-dialog").close());
+  await source.click("#open-settings-menu");
   await source.click("#open-data-dialog");
   assert(await backupDestination.locator('[value="downloads"]').isChecked());
   assert.equal(await source.textContent("#backup-export-status"), "");
