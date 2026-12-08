@@ -632,8 +632,8 @@
     return `<span class="feature-info" data-feature-info="${esc(key)}"><button class="feature-info-button" type="button" aria-label="${esc(feature.name)}の説明" aria-describedby="${id}">i</button><span class="feature-info-popover" id="${id}" role="tooltip"><strong>${esc(feature.name)}</strong><span>${esc(feature.description)}</span></span></span>`;
   }
 
-  function pageHeader(eyebrow, title, subtitle, actions = "", infoKey = "") {
-    return `<div class="page-header"><div><p class="eyebrow">${esc(eyebrow)}</p><div class="feature-title-row"><h1>${esc(title)}</h1>${featureInfo(infoKey)}</div><p>${esc(subtitle)}</p></div>${actions ? `<div class="header-actions">${actions}</div>` : ""}</div>`;
+  function pageHeader(title, actions = "", infoKey = "") {
+    return `<div class="page-header"><div><div class="feature-title-row"><h1>${esc(title)}</h1>${featureInfo(infoKey)}</div></div>${actions ? `<div class="header-actions">${actions}</div>` : ""}</div>`;
   }
 
   function cardHead(title, subtitle = "", infoKey = "", actions = "") {
@@ -754,7 +754,7 @@
   }
 
   function compactTaskRows(tasks, limit, actionable = false, extra = null) {
-    const renderRow = (report, index) => {
+    const renderRow = (report) => {
       const context = reportContext(report);
       if (actionable) {
         const link = reportLink(report);
@@ -766,7 +766,7 @@
           <div class="task-actions"><button class="not-required-button" data-not-required-toggle="${esc(report.key)}" type="button">対応不要</button>${link ? `<a class="secondary-button" href="${esc(link)}" target="_blank" rel="noreferrer">開く</a>` : ""}</div>
         </div>`;
       }
-      return `<button class="widget-list-row widget-row-button" data-course-open="${esc(report.classId)}" data-report-key="${esc(report.key)}" type="button"><span class="widget-row-index">${index + 1}</span><div><strong>${esc(report.title || "名称なし")}</strong><span>${esc(courseName(report.classId))} · ${esc(context.date ? relativeDate(context.date) : "日付なし")}</span></div><span class="kind-pill">${esc(report.kind || "項目")}</span></button>`;
+      return `<button class="widget-list-row widget-row-button" data-course-open="${esc(report.classId)}" data-report-key="${esc(report.key)}" type="button"><div><strong>${esc(report.title || "名称なし")}</strong><span>${esc(courseName(report.classId))} · ${esc(context.date ? relativeDate(context.date) : "日付なし")}</span></div><span class="kind-pill">${esc(report.kind || "項目")}</span></button>`;
     };
     const rows = tasks.slice(0, limit).map(renderRow).join("");
     const extraRows = extra?.tasks.length ? `<div class="widget-list-divider">${esc(extra.label)}</div>${extra.tasks.map(renderRow).join("")}` : "";
@@ -775,8 +775,8 @@
 
   function renderTodaySummaryWidget(size) {
     const { tasks, reports, stats } = todayWidgetContext();
-    if (size === "small") return `${cardHead("今日のブリーフ", "今日の科目だけを集計", "today-brief")}<div class="widget-primary-number">${tasks.length}<small>未完了</small></div><p class="widget-footnote">整理済み ${stats.completion}% · ${stats.effectiveDone}/${reports.length}件</p>`;
-    return `${cardHead("今日の科目の全体像", "未完了・整理率・手動完了", "today-brief")}<div class="metric-row three"><div class="metric"><strong>${tasks.length}</strong><span>未完了</span></div><div class="metric"><strong>${stats.completion}<small>%</small></strong><span>整理済み</span></div><div class="metric"><strong>${stats.manualDone}</strong><span>手動完了</span></div></div>${todayPendingByCourse(tasks)}`;
+    if (size === "small") return `${cardHead("今日のブリーフ", "", "today-brief")}<div class="widget-primary-number">${tasks.length}<small>未完了</small></div><p class="widget-footnote">整理済み ${stats.completion}% · ${stats.effectiveDone}/${reports.length}件</p>`;
+    return `${cardHead("今日の科目の全体像", "", "today-brief")}<div class="metric-row three"><div class="metric"><strong>${tasks.length}</strong><span>未完了</span></div><div class="metric"><strong>${stats.completion}<small>%</small></strong><span>整理済み</span></div><div class="metric"><strong>${stats.manualDone}</strong><span>手動完了</span></div></div>${todayPendingByCourse(tasks)}`;
   }
 
   function todayPendingByCourse(tasks) {
@@ -784,8 +784,8 @@
     for (const task of tasks) counts.set(String(task.classId), (counts.get(String(task.classId)) || 0) + 1);
     const rows = [...counts].sort((a, b) => b[1] - a[1]);
     if (!rows.length) return `<p class="widget-footnote">今日の科目に未完了の項目はありません</p>`;
-    // 3行に収める。4科目以上なら上位2科目と「ほかN科目」の合計行にする。
-    const visible = rows.length > 3 ? rows.slice(0, 2) : rows;
+    // 中サイズの高さに収まる2行までにする。3科目以上なら1位の科目と「ほかN科目」の合計行にする。
+    const visible = rows.length > 2 ? rows.slice(0, 1) : rows;
     const hidden = rows.slice(visible.length);
     const shown = visible.map(([classId, count]) => `<button class="widget-margin-row" data-course-open="${esc(classId)}" type="button"><span>${esc(courseName(classId))}</span><strong>未完了 ${count}件</strong></button>`).join("");
     const rest = hidden.length ? `<div class="widget-margin-row is-summary"><span>ほか${hidden.length}科目</span><strong>未完了 ${sum(hidden, ([, count]) => count)}件</strong></div>` : "";
@@ -803,7 +803,7 @@
 
   function renderNextCourseWidget(size) {
     const nextCourse = nextDifferentCourse(dashboardNow(), { todayOnly: true });
-    if (!nextCourse) return `${cardHead("次の科目", "今日の時間割から判定", "next-course")}<div class="widget-next-course"><div><h3>次の授業はありません</h3><p>今日の授業はすべて終了しています。</p></div><span class="widget-period">--</span></div>`;
+    if (!nextCourse) return `${cardHead("次の科目", "", "next-course")}<div class="widget-next-course"><div><h3>次の授業はありません</h3></div><span class="widget-period">--</span></div>`;
     const slot = nextCourse.slot;
     const time = PERIOD_TIMES[Number(slot.period)];
     const teacher = esc(slot.teacherName || "教師未取得");
@@ -813,25 +813,25 @@
     const lesson = slot.directoryId && /^\d+$/.test(String(slot.directoryId)) ? `${encodeURIComponent(slot.directoryId)}/` : "";
     const query = !lesson && slot.date ? `?${new URLSearchParams({ studylogDate: slot.date, studylogPeriod: String(slot.period || ""), studylogOpenLesson: "1" })}` : "";
     const href = slot.classId ? `${PORTAL_ORIGIN}/lms/class/${encodeURIComponent(slot.classId)}/${lesson}${query}` : "";
-    return `${cardHead("次の科目", size === "medium" ? "同じ科目の連続時限は飛ばして表示" : "今日の時間割", "next-course")}<div class="widget-next-course${exam ? " is-unit-exam" : ""}"><div>${exam ? unitExamBadge() : ""}<h3>${href ? `<a class="widget-course-link" href="${esc(href)}" target="_blank" rel="noreferrer">${esc(slot.courseName || courseName(slot.classId))}</a>` : esc(slot.courseName || courseName(slot.classId))}</h3>${detail}</div><span class="widget-period">${esc(slot.period)}<small>限</small></span></div>${size === "medium" ? renderLaterCourses(slot) : ""}`;
+    return `${cardHead("次の科目", "", "next-course")}<div class="widget-next-course${exam ? " is-unit-exam" : ""}"><div>${exam ? unitExamBadge() : ""}<h3>${href ? `<a class="widget-course-link" href="${esc(href)}" target="_blank" rel="noreferrer">${esc(slot.courseName || courseName(slot.classId))}</a>` : esc(slot.courseName || courseName(slot.classId))}</h3>${detail}</div><span class="widget-period">${esc(slot.period)}<small>限</small></span></div>${size === "medium" ? renderLaterCourses(slot) : ""}`;
   }
 
   function renderCompletionWidget() {
     const { reports, selectedTodayClassIds, todayClassIds, stats } = todayWidgetContext();
     const details = `<div class="widget-completion-panel"><div class="widget-completion-summary"><strong>${stats.effectiveDone}/${reports.length}件</strong><span>未完了候補 ${stats.pending}件</span></div><div class="widget-completion-actions"><button class="secondary-button" data-view-target="tasks" type="button">課題を確認</button><button class="secondary-button" data-open-completion-settings type="button">判定・科目</button></div></div>` +
       `<dl class="widget-breakdown-list" aria-label="完了の内訳"><div><dt>スタログ上で完了</dt><dd>${stats.portalDone}</dd></div><div><dt>D判定で補講完了</dt><dd>${stats.digestDone}</dd></div><div><dt>手動で完了</dt><dd>${stats.manualDone}</dd></div></dl>`;
-    return `${cardHead("課題の整理率", `選択した今日の科目 · ${selectedTodayClassIds.size}/${todayClassIds.size}科目`, "completion-ring")}<div class="widget-ring-layout"><div class="ring" style="--value:${stats.completion}"><div class="ring-label"><strong>${stats.completion}%</strong><span>整理済み</span></div></div>${details}</div>`;
+    return `${cardHead("課題の整理率", selectedTodayClassIds.size < todayClassIds.size ? `対象 ${selectedTodayClassIds.size}/${todayClassIds.size}科目` : "", "completion-ring")}<div class="widget-ring-layout"><div class="ring" style="--value:${stats.completion}"><div class="ring-label"><strong>${stats.completion}%</strong><span>整理済み</span></div></div>${details}</div>`;
   }
 
   function renderTodayLessonsWidget() {
     const { today } = todayWidgetContext();
     const limit = 3;
-    return `${cardHead("今日の授業", today.length ? `${new Set(today.map((slot) => String(slot.classId))).size}科目` : "時間割から確認")}<div class="widget-list">${today.slice(0, limit).map((slot) => `<div class="widget-list-row"><span class="widget-row-index">${esc(slot.period)}</span><div><strong>${esc(slot.courseName || courseName(slot.classId))}</strong><span>${esc(PERIOD_TIMES[Number(slot.period)]?.start || "時刻不明")} · ${esc(slot.teacherName || "教師未取得")} · ${esc(slot.room ? `${slot.room}教室` : "教室未取得")}</span></div><span class="kind-pill">${esc(slot.period)}限</span></div>`).join("") || `<div class="empty-inline">今日の時間割はありません。</div>`}</div>`;
+    return `${cardHead("今日の授業", today.length ? `${new Set(today.map((slot) => String(slot.classId))).size}科目` : "")}<div class="widget-list">${today.slice(0, limit).map((slot) => `<div class="widget-list-row"><div><strong>${esc(slot.courseName || courseName(slot.classId))}</strong><span>${esc(PERIOD_TIMES[Number(slot.period)]?.start || "時刻不明")} · ${esc(slot.teacherName || "教師未取得")} · ${esc(slot.room ? `${slot.room}教室` : "教室未取得")}</span></div><span class="kind-pill">${esc(slot.period)}限</span></div>`).join("") || `<div class="empty-inline">今日の時間割はありません。</div>`}</div>`;
   }
 
   function renderNextCandidatesWidget(size) {
     const { tasks, todayClassIds } = todayWidgetContext();
-    const head = cardHead("次に確認する候補", "今日の科目の未対応を日付が近い順に", "next-candidates");
+    const head = cardHead("次に確認する候補", "", "next-candidates");
     if (size !== "large") return `${head}${compactTaskRows(tasks, 3, true)}`;
     // 大サイズは8行分の高さがある。今日の科目だけで埋まらないときは、区切り行のあとにほかの科目の未対応で埋める。
     const rowsThatFit = 8;
@@ -857,25 +857,25 @@
     const list = tightest.length
       ? `<div class="widget-margin-list" aria-label="欠席余裕が少ない科目">${tightest.map((course) => `<button class="widget-margin-row" data-course-open="${esc(course.classId)}" data-course-year="${esc(course.academicYear)}" type="button"><span>${esc(course.name)}</span><strong class="${marginClass(course.margin)}">${course.margin < 0 ? `${-course.margin}回超過` : `あと${course.margin}回`}</strong></button>`).join("")}</div>`
       : `<p class="widget-footnote">欠席余裕を計算できる科目はまだありません</p>`;
-    return `${cardHead("全科目の出席扱い率", `出席＋公欠 ${attended} / 欠席 ${absent}`, "attendance-alert")}<div class="widget-ring-layout"><div class="ring tint" style="--value:${percent}"><div class="ring-label"><strong>${percent}%</strong><span>現在</span></div></div><div class="widget-margin-panel"><div class="widget-completion-summary is-inline"><strong>${alertCount}科目</strong><span>欠席余裕2回以下</span></div>${list}</div></div>`;
+    return `${cardHead("全科目の出席扱い率", `出席＋公欠 ${attended} / 欠席 ${absent}`, "attendance-alert")}<div class="widget-ring-layout"><div class="ring tint" style="--value:${percent}"><div class="ring-label"><strong>${percent}%</strong></div></div><div class="widget-margin-panel"><div class="widget-completion-summary is-inline"><strong>${alertCount}科目</strong><span>欠席余裕2回以下</span></div>${list}</div></div>`;
   }
 
   function renderAbsenceSimulatorWidget() {
-    return `${cardHead("欠席シミュレーター", "今後休む回数を簡単計算", "absence-simulator")}${renderSimulator()}`;
+    return `${cardHead("欠席シミュレーター", "", "absence-simulator")}${renderSimulator()}`;
   }
 
   function renderAbsenceSafetyWidget() {
     const { courses } = attendanceWidgetContext();
     const years = [...new Set(courses.map((course) => course.academicYear))].sort((a, b) => b - a);
     const rows = years.map((year) => `<tbody>${years.length > 1 ? `<tr><th colspan="4">${year}年度</th></tr>` : ""}${courses.filter((course) => course.academicYear === year).map((course) => `<tr data-course-open="${esc(course.classId)}" data-course-year="${year}"><td class="table-course">${esc(course.name)}</td><td>${course.hasAttendance ? `${Math.round(course.attendance * 100)}%` : "未取得"}</td><td>${course.hasAttendance ? course.absent || 0 : "—"}</td><td><strong class="${course.margin < 0 ? "text-danger" : course.margin <= 2 ? "text-warn" : "text-good"}">${course.margin === null ? "—" : `${course.margin}回`}</strong></td></tr>`).join("")}</tbody>`).join("");
-    return `${cardHead("科目別セーフティ残量", "欠席余裕が少ない科目から表示", "absence-safety")}<div class="widget-table-scroll"><table class="attendance-table"><thead><tr><th>科目</th><th>出席扱い率</th><th>欠席</th><th>欠席余裕</th></tr></thead>${rows}</table></div>`;
+    return `${cardHead("科目別セーフティ残量", "", "absence-safety")}<div class="widget-table-scroll"><table class="attendance-table"><thead><tr><th>科目</th><th>出席扱い率</th><th>欠席</th><th>欠席余裕</th></tr></thead>${rows}</table></div>`;
   }
 
   function renderPendingOverviewWidget(size) {
     if (size === "large") return renderTaskInboxContent();
     const tasks = pendingTasks();
-    if (size === "small") return `${cardHead("未完了インボックス", "全科目", "pending-inbox")}<div class="widget-primary-number">${tasks.length}<small>件</small></div><p class="widget-footnote">課題ページですべて確認できます</p>`;
-    return `${cardHead("未完了インボックス", "全科目から日付が近い順", "pending-inbox")}${compactTaskRows(tasks, 3)}`;
+    if (size === "small") return `${cardHead("未完了インボックス", "", "pending-inbox")}<div class="widget-primary-number">${tasks.length}<small>件</small></div>${nearDateSummary(tasks) ? `<p class="widget-footnote">${esc(nearDateSummary(tasks))}</p>` : ""}`;
+    return `${cardHead("未完了インボックス", tasks.length ? `${tasks.length}件` : "", "pending-inbox")}${compactTaskRows(tasks, 3)}`;
   }
 
   function feedbackEntries() {
@@ -906,11 +906,11 @@
   function renderFeedbackRows(entries, { compact = false } = {}) {
     if (!entries.length) return "";
     if (compact) {
-      // 中サイズは3件（編集表示では2件）を2行ずつで見せる。科目名とコメントの冒頭を1行にまとめ、編集表示でも収める。
+      // 中サイズは2件（編集表示では1件）を2行ずつで見せる。科目名とコメントの冒頭を1行にまとめ、編集表示でも収める。
       return `<div class="feedback-list">${entries.map((entry) => {
         const change = feedbackChangeLabel(entry);
         const summary = `${courseName(entry.classId)} · ${entry.comment ? entry.comment.replace(/\s+/g, " ") : "コメントなし（採点のみ）"}`;
-        return `<div class="feedback-row${entry.unread ? " is-unread" : ""}" data-feedback-key="${esc(entry.key)}"><span class="feedback-dot" aria-label="${entry.unread ? "未読" : "既読"}"></span><div class="feedback-main"><div class="feedback-title"><strong>${esc(entry.title || "名称なし")}</strong>${change ? `<span class="feedback-change${entry.change === "updated" ? " is-updated" : ""}">${esc(change)}</span>` : ""}<span class="status-pill done">${esc(feedbackScoreLabel(entry))}</span></div><span class="feedback-summary">${esc(summary)}</span></div></div>`;
+        return `<div class="feedback-row${entry.unread ? " is-unread" : ""}" data-feedback-key="${esc(entry.key)}"><div class="feedback-main"><div class="feedback-title"><strong>${esc(entry.title || "名称なし")}</strong>${change ? `<span class="feedback-change${entry.change === "updated" ? " is-updated" : ""}">${esc(change)}</span>` : ""}<span class="status-pill done">${esc(feedbackScoreLabel(entry))}</span></div><span class="feedback-summary">${esc(summary)}</span></div></div>`;
       }).join("")}</div>`;
     }
     return renderFeedbackTaskRows(entries);
@@ -929,7 +929,7 @@
         <button class="task-check${read ? " is-manual" : ""}" data-feedback-toggle="${esc(entry.key)}" type="button" aria-pressed="${read}" aria-label="${label}" title="${label}">✓</button>
         <span class="task-badges"><span class="kind-pill">レポート</span>${change ? `<span class="feedback-change${entry.change === "updated" ? " is-updated" : ""}">${esc(change)}</span>` : ""}</span>
         <div class="row-main"><strong>${esc(entry.title || "名称なし")}</strong><span>${esc(feedbackMeta(entry))}</span>${comment}</div>
-        <span class="completion-state"><span class="status-pill done">${esc(feedbackScoreLabel(entry))}</span><small>${read ? "既読" : "未読"}</small></span>
+        <span class="completion-state"><span class="status-pill done">${esc(feedbackScoreLabel(entry))}</span></span>
         <div class="task-actions">${link ? `<a class="secondary-button" href="${esc(link)}" target="_blank" rel="noreferrer">結果ページ</a>` : ""}</div>
       </div>`;
     }).join("")}</div>`;
@@ -950,14 +950,14 @@
   }
 
   function feedbackEmptyMessage() {
-    if (!state.feedbackStore) return "まだ返信を確認していません。スタログを開くと自動で確認します。";
+    if (!state.feedbackStore) return "まだ返信はありません。";
     const remaining = Number(state.feedbackStore.lastVisit?.remaining || 0);
     return remaining ? `確認中です。残り${remaining}件は次にスタログを開いたときに続きから読みます。` : "新しい返信はありません。";
   }
 
   function feedbackStatusLine() {
     const visit = state.feedbackStore?.lastVisit;
-    if (!visit) return "スタログを開くと自動で確認します";
+    if (!visit) return "";
     if (visit.stoppedBy === "logged-out") return `${formatDateTime(visit.at)} · ログインが切れていたため確認できませんでした`;
     const remaining = Number(visit.remaining || 0);
     return `${formatDateTime(visit.at)}に確認${remaining ? ` · 残り${remaining}件は次回` : ""}`;
@@ -986,23 +986,24 @@
     ].filter((group) => group.items.length);
     const total = allEntries.length + allWaiting.length;
     const shown = entries.length + waiting.length;
-    const note = `${taskViewControls({ grouping: false })}<p class="task-view-note">${shown === total ? "" : `${shown} / ${total}件を表示中 · `}${esc(feedbackStatusLine())}</p>`;
+    const status = [shown === total ? "" : `${shown} / ${total}件を表示中`, feedbackStatusLine()].filter(Boolean).join(" · ");
+    const note = `${taskViewControls({ grouping: false })}${status ? `<p class="task-view-note">${esc(status)}</p>` : ""}`;
     if (!groups.length) return `${note}<div class="widget-task-scroll"><div class="empty-inline">${esc(total ? "絞り込みに該当する返信はありません。" : feedbackEmptyMessage())}</div></div>`;
     return `${note}<div class="widget-task-scroll"><div class="task-groups">${groups.map((group) => `<details class="task-group" data-task-group="${esc(group.id)}"${isTaskGroupCollapsed(group) ? "" : " open"}><summary><strong>${esc(group.label)}</strong><span class="task-group-count">${group.items.length}件</span><span class="task-group-meta"></span>${group.action || ""}</summary>${group.rows()}</details>`).join("")}</div></div>`;
   }
 
   function renderReportFeedbackWidget(size) {
-    if (size === "large") return `${cardHead("先生からの返信", "提出したレポートの評価コメントと得点", "report-feedback")}${renderFeedbackPanel()}`;
+    if (size === "large") return `${cardHead("先生からの返信", "", "report-feedback")}${renderFeedbackPanel()}`;
     const entries = feedbackEntries();
     const unread = entries.filter((entry) => entry.unread);
     const waiting = feedbackWaiting().length;
     const open = `<button class="quiet-button" data-open-feedback type="button">すべて見る</button>`;
     if (size === "small") {
       const latest = unread[0] || entries[0];
-      return `${cardHead("先生からの返信", "未読の返信", "report-feedback", open)}<div class="widget-primary-number">${unread.length}<small>件</small></div><p class="widget-footnote">${esc(latest ? `最新: ${latest.title}` : feedbackEmptyMessage())}${waiting ? ` · 採点待ち ${waiting}件` : ""}</p>`;
+      return `${cardHead("先生からの返信", "", "report-feedback", open)}<div class="widget-primary-number">${unread.length}<small>件の未読</small></div><p class="widget-footnote">${esc(latest ? `最新: ${latest.title}` : feedbackEmptyMessage())}${waiting ? ` · 採点待ち ${waiting}件` : ""}</p>`;
     }
-    const subtitle = `${unread.length ? `未読 ${unread.length}件` : "未読なし"}${waiting ? ` · 採点待ち ${waiting}件` : ""}`;
-    const rows = renderFeedbackRows((unread.length ? unread : entries).slice(0, 3), { compact: true });
+    const subtitle = [unread.length ? `未読 ${unread.length}件` : entries.length ? "未読なし" : "", waiting ? `採点待ち ${waiting}件` : ""].filter(Boolean).join(" · ");
+    const rows = renderFeedbackRows((unread.length ? unread : entries).slice(0, 2), { compact: true });
     return `${cardHead("先生からの返信", subtitle, "report-feedback", open)}${rows || `<div class="empty-inline">${esc(feedbackEmptyMessage())}</div>`}`;
   }
 
@@ -1103,9 +1104,8 @@
   }
 
   function renderHome() {
-    const today = todayCourseBlocks();
     const actions = `<button class="primary-button" data-view-target="tasks" type="button">課題を確認</button>`;
-    return pageHeader("TODAY", new Intl.DateTimeFormat("ja-JP", { month: "long", day: "numeric", weekday: "long", ...JAPAN_TIME }).format(dashboardNow()), `${formatDateTime(state.snapshot.collectedAt)}に更新 · 今日の${new Set(today.map((slot) => String(slot.classId))).size}科目だけを表示`, actions) +
+    return pageHeader(new Intl.DateTimeFormat("ja-JP", { month: "long", day: "numeric", weekday: "long", ...JAPAN_TIME }).format(dashboardNow()), actions) +
       `<div class="standard-grid">
         ${SHOW_HOME_INSIGHTS ? renderDashboardCard({ cardId: "today-summary", size: "medium" }) : ""}
         ${renderDashboardCard({ cardId: "next-course", size: "medium" })}
@@ -1214,7 +1214,7 @@
       <select data-task-view-select="kind" aria-label="種類で絞り込み">${taskViewOptions(unique(source.map((report) => report.kind || "項目")), view.kind, "すべての種類")}</select>
       <select data-task-view-select="status" aria-label="状態で絞り込み">${taskViewOptions(unique(source.map((report) => StudylogTaskRules.statusLabel(report.status))), view.status, "すべての状態")}</select>
       ${filtered ? `<button class="quiet-button" data-task-view-reset type="button">絞り込みを解除</button>` : ""}
-      <button class="quiet-button task-view-quiz-export" data-quiz-bulk-export type="button" title="科目を選び、クイズの解答をまとめてCSVかExcel形式で保存します">クイズの解答をまとめて保存</button>
+      ${grouping ? `<button class="quiet-button task-view-quiz-export" data-quiz-bulk-export type="button" title="科目を選び、クイズの解答をまとめてCSVかExcel形式で保存します">クイズの解答をまとめて保存</button>` : ""}
     </div>`;
   }
 
@@ -1380,7 +1380,8 @@
 
   function renderLessonSaveBar() {
     const count = selectedLessons().length;
-    return `<div class="lesson-save-bar${count ? " has-selection" : ""}"><span>${count ? `${count}回を選択中` : "行の右半分を押すか右端のチェックで回を選ぶと、まとめて資料を保存できます"}</span>${count ? `<button class="primary-button" data-lesson-save-selected type="button">選択した${count}回の資料を保存</button><button class="quiet-button" data-lesson-clear type="button">選択を解除</button>` : ""}</div>`;
+    if (!count) return "";
+    return `<div class="lesson-save-bar"><span>${count}回を選択中</span><button class="primary-button" data-lesson-save-selected type="button">選択した${count}回の資料を保存</button><button class="quiet-button" data-lesson-clear type="button">選択を解除</button></div>`;
   }
 
   // 課題の行から選んだ回が授業回の一覧に無い場合も、科目と回のIDだけで保存できるようにする。
@@ -1495,29 +1496,28 @@
     const source = taskSourceItems();
     const items = applyTaskFilters(source);
     const headings = {
-      lessons: ["授業回ごとの状況", "未対応などで絞り込まず、各回の課題とスタログ上の状態を並べます。資料もここから保存できます"],
-      pending: ["スタログ上で未対応の項目", "未提出・未完了・未回答・未受験・未実施をまとめています。実施日が無い項目は授業日で区切ります"],
-      manual: ["手動で完了した項目", "チェックを外すと未対応の一覧へ戻ります"],
-      "not-required": ["対応不要にした項目", "解除すると未対応の一覧へ戻ります"]
+      lessons: "授業回ごとの状況",
+      pending: "スタログ上で未対応の項目",
+      manual: "手動で完了した項目",
+      "not-required": "対応不要にした項目"
     };
     const heading = headings[state.taskFilter] || headings.pending;
     const feedbackUnread = feedbackEntries().filter((entry) => entry.unread).length;
     const lessonCount = allLessons().filter((lesson) => !lesson.orphan && !lesson.archived).length;
     const filter = `<div class="filter-bar"><button class="filter-chip${state.taskFilter === "lessons" ? " is-active" : ""}" data-task-filter="lessons" type="button">授業回 ${lessonCount}</button><button class="filter-chip${state.taskFilter === "pending" ? " is-active" : ""}" data-task-filter="pending" type="button">未対応 ${pending.length}</button><button class="filter-chip${state.taskFilter === "manual" ? " is-active" : ""}" data-task-filter="manual" type="button">手動完了 ${manualCount}</button><button class="filter-chip${state.taskFilter === "not-required" ? " is-active" : ""}" data-task-filter="not-required" type="button">対応不要 ${notRequiredCount}</button><button class="filter-chip${state.taskFilter === "feedback" ? " is-active" : ""}${feedbackUnread ? " has-unread" : ""}" data-task-filter="feedback" type="button">返信 ${feedbackUnread}</button>${state.taskFilter === "pending" && possibleNotRequiredCount ? `<button class="secondary-button" data-mark-possible-not-required type="button">「対応不要の可能性」を一括で対応不要にする（${possibleNotRequiredCount}件）</button>` : ""}</div>`;
-    if (state.taskFilter === "feedback") return `${cardHead("先生からの返信", "提出したレポートに付いた評価コメントと得点です。既読はこの拡張機能の中だけで記録します", "report-feedback")}${filter}${renderFeedbackPanel()}`;
+    if (state.taskFilter === "feedback") return `${cardHead("先生からの返信", "", "report-feedback")}${filter}${renderFeedbackPanel()}`;
     if (state.taskFilter === "lessons") {
       const lessons = filteredLessons();
       const view = taskView();
       const note = view.course || view.kind || view.status ? `<p class="task-view-note">${lessons.filter((lesson) => !lesson.orphan).length}回を表示中</p>` : "";
-      return `${cardHead(heading[0], heading[1], "lesson-overview")}${filter}${taskViewControls()}${note}${renderLessonSaveBar()}<div class="widget-task-scroll">${renderLessonGroups(lessons)}</div>`;
+      return `${cardHead(heading, "", "lesson-overview")}${filter}${taskViewControls()}${note}${renderLessonSaveBar()}<div class="widget-task-scroll">${renderLessonGroups(lessons)}</div>`;
     }
     const shown = items.length === source.length ? "" : `<p class="task-view-note">${items.length} / ${source.length}件を表示中</p>`;
-    return `${cardHead(heading[0], heading[1], "pending-inbox")}${filter}${taskViewControls()}${shown}${renderLessonSaveBar()}<div class="widget-task-scroll">${renderTaskGroups(items, { bulk: state.taskFilter === "pending" })}</div>`;
+    return `${cardHead(heading, "", "pending-inbox")}${filter}${taskViewControls()}${shown}${renderLessonSaveBar()}<div class="widget-task-scroll">${renderTaskGroups(items, { bulk: state.taskFilter === "pending" })}</div>`;
   }
 
   function renderTasks() {
-    const summary = nearDateSummary(pendingTasks());
-    return pageHeader("TASKS", "課題を整理する", `日付別・科目別に区切って確認できます${summary ? ` · ${summary}` : ""}`) +
+    return pageHeader("課題を整理する") +
       `<div class="standard-grid tasks-page-grid">${renderDashboardCard({ cardId: "pending-overview", size: "large" })}</div>`;
   }
 
@@ -1548,7 +1548,7 @@
     if (!course) return `<div class="empty-inline">科目データがありません。</div>`;
     const projection = simulatorProjection(course);
     const selectable = courseStats().filter((item) => state.showArchivedAttendance || !item.archived);
-    return `<div class="simulator"><label>科目<select id="sim-course">${selectable.map((item) => `<option value="${esc(item.classId)}"${String(item.classId) === String(course.classId) ? " selected" : ""}>${esc(item.name)}${item.archived ? "（アーカイブ）" : ""}</option>`).join("")}</select></label><label>残り${projection.remaining}回のうち、今後休む回数</label><div class="stepper"><button data-sim-step="-1" type="button" aria-label="欠席回数を減らす">−</button><output id="sim-absence-label">${projection.selectedAbsences}回</output><button data-sim-step="1" type="button" aria-label="欠席回数を増やす">＋</button></div><input id="sim-absence" type="range" min="0" max="${projection.remaining}" value="${projection.selectedAbsences}"><div class="sim-result"><span><strong id="sim-rate">${Math.round(projection.rate * 100)}%</strong><small class="muted" style="display:block">残りをそれ以外すべて出席した場合</small></span><span id="sim-judgement" class="status-pill ${projection.meetsRequirement ? "done" : "pending"}">${projection.meetsRequirement ? "基準内" : "基準未満"}</span></div></div>`;
+    return `<div class="simulator"><label>科目<select id="sim-course">${selectable.map((item) => `<option value="${esc(item.classId)}"${String(item.classId) === String(course.classId) ? " selected" : ""}>${esc(item.name)}${item.archived ? "（アーカイブ）" : ""}</option>`).join("")}</select></label><label>残り${projection.remaining}回のうち、今後休む回数</label><div class="stepper"><button data-sim-step="-1" type="button" aria-label="欠席回数を減らす">−</button><output id="sim-absence-label">${projection.selectedAbsences}回</output><button data-sim-step="1" type="button" aria-label="欠席回数を増やす">＋</button></div><input id="sim-absence" type="range" min="0" max="${projection.remaining}" value="${projection.selectedAbsences}"><div class="sim-result"><span><strong id="sim-rate">${Math.round(projection.rate * 100)}%</strong><small class="muted" style="display:block">残り全出席の場合</small></span><span id="sim-judgement" class="status-pill ${projection.meetsRequirement ? "done" : "pending"}">${projection.meetsRequirement ? "基準内" : "基準未満"}</span></div></div>`;
   }
 
   // Keep archived courses out of the simulator, including a previously selected one.
@@ -1570,7 +1570,7 @@
     const current = courses.filter((item) => !item.archived);
     const archived = courses.filter((item) => item.archived);
     const absenceButtons = Array.from({ length: projection.remaining + 1 }, (_, index) => `<button class="sim-absence-button${index === projection.selectedAbsences ? " is-selected" : ""}" data-sim-absence="${index}" type="button" aria-pressed="${index === projection.selectedAbsences}">${index}</button>`).join("");
-    return `<div class="simulator"><div class="sim-field"><span class="sim-label">科目を選ぶ</span><div class="sim-course-list" role="listbox" aria-label="科目を選ぶ">${current.map((item) => simCourseButton(item, String(item.classId) === String(course.classId))).join("") || `<div class="empty-inline">実施中の科目はありません。</div>`}</div>${archived.length ? `<details class="sim-archives"${course.archived ? " open" : ""}><summary>アーカイブ ${archived.length}科目</summary><div class="sim-course-list">${archived.map((item) => simCourseButton(item, String(item.classId) === String(course.classId))).join("")}</div></details>` : ""}</div><div class="sim-field"><div class="sim-choice-heading"><span>今後休む回数</span><strong>残り${projection.remaining}回</strong></div><div class="sim-absence-buttons" role="group" aria-label="今後休む回数">${absenceButtons}</div></div><div class="sim-result"><span><strong id="sim-rate">${Math.round(projection.rate * 100)}%</strong><small class="muted">残りをそれ以外すべて出席した場合</small></span><span id="sim-absence-label" class="sim-selected-count">${projection.selectedAbsences}回休む</span><span id="sim-judgement" class="status-pill ${projection.meetsRequirement ? "done" : "pending"}">${projection.meetsRequirement ? "基準内" : "基準未満"}</span></div></div>`;
+    return `<div class="simulator"><div class="sim-field"><span class="sim-label">科目を選ぶ</span><div class="sim-course-list" role="listbox" aria-label="科目を選ぶ">${current.map((item) => simCourseButton(item, String(item.classId) === String(course.classId))).join("") || `<div class="empty-inline">実施中の科目はありません。</div>`}</div>${archived.length ? `<details class="sim-archives"${course.archived ? " open" : ""}><summary>アーカイブ ${archived.length}科目</summary><div class="sim-course-list">${archived.map((item) => simCourseButton(item, String(item.classId) === String(course.classId))).join("")}</div></details>` : ""}</div><div class="sim-field"><div class="sim-choice-heading"><span>今後休む回数</span><strong>残り${projection.remaining}回</strong></div><div class="sim-absence-buttons" role="group" aria-label="今後休む回数">${absenceButtons}</div></div><div class="sim-result"><span><strong id="sim-rate">${Math.round(projection.rate * 100)}%</strong><small class="muted">残り全出席の場合</small></span><span id="sim-absence-label" class="sim-selected-count">${projection.selectedAbsences}回休む</span><span id="sim-judgement" class="status-pill ${projection.meetsRequirement ? "done" : "pending"}">${projection.meetsRequirement ? "基準内" : "基準未満"}</span></div></div>`;
   }
 
   function updateSimulator(value) {
@@ -1605,7 +1605,7 @@
     const archived = courses.filter((item) => item.archived);
     const absenceButtons = Array.from({ length: projection.remaining + 1 }, (_, index) => `<button class="sim-absence-button${index === projection.selectedAbsences ? " is-selected" : ""}" data-sim-absence="${index}" type="button" aria-pressed="${index === projection.selectedAbsences}">${index}</button>`).join("");
     const courseButtons = (items) => items.map((item) => simCourseButton(item, String(item.classId) === String(course.classId))).join("");
-    return `<div class="simulator"><div class="sim-field sim-course-picker-field"><span class="sim-label">科目を選ぶ</span><details class="sim-course-picker"><summary class="sim-course-summary"><strong>${esc(course.name)}</strong><span>${course.archived ? "アーカイブ · " : ""}${course.margin === null ? "余裕 —" : course.margin < 0 ? "基準未満" : `あと${course.margin}回`}</span></summary><div class="sim-course-menu" role="listbox" aria-label="科目を選ぶ">${current.length ? `<div class="sim-course-menu-section"><span>実施中</span>${courseButtons(current)}</div>` : ""}${archived.length ? `<div class="sim-course-menu-section"><span>アーカイブ</span>${courseButtons(archived)}</div>` : ""}</div></details></div><div class="sim-field"><div class="sim-choice-heading"><span>今後休む回数</span><strong>残り${projection.remaining}回</strong></div><div class="sim-absence-buttons" role="group" aria-label="今後休む回数">${absenceButtons}</div></div><div class="sim-result"><span><strong id="sim-rate">${Math.round(projection.rate * 100)}%</strong><small class="muted">残りをそれ以外すべて出席した場合</small></span><span id="sim-absence-label" class="sim-selected-count">${projection.selectedAbsences}回休む</span><span id="sim-judgement" class="status-pill ${projection.meetsRequirement ? "done" : "pending"}">${projection.meetsRequirement ? "基準内" : "基準未満"}</span></div></div>`;
+    return `<div class="simulator"><div class="sim-field sim-course-picker-field"><span class="sim-label">科目を選ぶ</span><details class="sim-course-picker"><summary class="sim-course-summary"><strong>${esc(course.name)}</strong><span>${course.archived ? "アーカイブ · " : ""}${course.margin === null ? "余裕 —" : course.margin < 0 ? "基準未満" : `あと${course.margin}回`}</span></summary><div class="sim-course-menu" role="listbox" aria-label="科目を選ぶ">${current.length ? `<div class="sim-course-menu-section"><span>実施中</span>${courseButtons(current)}</div>` : ""}${archived.length ? `<div class="sim-course-menu-section"><span>アーカイブ</span>${courseButtons(archived)}</div>` : ""}</div></details></div><div class="sim-field"><div class="sim-choice-heading"><span>今後休む回数</span><strong>残り${projection.remaining}回</strong></div><div class="sim-absence-buttons" role="group" aria-label="今後休む回数">${absenceButtons}</div></div><div class="sim-result"><span><strong id="sim-rate">${Math.round(projection.rate * 100)}%</strong><small class="muted">残り全出席の場合</small></span><span id="sim-absence-label" class="sim-selected-count">${projection.selectedAbsences}回休む</span><span id="sim-judgement" class="status-pill ${projection.meetsRequirement ? "done" : "pending"}">${projection.meetsRequirement ? "基準内" : "基準未満"}</span></div></div>`;
   }
 
   function renderSimulator() {
@@ -1614,7 +1614,7 @@
     const projection = simulatorProjection(course);
     const courses = courseStats().filter((item) => !item.archived).sort((a, b) => a.name.localeCompare(b.name, "ja"));
     const courseButtons = courses.map((item) => simCourseButton(item, String(item.classId) === String(course.classId))).join("");
-    return `<div class="simulator"><div class="simulator-top"><div class="sim-counter-area"><div class="sim-counter" role="group" aria-label="今後休む回数"><button data-sim-step="-1" type="button" aria-label="休む回数を1減らす">−</button><input id="sim-absence" type="number" inputmode="numeric" min="0" max="${projection.remaining}" step="1" value="${projection.selectedAbsences}" aria-label="今後休む回数"><button data-sim-step="1" type="button" aria-label="休む回数を1増やす">＋</button></div><small class="sim-limit">残り${projection.remaining}回まで</small></div><details class="sim-course-picker"><summary class="sim-course-summary"><strong>${esc(course.name)}</strong><span>${course.margin === null ? "余裕 —" : course.margin < 0 ? "基準未満" : `あと${course.margin}回`}</span></summary><div class="sim-course-menu" role="listbox" aria-label="科目を選ぶ">${courses.length ? `<div class="sim-course-menu-section"><span>実施中</span>${courseButtons}</div>` : ""}</div></details></div><div class="sim-result"><span><strong id="sim-rate">${Math.round(projection.rate * 100)}%</strong><small class="muted">残りをそれ以外すべて出席した場合</small></span><span id="sim-judgement" class="status-pill ${projection.meetsRequirement ? "done" : "pending"}">${projection.meetsRequirement ? "基準内" : "基準未満"}</span></div></div>`;
+    return `<div class="simulator"><div class="simulator-top"><div class="sim-counter-area"><div class="sim-counter" role="group" aria-label="今後休む回数"><button data-sim-step="-1" type="button" aria-label="休む回数を1減らす">−</button><input id="sim-absence" type="number" inputmode="numeric" min="0" max="${projection.remaining}" step="1" value="${projection.selectedAbsences}" aria-label="今後休む回数"><button data-sim-step="1" type="button" aria-label="休む回数を1増やす">＋</button></div><small class="sim-limit">残り${projection.remaining}回まで</small></div><details class="sim-course-picker"><summary class="sim-course-summary"><strong>${esc(course.name)}</strong><span>${course.margin === null ? "余裕 —" : course.margin < 0 ? "基準未満" : `あと${course.margin}回`}</span></summary><div class="sim-course-menu" role="listbox" aria-label="科目を選ぶ">${courses.length ? `<div class="sim-course-menu-section"><span>実施中</span>${courseButtons}</div>` : ""}</div></details></div><div class="sim-result"><span><strong id="sim-rate">${Math.round(projection.rate * 100)}%</strong><small class="muted">残り全出席の場合</small></span><span id="sim-judgement" class="status-pill ${projection.meetsRequirement ? "done" : "pending"}">${projection.meetsRequirement ? "基準内" : "基準未満"}</span></div></div>`;
   }
 
   function renderAbsenceSimulatorWidget() {
@@ -1623,7 +1623,7 @@
 
   function renderAttendance() {
     const archivedCount = courseStats().filter((course) => course.archived).length;
-    return pageHeader("ATTENDANCE", "出席の安全余裕", "必要出席数は75%を切り捨て・公欠は出席として計算", archiveToggle("attendance", archivedCount, state.showArchivedAttendance)) +
+    return pageHeader("出席の安全余裕", archiveToggle("attendance", archivedCount, state.showArchivedAttendance)) +
       `<div class="standard-grid">
         ${renderDashboardCard({ cardId: "attendance-summary", size: "medium" })}
         ${renderDashboardCard({ cardId: "absence-simulator", size: "medium" })}
@@ -1636,10 +1636,10 @@
     const currentYear = academicYearOf();
     const archivedCount = allCourses.filter((course) => course.academicYear === currentYear && course.archived).length;
     const years = [...new Set([currentYear, ...allCourses.map((course) => course.academicYear)])].sort((a, b) => b - a);
-    return pageHeader("COURSES", "科目カルテ", "出席・課題・授業回を科目ごとに確認", archiveToggle("courses", archivedCount, state.showArchivedCourses), "course-file") +
+    return pageHeader("科目カルテ", archiveToggle("courses", archivedCount, state.showArchivedCourses), "course-file") +
       years.map((year) => {
         const courses = allCourses.filter((course) => course.academicYear === year && (year !== currentYear || state.showArchivedCourses || !course.archived)).sort((a, b) => a.name.localeCompare(b.name, "ja"));
-        const grid = `<div class="course-grid standard-grid">${courses.map((course) => `<button class="course-card card-size-small${course.archived ? " is-archived" : ""}" style="--course-color:${colorForCourse(course.classId)};text-align:left" data-course-open="${esc(course.classId)}" data-course-year="${year}" type="button"><span class="kind-pill">${course.archived ? "アーカイブ" : esc(course.term || "期間不明")}</span><h2>${esc(course.name)}</h2><p>${esc(course.period || "実施期間未取得")} · ${course.directories.length}回を収集</p><div class="course-card-metrics"><div><strong>${course.hasAttendance ? `${Math.round(course.attendance * 100)}%` : "—"}</strong><span>出席扱い率${course.hasAttendance ? "" : "（未取得）"}</span></div><div><strong>${course.pending}</strong><span>未整理</span></div></div></button>`).join("") || `<div class="empty-inline">実施中の科目はありません。必要な場合はアーカイブを表示してください。</div>`}</div>`;
+        const grid = `<div class="course-grid standard-grid">${courses.map((course) => `<button class="course-card card-size-small${course.archived ? " is-archived" : ""}" style="--course-color:${colorForCourse(course.classId)};text-align:left" data-course-open="${esc(course.classId)}" data-course-year="${year}" type="button">${course.archived || course.term ? `<span class="kind-pill">${course.archived ? "アーカイブ" : esc(course.term)}</span>` : ""}<h2>${esc(course.name)}</h2><p>${esc(course.period || "実施期間未取得")} · ${course.directories.length}回を収集</p><div class="course-card-metrics"><div><strong>${course.hasAttendance ? `${Math.round(course.attendance * 100)}%` : "—"}</strong><span>出席扱い率${course.hasAttendance ? "" : "（未取得）"}</span></div><div><strong>${course.pending}</strong><span>未整理</span></div></div></button>`).join("") || `<div class="empty-inline">実施中の科目はありません。必要な場合はアーカイブを表示してください。</div>`}</div>`;
         return year === currentYear
           ? `<section class="course-year-section" data-academic-year="${year}"><h2>${year}年度</h2>${grid}</section>`
           : `<details class="course-year-section" data-academic-year="${year}"><summary>${year}年度 · ${courses.length}科目</summary>${grid}</details>`;
@@ -1652,11 +1652,11 @@
     const dialog = $("#course-dialog");
     dialog.dataset.currentClassId = classId;
     dialog.dataset.currentAcademicYear = course.academicYear;
-    $("#course-dialog-heading").innerHTML = `<p class="eyebrow">COURSE FILE · ${course.academicYear}年度</p><h2>${esc(course.name)}</h2>`;
+    $("#course-dialog-heading").innerHTML = `<p class="eyebrow">${course.academicYear}年度</p><h2>${esc(course.name)}</h2>`;
     const displayRank = (report) => isEffectivelyPending(report) ? 0 : isDigestDeferred(report) ? 2 : 1;
     const reports = [...course.ownReports].sort((a, b) => displayRank(a) - displayRank(b));
     const recent = [...course.directories].filter((item) => item.lessonDate).sort((a, b) => String(b.lessonDate).localeCompare(String(a.lessonDate))).slice(0, 8);
-    $("#course-dialog-body").innerHTML = `<div class="metric-row three"><div class="metric"><strong>${course.hasAttendance ? `${Math.round(course.attendance * 100)}%` : "—"}</strong><span>出席扱い率${course.hasAttendance ? "" : "（未取得）"}</span></div><div class="metric"><strong>${course.margin ?? "—"}</strong><span>欠席余裕</span></div><div class="metric"><strong>${course.pending}</strong><span>未整理</span></div></div><div class="bento-grid standard-grid" style="margin-top:14px"><section class="card flat card-size-large">${cardHead("課題・テスト", "完了方法とスタログ状態を表示・手動完了も変更可能")}${renderTaskRows(reports, { showBadges: false })}</section><section class="card flat card-size-medium">${cardHead("最近の授業回", `${course.directories.length}回を収集`)}<div class="timeline">${recent.map((item) => `<div class="timeline-row"><span class="timeline-date">${esc(formatDate(item.lessonDate))}</span><span class="timeline-axis"></span><div class="timeline-content"><strong>${esc(item.title || `第${item.lessonNumber || "?"}回`)}</strong></div></div>`).join("") || `<div class="empty-inline">日付つき授業回がありません。</div>`}</div></section></div>`;
+    $("#course-dialog-body").innerHTML = `<div class="metric-row three"><div class="metric"><strong>${course.hasAttendance ? `${Math.round(course.attendance * 100)}%` : "—"}</strong><span>出席扱い率${course.hasAttendance ? "" : "（未取得）"}</span></div><div class="metric"><strong>${course.margin ?? "—"}</strong><span>欠席余裕</span></div><div class="metric"><strong>${course.pending}</strong><span>未整理</span></div></div><div class="bento-grid standard-grid" style="margin-top:14px"><section class="card flat card-size-large">${cardHead("課題・テスト")}${renderTaskRows(reports, { showBadges: false })}</section><section class="card flat card-size-medium">${cardHead("最近の授業回", `${course.directories.length}回を収集`)}<div class="timeline">${recent.map((item) => `<div class="timeline-row"><span class="timeline-date">${esc(formatDate(item.lessonDate))}</span><span class="timeline-axis"></span><div class="timeline-content"><strong>${esc(item.title || `第${item.lessonNumber || "?"}回`)}</strong></div></div>`).join("") || `<div class="empty-inline">日付つき授業回がありません。</div>`}</div></section></div>`;
     if (!dialog.open) dialog.showModal();
   }
 
@@ -1700,11 +1700,11 @@
   function renderCustomPage(page) {
     const actions = `${state.layoutEditMode ? `<button class="secondary-button" data-edit-custom-page="${esc(page.id)}" type="button">名前・アイコン</button>` : ""}<button class="${state.layoutEditMode ? "primary-button" : "secondary-button"}" data-toggle-layout-edit type="button">${state.layoutEditMode ? "編集を終了" : "配置を編集"}</button>${state.layoutEditMode ? `<button class="primary-button" data-open-card-catalog type="button">＋ カードを追加</button>` : ""}`;
     const empty = state.layoutEditMode
-      ? `<div class="custom-page-empty"><span>＋</span><h2>最初のカードを追加する</h2><p>利用できるカードから、このページに置く情報を選びます。</p><button class="primary-button" data-open-card-catalog type="button">カードを追加</button></div>`
-      : `<div class="custom-page-empty"><span>◇</span><h2>まだカードがありません</h2><p>「配置を編集」からカードを追加してください。</p><button class="primary-button" data-toggle-layout-edit type="button">配置を編集</button></div>`;
+      ? `<div class="custom-page-empty"><span>＋</span><h2>最初のカードを追加する</h2><button class="primary-button" data-open-card-catalog type="button">カードを追加</button></div>`
+      : `<div class="custom-page-empty"><span>◇</span><h2>まだカードがありません</h2><button class="primary-button" data-toggle-layout-edit type="button">配置を編集</button></div>`;
     const rows = StudylogDashboardLayout.gridRows(page.cards, state.layoutEditMode ? 6 : 1);
     const spatialCards = page.cards.map((card, index) => ({ card, index })).sort((a, b) => a.card.y - b.card.y || a.card.x - b.card.x);
-    return pageHeader("CUSTOM PAGE", `${iconGlyph(page.icon)} ${page.name}`, `${page.cards.length}枚のカード · 12列グリッド`, actions) +
+    return pageHeader(`${iconGlyph(page.icon)} ${page.name}`, actions) +
       (page.cards.length ? `<div class="custom-grid${state.layoutEditMode ? " is-editing" : ""}" style="--custom-grid-rows:${rows}">${spatialCards.map(({ card, index }) => renderDashboardCard(card, true, index)).join("")}</div>` : empty);
   }
 
@@ -1909,6 +1909,7 @@
 
   function updateTopbar() {
     $("#topbar-freshness").textContent = snapshotReady() ? `最終取得 ${formatDateTime(state.snapshot.collectedAt)}` : "データ未読込";
+    $("#topbar-updated").textContent = snapshotReady() ? `最終取得 ${formatDateTime(state.snapshot.collectedAt)}` : "";
   }
 
   // 描き直すと一覧の中のスクロールが先頭に戻るため、同じ一覧には位置を引き継ぐ。タブを替えた一覧は先頭から出す。
@@ -3336,7 +3337,6 @@
         );
       }
     });
-    $("#topbar-data-button").addEventListener("click", openDataDialog);
     $("#json-import").addEventListener("change", (event) => importJson(event.target.files?.[0]));
     $("#backup-export-options").addEventListener("change", updateBackupSecretWarning);
     $("#backup-export").addEventListener("click", () => { exportBackup().catch((error) => toast(`書き出しに失敗しました: ${error.message}`)); });
