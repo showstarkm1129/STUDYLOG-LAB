@@ -1323,8 +1323,9 @@
     const needsDate = !navigation.current && navigation.dates.length > 1;
     if (!current && !needsDate && !next) { banner.remove(); return; }
     if (contents.previousElementSibling !== banner) contents.before(banner);
+    // 日付を選ぶと教室の情報が入る。選択欄が押し下げられないよう、選択欄を先頭に置く。
     const dateChoice = navigation.dates.length > 1 && (needsDate || current) ? `<label>時間割の日付 <select data-room-date><option value="">日付を選択</option>${navigation.dates.map((date) => `<option value="${escapeHtml(date)}"${date === navigation.date ? " selected" : ""}>${escapeHtml(formatContextDate(date))}</option>`).join("")}</select></label>` : "";
-    const markup = `${current || dateChoice ? `<div class="studylog-course-room-current">${current}${dateChoice}</div>` : ""}${next ? `<a href="${escapeHtml(next.href)}"${lessonLinkAttributes(next.date, next.period)}><span>${escapeHtml(next.label)}</span>${next.roomLabel ? `<strong>${escapeHtml(next.roomLabel)}</strong>` : ""}${next.teacherLabel ? `<small class="studylog-course-teacher">${escapeHtml(next.teacherLabel)}</small>` : ""}${next.movement ? `<small>${escapeHtml(next.movement)}</small>` : ""}</a>` : ""}`;
+    const markup = `${current || dateChoice ? `<div class="studylog-course-room-current">${dateChoice}${current}</div>` : ""}${next ? `<a href="${escapeHtml(next.href)}"${lessonLinkAttributes(next.date, next.period)}><span>${escapeHtml(next.label)}</span>${next.roomLabel ? `<strong>${escapeHtml(next.roomLabel)}</strong>` : ""}${next.teacherLabel ? `<small class="studylog-course-teacher">${escapeHtml(next.teacherLabel)}</small>` : ""}${next.movement ? `<small>${escapeHtml(next.movement)}</small>` : ""}</a>` : ""}`;
     updateCourseNavigationMarkup(banner, markup);
   }
 
@@ -1566,9 +1567,14 @@
   }
 
   function showQuickMemoMode(editor, editing) {
+    const textarea = editor.dialog.querySelector("textarea");
+    const preview = editor.dialog.querySelector(".studylog-memo-preview");
+    // 編集とプレビューで高さをそろえ、切り替えてもメモの枠や「編集」「プレビュー」のボタンを動かさない。
+    const height = (editing ? preview : textarea).getBoundingClientRect().height;
+    if (height) (editing ? textarea : preview).style.height = `${height}px`;
     editor.dialog.dataset.editing = String(editing);
-    editor.dialog.querySelector("textarea").hidden = !editing;
-    editor.dialog.querySelector(".studylog-memo-preview").hidden = editing;
+    textarea.hidden = !editing;
+    preview.hidden = editing;
     editor.dialog.querySelectorAll("[data-memo-mode]").forEach((button) => button.setAttribute("aria-pressed", String((button.dataset.memoMode === "edit") === editing)));
     positionQuickMemo();
     if (editing) editor.dialog.querySelector("textarea").focus();
@@ -1786,8 +1792,13 @@
     return lessonDate ? { value: lessonDate } : null;
   }
 
+  // パネルで ✓・対応不要を押した行は、ページを移るまで同じ並びのまま残す（押した位置の行が入れ替わらないように）。
+  // 件数はすぐに反映する。
+  let heldContextTasks = null;
+
   function taskRows(reports, snapshot, preferences, { limit = 3, showChecked = true } = {}) {
-    if (!reports.length) return `<p class="studylog-context-empty">該当する未整理項目はありません。</p>`;
+    const held = heldContextTasks?.scene === pageScene() ? heldContextTasks.keys : null;
+    if (!reports.length && !held) return `<p class="studylog-context-empty">該当する未整理項目はありません。</p>`;
     const directories = new Map(array(snapshot.directories).map((directory) => [`${directory.classId}:${directory.directoryId}`, directory]));
     const manualOrder = new Map(array(preferences.manualCompleted).map((key, index) => [key, index]));
     const unchecked = reports
@@ -1796,15 +1807,18 @@
     const checked = (showChecked ? reports : [])
       .filter((report) => isManualComplete(report, preferences))
       .sort((a, b) => (manualOrder.get(reportKey(b)) ?? -1) - (manualOrder.get(reportKey(a)) ?? -1));
-    const visible = [...unchecked.slice(0, limit), ...checked.slice(0, 2)];
+    const allReports = new Map(array(snapshot.reports).map((report) => [reportKey(report), report]));
+    const visible = held ? held.map((key) => allReports.get(key)).filter(Boolean) : [...unchecked.slice(0, limit), ...checked.slice(0, 2)];
     return `<div class="studylog-context-list">${visible.map((report) => {
       const href = String(report.href || "").startsWith("/") ? report.href : "";
       const completed = isManualComplete(report, preferences);
       const label = completed ? "チェックを外して未整理へ戻す" : "チェックして完了扱いにする";
-      const possibleNotRequired = !completed && notRequiredMatch(report, snapshot, preferences);
+      const notRequired = isNotRequired(report, preferences);
+      // 完了にしても「対応不要の可能性」の場所は残し、行の高さを変えない。
+      const possibleNotRequired = !notRequired && notRequiredMatch(report, snapshot, preferences);
       const contextDate = reportContextDate(report, snapshot, directories);
       const dateLabel = contextDate ? ` · ${contextDate.label ? `${contextDate.label} ` : ""}${formatContextDate(contextDate.value)}` : "";
-      return `<div class="studylog-context-task" data-manual-complete="${completed}" data-possible-not-required="${Boolean(possibleNotRequired)}"><button class="studylog-context-check" type="button" data-context-manual="${escapeHtml(reportKey(report))}" data-checked="${completed}" aria-pressed="${completed}" aria-label="${label}" title="${label}">✓</button><div><strong>${escapeHtml(report.title || "名称なし")}</strong>${possibleNotRequired ? `<em class="studylog-possible-not-required" title="${escapeHtml(possibleNotRequired.reason)}">対応不要の可能性</em>` : ""}<span>${escapeHtml(courseName(snapshot, report.classId))}${escapeHtml(dateLabel)} · ${escapeHtml(report.status || "状態なし")}${completed ? " · 手動で完了" : ""}</span></div><div class="studylog-context-task-actions"><button type="button" data-context-not-required="${escapeHtml(reportKey(report))}">対応不要</button>${href ? `<a href="${escapeHtml(href)}">開く</a>` : ""}</div></div>`;
+      return `<div class="studylog-context-task" data-manual-complete="${completed}" data-not-required="${notRequired}" data-possible-not-required="${Boolean(possibleNotRequired && !completed)}"><button class="studylog-context-check" type="button" data-context-manual="${escapeHtml(reportKey(report))}" data-checked="${completed}" aria-pressed="${completed}" aria-label="${label}" title="${label}">✓</button><div><strong>${escapeHtml(report.title || "名称なし")}</strong>${possibleNotRequired ? `<em class="studylog-possible-not-required"${completed ? " data-placeholder" : ""} title="${escapeHtml(possibleNotRequired.reason)}">対応不要の可能性</em>` : ""}<span>${escapeHtml(courseName(snapshot, report.classId))}${escapeHtml(dateLabel)} · ${escapeHtml(report.status || "状態なし")}${completed ? " · 手動で完了" : ""}</span></div><div class="studylog-context-task-actions"><button type="button" data-context-not-required="${escapeHtml(reportKey(report))}" aria-pressed="${notRequired}">対応不要</button>${href ? `<a href="${escapeHtml(href)}">開く</a>` : ""}</div></div>`;
     }).join("")}<div class="studylog-context-list-summary">未完了 ${unchecked.length}件${showChecked && checked.length ? ` · チェック済み ${checked.length}件` : ""}</div></div>`;
   }
 
@@ -2113,10 +2127,12 @@
     const digestDone = isDigestAutoComplete(report, snapshot);
     const deferred = isDigestDeferred(report, snapshot);
     const locked = portalDone || digestDone || deferred || notRequired;
-    const possible = !manual && !notRequired && !portalDone ? notRequiredMatch(report, snapshot, preferences) : null;
+    // 手動完了にしても「対応不要の可能性」の場所は残し（見えなくするだけ）、右の「対応不要」ボタンを横に動かさない。
+    const possibleMatch = !notRequired && !portalDone ? notRequiredMatch(report, snapshot, preferences) : null;
+    const possible = !manual ? possibleMatch : null;
     const checkLabel = portalDone ? "スタログ上で完了" : manual ? "手動完了を解除" : notRequired ? "対応不要のため完了操作はできません" : "手動完了にする";
     const stateLabel = portalDone ? "完了" : manual ? "手動完了" : notRequired ? "対応不要" : "未完了";
-    return `<button class="studylog-inline-check${manual ? " is-manual" : portalDone ? " is-portal-done" : ""}" type="button" data-inline-manual="${escapeHtml(key)}" aria-pressed="${manual || portalDone}" title="${checkLabel}"${locked && !manual ? " disabled" : ""}>✓</button><span class="studylog-inline-state" data-state="${portalDone ? "done" : manual ? "manual" : notRequired ? "not-required" : "pending"}">${stateLabel}</span>${possible ? `<span class="studylog-inline-possible" title="${escapeHtml(possible.reason)}">対応不要の可能性</span>` : ""}${!portalDone && !digestDone && !deferred ? `<button class="studylog-inline-not-required${notRequired ? " is-active" : ""}" type="button" data-inline-not-required="${escapeHtml(key)}">${notRequired ? "対応不要を解除" : "対応不要"}</button>` : ""}`;
+    return `<button class="studylog-inline-check${manual ? " is-manual" : portalDone ? " is-portal-done" : ""}" type="button" data-inline-manual="${escapeHtml(key)}" aria-pressed="${manual || portalDone}" title="${checkLabel}"${locked && !manual ? " disabled" : ""}>✓</button><span class="studylog-inline-state" data-state="${portalDone ? "done" : manual ? "manual" : notRequired ? "not-required" : "pending"}">${stateLabel}</span>${possibleMatch ? `<span class="studylog-inline-possible"${possible ? ` title="${escapeHtml(possible.reason)}"` : ' data-placeholder aria-hidden="true"'}>対応不要の可能性</span>` : ""}${!portalDone && !digestDone && !deferred ? `<button class="studylog-inline-not-required${notRequired ? " is-active" : ""}" type="button" data-inline-not-required="${escapeHtml(key)}">${notRequired ? "対応不要を解除" : "対応不要"}</button>` : ""}`;
   }
 
   function renderInlineTaskControls(snapshot, preferences) {
@@ -2191,7 +2207,8 @@
       : !navigation.date ? "この科目は複数日にあります。前後に移動する日付を選んでください。"
       : "保存済み時間割に前後の授業がないか、この授業回を特定できません。該当する日の時間割を確認してください。";
     root.querySelector("#studylog-bridge-toggle").title = `STUDYLOG-LABメニュー · ${compactLabel(scene, snapshot, preferences)}`;
-    root.querySelector("#studylog-context-body").innerHTML = sceneContent(scene, snapshot, preferences);
+    // 同じ内容なら作り直さない（押している最中のボタンが差し替わってクリックが消えたり、一瞬高さが変わったりしないように）。
+    updateCourseNavigationMarkup(root.querySelector("#studylog-context-body"), sceneContent(scene, snapshot, preferences));
     root.querySelector("#studylog-context-title").textContent = sceneTitle(scene);
     root.querySelector('[data-action="dashboard"][data-footer]').dataset.view = dashboardView(scene);
     const updated = snapshot.collectedAt ? new Date(snapshot.collectedAt).toLocaleString("ja-JP", JAPAN_TIME) : "未取得";
@@ -2476,20 +2493,21 @@
     root.id = ROOT_ID;
     root.innerHTML = `
       <div id="studylog-bridge-panel" aria-live="polite">
+        <!-- パネルは画面の下端に付いて上へ伸びる。中身が変わっても押すボタンが動かないよう、ボタンは一番下に置く。 -->
         <div class="studylog-context-head"><div><h2 id="studylog-context-title">学習状況</h2></div><button type="button" data-action="close" aria-label="閉じる">×</button></div>
         <div id="studylog-context-body"></div>
-        <div class="studylog-bridge-actions">
-          <button class="studylog-bridge-primary" type="button" data-action="collect">取得して保存</button>
-          ${pageKind() === "mypage" ? '<button type="button" data-action="collect-past">昔の科目も取得</button>' : ""}
-          <button type="button" data-action="dashboard" data-footer>ダッシュボード</button>
-        </div>
-        <p id="studylog-bridge-status"></p>
         <div id="studylog-course-navigation" hidden>
           <div id="studylog-current-course-room" class="studylog-course-room-current"></div>
           <p id="studylog-course-navigation-status" hidden></p>
           <label id="studylog-course-navigation-choice" hidden>時間割の日付 <select id="studylog-course-navigation-date"></select></label>
           <a id="studylog-previous-course" class="studylog-course-shortcut" hidden></a>
           <a id="studylog-next-course" class="studylog-course-shortcut" hidden></a>
+        </div>
+        <p id="studylog-bridge-status" role="status" aria-live="polite"></p>
+        <div class="studylog-bridge-actions">
+          <button class="studylog-bridge-primary" type="button" data-action="collect">取得して保存</button>
+          ${pageKind() === "mypage" ? '<button type="button" data-action="collect-past">昔の科目も取得</button>' : ""}
+          <button type="button" data-action="dashboard" data-footer>ダッシュボード</button>
         </div>
       </div>
       <div id="studylog-bridge-launchers">
@@ -2572,13 +2590,21 @@
         chrome.runtime.sendMessage({ type: "studylog-bridge:open-dashboard", view: event.target.closest("[data-view]")?.dataset.view || dashboardView(pageScene()) });
         return;
       }
+      const holdRows = (button) => {
+        const list = button.closest(".studylog-context-list");
+        if (list) heldContextTasks = { scene: pageScene(), keys: [...list.querySelectorAll("[data-context-manual]")].map((item) => item.dataset.contextManual) };
+      };
       const manual = event.target.closest("[data-context-manual]");
       if (manual) {
+        holdRows(manual);
         await updateTaskDisposition(manual.dataset.contextManual, "manual");
         return;
       }
       const notRequired = event.target.closest("[data-context-not-required]");
-      if (notRequired) await updateTaskDisposition(notRequired.dataset.contextNotRequired, "not-required");
+      if (notRequired) {
+        holdRows(notRequired);
+        await updateTaskDisposition(notRequired.dataset.contextNotRequired, "not-required");
+      }
     });
     renderCompanion(root);
   }

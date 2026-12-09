@@ -41,6 +41,7 @@
               <button role="menuitem" id="open-display-settings-dialog" type="button"><span class="rail-icon" data-rail-icon="palette"></span><span>表示設定</span></button>
               <button role="menuitem" id="open-attendance-watch-dialog" type="button"><span class="rail-icon" data-rail-icon="radar"></span><span>出席確認の見張り</span></button>
               <button role="menuitem" id="open-connection-dialog" type="button"><span class="rail-icon" data-rail-icon="plug"></span><span>サービス連携</span></button>
+              <button role="menuitem" id="open-save-settings-dialog" type="button"><span class="rail-icon" data-rail-icon="folder"></span><span>保存の設定</span></button>
               <button role="menuitem" id="open-data-dialog" type="button"><span class="rail-icon" data-rail-icon="database"></span><span>データ管理</span></button>
             </div>
           </div>
@@ -85,14 +86,15 @@
           <div class="backup-panel" id="backup-export-panel">
             <h4>書き出す内容</h4>
             <div id="backup-export-options" class="backup-options"></div>
-            <div id="backup-secret-warning" class="backup-warning" role="note" hidden>
-              <strong>このファイルは他人に渡さないでください</strong>
-              <span>Slack・Discord の送り先とアクセストークンが入ります。ファイルを持っている人は誰でも、あなたの通知先へ投稿できます。共有フォルダやクラウドに置かないでください。</span>
-            </div>
             <h4 class="save-destination-title">保存先</h4>
             <div id="backup-destination"></div>
             <div class="modal-actions">
               <button id="backup-export" class="primary-button" type="button">バックアップを書き出す</button>
+            </div>
+            <!-- 選んだときに出る警告は、保存先と書き出すボタンを押し下げないよう、ボタンの下に置く。 -->
+            <div id="backup-secret-warning" class="backup-warning" role="note" hidden>
+              <strong>このファイルは他人に渡さないでください</strong>
+              <span>Slack・Discord の送り先とアクセストークンが入ります。ファイルを持っている人は誰でも、あなたの通知先へ投稿できます。共有フォルダやクラウドに置かないでください。</span>
             </div>
             <p id="backup-export-status" class="help-text save-destination-status" role="status"></p>
           </div>
@@ -122,6 +124,32 @@
           <p class="help-text">学習データと一部の設定だけを扱います。メモ・返信・連携などは含みません。</p>
         </details>
       </form>
+    </dialog>
+
+    <dialog id="save-settings-dialog" class="modal" aria-labelledby="save-settings-title">
+      <div class="modal-card">
+        <header>
+          <div>
+            <h2 id="save-settings-title">保存の設定</h2>
+          </div>
+          <button class="icon-button" data-close-dialog="save-settings-dialog" type="button" aria-label="閉じる">×</button>
+        </header>
+        <div class="save-settings-row">
+          <div><h3>保存先フォルダー</h3><p data-save-folder>未指定</p></div>
+          <button class="secondary-button" data-save-pick type="button">フォルダーを選ぶ</button>
+        </div>
+        <div class="save-settings-row">
+          <div><h3>保存の許可</h3><p data-save-permission>未許可</p></div>
+          <button class="primary-button" data-save-allow type="button">保存を許可する</button>
+        </div>
+        <p class="save-settings-next" data-save-next role="status"></p>
+        <h3 class="save-settings-title">確認が出ないようにするコツ</h3>
+        <ol class="save-settings-steps">
+          <li>「フォルダーを選ぶ」で保存先を指定します。</li>
+          <li>この時、選択した階層以下の全ての階層に許可を出すことができます。</li>
+          <li>そのため、ルートに近いフォルダを指定すると、今後確認が出にくくなります。</li>
+        </ol>
+      </div>
     </dialog>
 
     <dialog id="display-settings-dialog" class="modal" aria-labelledby="display-settings-title">
@@ -279,7 +307,9 @@
     <script src="rules/backup-rules.js"></script>
     <script src="report-feedback.js"></script>
     <script src="rules/download-rules.js"></script>
+    <script src="save-folder.js"></script>
     <script src="save-destination.js"></script>
+    <script src="save-settings.js"></script>
     <script src="bulk-download.js"></script>
     <script src="rules/sheet-rules.js"></script>
     <script src="quiz-bulk-export.js"></script>

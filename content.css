@@ -322,6 +322,10 @@
 .studylog-context-task[data-manual-complete="true"] { background: #f3f7f4; }
 .studylog-context-task[data-manual-complete="true"] strong { color: #526159; }
 .studylog-context-task[data-possible-not-required="true"] { background: #fbf8ff; }
+.studylog-context-task[data-not-required="true"] { background: #f6f6f6; }
+.studylog-context-task[data-not-required="true"] strong { color: #7b847f; text-decoration: line-through; }
+.studylog-possible-not-required[data-placeholder] { visibility: hidden; }
+#studylog-bridge-panel .studylog-context-task-actions > button[aria-pressed="true"] { background: #efe8fb; }
 .studylog-possible-not-required {
   background: #eee7fb;
   border-radius: 999px;
@@ -363,7 +367,7 @@
 
 #studylog-bridge-panel button.studylog-bridge-primary { background: var(--studylog-green); border-color: var(--studylog-green); color: #fff; }
 #studylog-bridge-panel button.studylog-context-wide { margin-top: 12px; width: 100%; }
-#studylog-bridge-status { color: var(--studylog-muted); margin: 9px 0 0 !important; white-space: pre-line; }
+#studylog-bridge-status { color: var(--studylog-muted); margin: 9px 0 0 !important; min-height: 1.45em; white-space: pre-line; }
 
 /* スタログ本体の教材名に続けて置く。固定座標を使わず、文字幅に応じて横移動・折り返しする。 */
 .studylog-inline-task-control {
@@ -410,6 +414,10 @@
 .studylog-inline-state[data-state="manual"] { background: #eee7fb; color: #6745a8; }
 .studylog-inline-state[data-state="not-required"] { background: #ececea; color: #626760; }
 .studylog-inline-possible { background: #eee7fb; color: #6745a8; }
+.studylog-inline-possible[data-placeholder] { visibility: hidden; }
+/* 状態の文言（未完了・手動完了・対応不要・完了）が変わっても、右の「対応不要」ボタンが横に動かないよう幅をそろえる。 */
+.studylog-inline-state { min-width: 5.5em; text-align: center; }
+.studylog-inline-not-required { box-sizing: border-box; min-width: 9.5em; }
 .studylog-inline-not-required {
   background: #fff;
   border: 1px solid #aaa6b2;

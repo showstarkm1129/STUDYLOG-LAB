@@ -6,8 +6,9 @@ const { execFileSync } = require("node:child_process");
 const assert = require("node:assert/strict");
 const { chromium } = require("playwright");
 
-// 実際の Chromium に拡張機能を読み込み、「自分で選ぶフォルダー」への保存を、スタログの画面と
-// ダッシュボードの両方で確かめる。portal.iwasaki.ac.jp はローカルの HTTPS サーバーに向ける。
+// 実際の Chromium に拡張機能を読み込み、「保存先を指定」への保存を、スタログの画面と
+// ダッシュボードの両方で確かめる。スタログの画面の分は、background.js が拡張機能のフォルダーに書き込む。
+// portal.iwasaki.ac.jp はローカルの HTTPS サーバーに向ける。
 // 選択画面は操作できないため、ブラウザー内の仮想フォルダー（OPFS）を選んだものとして渡す。
 // STUDYLOG_EXTENSION_ROOT を指定すると、配布用フォルダ（dist/studylog-lab）で同じ確認を行う。
 const root = path.resolve(process.env.STUDYLOG_EXTENSION_ROOT || path.resolve(__dirname, ".."));
@@ -94,83 +95,118 @@ const stub = "window.showDirectoryPicker = async () => (await navigator.storage.
 
     const button = portal.getByRole("button", { name: "この回の配布物を一括保存", exact: true });
     await button.waitFor();
-    // content script は別の JavaScript の世界で動くので、そちらで確かめて差し替える。
-    const inContentScript = async (expression) => (await cdp.send("Runtime.evaluate", { contextId: [...worlds.keys()].at(-1), expression, returnByValue: true })).result.value;
-    assert.equal(await inContentScript("typeof window.showDirectoryPicker"), "function", "the folder picker is available to the content script");
+    const inContentScript = async (expression) => (await cdp.send("Runtime.evaluate", { contextId: [...worlds.keys()].at(-1), expression, returnByValue: true, awaitPromise: true })).result.value;
     const dialog = portal.locator("#studylog-bulk-download");
-    // 差し替える前に、本物の選択画面がこの呼び方（操作の直後・オプション）を受け付けることを確かめる。
-    // 画面なしの Chromium は選択画面をすぐ閉じるか開いたままにするので、AbortError か結果なしになる。
-    await inContentScript("window.__real = window.showDirectoryPicker.bind(window); window.showDirectoryPicker = (options) => { window.__called = true; return window.__real(options).catch((error) => { window.__outcome = `${error.name}: ${error.message}`; throw error; }); };");
-    await button.click();
-    await dialog.locator('[data-step="4"]').click();
-    await dialog.locator("[data-pick-folder]").click();
-    await portal.waitForTimeout(1500);
-    assert.equal(await inContentScript("window.__called"), true);
-    assert.match(await inContentScript("window.__outcome || 'pending'"), /^(?:pending|AbortError)/, "the real picker accepts the call");
-    await portal.keyboard.press("Escape");
-    await dialog.waitFor({ state: "detached" });
-    await inContentScript(stub);
-
-    const saveAll = async (page, view, destination) => {
-      await view.locator('[data-step="4"]').click();
-      if (destination === "folder") {
-        await view.locator("[data-pick-folder]").click();
-        await page.waitForFunction(() => document.querySelector('#studylog-bulk-download [value="folder"]').checked);
-      } else await view.locator('[value="downloads"]').check();
-      await view.locator("[data-save]").click();
-      await page.waitForFunction(() => /件を.*保存しました/.test(document.querySelector("[data-status]")?.textContent || ""));
-      assert.equal(await view.locator("[data-errors] li").count(), 0, await view.locator("[data-errors]").textContent());
-    };
     const ready = (page) => page.waitForFunction(() => document.querySelector("[data-count]")?.textContent === "4 / 4件を選択");
+    const done = (page) => page.waitForFunction(() => /件を.*保存しました/.test(document.querySelector("#studylog-bulk-download [data-status]")?.textContent || ""));
+    const noErrors = async (view) => assert.equal(await view.locator("[data-errors] li").count(), 0, await view.locator("[data-errors]").textContent());
 
+    // フォルダーが未指定なら保存できない。「設定を開く」でダッシュボードの「保存の設定」が開く。
     await button.click();
     await ready(portal);
-    await saveAll(portal, dialog, "folder");
-    const fromPortal = await listChosen(portal);
+    await dialog.locator('[data-step="4"]').click();
+    await dialog.locator('[value="folder"]').check();
+    assert(await dialog.locator("[data-save]").isDisabled());
+    const opened = context.waitForEvent("page");
+    await dialog.locator("[data-pick-folder]").click();
+    const dashboard = await opened;
+    await dashboard.waitForURL(/dashboard\.html\?settings=save$/);
+    const settings = dashboard.locator("#save-settings-dialog");
+    await settings.waitFor();
+    assert.equal(await settings.locator("[data-save-folder]").innerText(), "未指定");
+    assert.equal(await dashboard.evaluate(() => typeof window.showDirectoryPicker), "function", "the folder picker is available on the dashboard");
+    // 差し替える前に、本物の選択画面がこの呼び方（操作の直後・オプション）を受け付けることを確かめる。
+    // 画面なしの Chromium は選択画面をすぐ閉じるか開いたままにするので、AbortError か結果なしになる。
+    await dashboard.evaluate(() => { window.__real = window.showDirectoryPicker; window.showDirectoryPicker = (options) => { window.__called = true; return window.__real.call(window, options).catch((error) => { window.__outcome = `${error.name}: ${error.message}`; throw error; }); }; });
+    await settings.locator("[data-save-pick]").click();
+    await dashboard.waitForTimeout(1500);
+    assert.equal(await dashboard.evaluate(() => window.__called), true);
+    assert.match(await dashboard.evaluate(() => window.__outcome || "pending"), /^(?:pending|AbortError)/, "the real picker accepts the call");
+    await dashboard.reload();
+    await settings.waitFor();
+    await dashboard.evaluate(stub);
+    await settings.locator("[data-save-pick]").click();
+    await dashboard.waitForFunction(() => document.querySelector("[data-save-folder]").textContent === "chosen");
+    assert.equal(await settings.locator("[data-save-permission]").innerText(), "許可済み");
+
+    // 戻ると、指定したフォルダーがそのまま使える。書き込むのは background.js。
+    await portal.bringToFront();
+    await portal.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await portal.waitForFunction(() => document.querySelector("#studylog-bulk-download [data-folder-label]").textContent === "保存先を指定：chosen");
+    await dialog.locator("[data-save]").click();
+    await done(portal);
+    await noErrors(dialog);
+    const fromPortal = await listChosen(dashboard);
     assert.deepEqual(Object.keys(fromPortal).sort(), ["名前なしの資料.pdf", "第1回 まとめ.pdf", "講義.pdf", "資料.pdf"].sort(), "names from UTF-8, Shift_JIS and missing headers");
     assert.equal(fromPortal["資料.pdf"], "body of sjis");
-    assert(cookies.length >= 4 && cookies.every((value) => value.includes("session=abc")), "the content script sends the signed-in cookie");
+    assert(cookies.length >= 4 && cookies.every((value) => value.includes("session=abc")), "the background sends the signed-in cookie");
+    assert.equal(await inContentScript("indexedDB.databases().then((list) => list.filter((db) => db.name === 'studylog-save-folder').length)"), 0, "the portal keeps no folder handle");
+
+    // ダッシュボードのタブを閉じていても、許可があれば書き込める。
+    await dashboard.close();
 
     // 同じ配布物を今までの方式（chrome.downloads）で保存して、名前を比べる。
     await portal.keyboard.press("Escape");
     await button.click();
     await ready(portal);
-    await saveAll(portal, dialog, "downloads");
+    await dialog.locator('[data-step="4"]').click();
+    await dialog.locator("[data-save]").click();
+    await done(portal);
     assert.deepEqual(fs.readdirSync(downloadsDir).sort(), Object.keys(fromPortal).sort(), "both destinations give the files the same names");
 
     // 途中で中止したら、作りかけのファイルを残さない。
+    const reader = await context.newPage();
+    await reader.goto(worker.url().replace(/\/background\.js$/, "/dashboard.html"));
+    await portal.bringToFront();
     await portal.keyboard.press("Escape");
     await portal.evaluate(() => { document.querySelector("#div-class-contents").innerHTML = '<a href="/lms/file/slow/" download="大きい資料.pdf">大きい資料.pdf</a>'; });
     await button.click();
     await portal.waitForFunction(() => document.querySelector("[data-count]")?.textContent === "1 / 1件を選択");
     await dialog.locator('[data-step="4"]').click();
-    await dialog.locator("[data-pick-folder]").click();
-    await portal.waitForFunction(() => document.querySelector('#studylog-bulk-download [value="folder"]').checked);
+    await dialog.locator('[value="folder"]').check();
+    await portal.waitForFunction(() => !document.querySelector("#studylog-bulk-download [data-save]").disabled);
     await dialog.locator("[data-save]").click();
-    await portal.waitForFunction(async () => {
+    await reader.waitForFunction(async () => {
       const chosen = await (await navigator.storage.getDirectory()).getDirectoryHandle("chosen");
       return chosen.getFileHandle("大きい資料.pdf").then(() => true, () => false);
-    });
+    }, null, { polling: 200 });
     await dialog.locator("[data-cancel]").click();
     await portal.waitForFunction(() => document.querySelector("[data-status]")?.textContent.includes("処理を中止"));
-    assert.deepEqual(Object.keys(await listChosen(portal)).sort(), Object.keys(fromPortal).sort(), "a canceled save leaves no partial file");
+    await reader.waitForTimeout(500);
+    assert.deepEqual(Object.keys(await listChosen(reader)).sort(), Object.keys(fromPortal).sort(), "a canceled save leaves no partial file");
     assert.equal(await dialog.locator("[data-item]:checked").count(), 1);
 
-    // ダッシュボード（拡張機能のページ）からの保存。
-    const dashboard = await context.newPage();
-    await dashboard.goto(worker.url().replace(/\/background\.js$/, "/dashboard.html"));
-    await dashboard.waitForFunction(() => globalThis.StudylogBulkDownload?.open);
-    assert.equal(await dashboard.evaluate(() => typeof window.showDirectoryPicker), "function", "the folder picker is available on the dashboard");
-    await dashboard.evaluate(stub);
+    // 画面で作る内容（.xlsx のようなバイト列）も、そのまま届く。
+    assert.equal(await inContentScript(`StudylogSaveDestination.write({ remote: true, name: "chosen" }, { directory: ["表"], filename: "bytes.bin", content: new Uint8Array([0, 255, 128, 65]) })`), "bytes.bin");
+    assert.deepEqual(await reader.evaluate(async () => {
+      const folder = await (await (await navigator.storage.getDirectory()).getDirectoryHandle("chosen")).getDirectoryHandle("表");
+      return [...new Uint8Array(await (await (await folder.getFileHandle("bytes.bin")).getFile()).arrayBuffer())];
+    }), [0, 255, 128, 65]);
+    // スタログ以外の場所は取りに行かない。
+    assert.match(await inContentScript(`StudylogSaveDestination.write({ remote: true, name: "chosen" }, { url: "https://example.org/x", fallbackName: "x" }).then(() => "saved", (error) => error.message)`), /この画面からは保存できません/);
+
+    // ダッシュボード（拡張機能のページ）からの保存。同じフォルダーを使う。
+    await reader.bringToFront();
+    await reader.evaluate(async () => {
+      const chosen = await (await navigator.storage.getDirectory()).getDirectoryHandle("chosen");
+      const names = [];
+      for await (const [name] of chosen.entries()) names.push(name);
+      for (const name of names) await chosen.removeEntry(name, { recursive: true });
+    });
     const before = cookies.length;
-    await dashboard.evaluate(({ html, portalOrigin }) => {
+    await reader.evaluate(({ html, portalOrigin }) => {
       void StudylogBulkDownload.open(document.body,
         { lessons: [{ classId: "101", directoryId: "11", date: "2026-09-28" }] }, {},
         { origin: portalOrigin, academicYear: 2026, slots: [], context: {}, courseName: () => "数学", fetchMaterials: async () => html });
     }, { html: lesson, portalOrigin: origin });
-    await ready(dashboard);
-    await saveAll(dashboard, dashboard.locator("#studylog-bulk-download"), "folder");
-    assert.deepEqual(Object.keys(await listChosen(dashboard)).sort(), Object.keys(fromPortal).sort(), "the dashboard saves the same files");
+    await ready(reader);
+    const view = reader.locator("#studylog-bulk-download");
+    await view.locator('[data-step="4"]').click();
+    await view.locator('[value="folder"]').check();
+    await view.locator("[data-save]").click();
+    await done(reader);
+    await noErrors(view);
+    assert.deepEqual(Object.keys(await listChosen(reader)).sort(), Object.keys(fromPortal).sort(), "the dashboard saves the same files");
     assert(cookies.length >= before + 4 && cookies.slice(before).every((value) => value.includes("session=abc")), "the dashboard sends the signed-in cookie");
     console.log("folder save extension smoke test: ok");
   } finally {

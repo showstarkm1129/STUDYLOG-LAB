@@ -308,7 +308,7 @@
     const mode = () => query('[name="quiz-bulk-mode"]:checked').value;
     const format = () => query('[name="quiz-bulk-format"]:checked').value;
     const setStatus = (text) => { query("[data-status]").textContent = text; };
-    const target = Destination.create({ key: "quiz", onChange: () => update(), onPick: () => setStatus(""), onError: setStatus });
+    const target = Destination.create({ onChange: () => update(), onPick: () => setStatus(""), onError: setStatus });
     query("[data-destination-field]").append(target.element);
 
     function update() {

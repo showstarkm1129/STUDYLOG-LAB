@@ -106,6 +106,7 @@ async function fetchStub(url, options) {
 const backgroundContext = vm.createContext({ chrome, URL, fetch: fetchStub, crypto: require("node:crypto") });
 vm.runInContext(fs.readFileSync("rules/attendance-watch-rules.js", "utf8"), backgroundContext);
 vm.runInContext(fs.readFileSync("rules/download-rules.js", "utf8"), backgroundContext);
+vm.runInContext(fs.readFileSync("save-folder.js", "utf8"), backgroundContext);
 vm.runInContext(fs.readFileSync("background.js", "utf8").replace(/^import .*;\r?\n/gm, ""), backgroundContext);
 
 listeners.clicked({ url: "https://portal.iwasaki.ac.jp/lms/content/1/quiz/2/" });

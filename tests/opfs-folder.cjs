@@ -25,4 +25,27 @@ function readFolder(page) {
   });
 }
 
-module.exports = { stubFolderPicker, readFolder };
+// スタログの画面の保存は background.js に頼むため、その代わりを同じ処理（save-folder.js）で作る。
+// page.addInitScript に渡し、テストの chrome.runtime.sendMessage から window.__folderMessage を呼ぶ。
+// 実際のメッセージと同じように、内容は JSON にして渡す。
+function stubFolderBackground() {
+  window.__openedSettings = 0;
+  window.__folderMessage = async (message) => {
+    const copy = JSON.parse(JSON.stringify(message));
+    if (copy.type === "studylog-bridge:folder-status") return window.StudylogSaveFolder.status();
+    if (copy.type === "studylog-bridge:folder-write") return window.StudylogSaveFolder.handleWrite(copy);
+    if (copy.type === "studylog-bridge:folder-cancel") return window.StudylogSaveFolder.cancel(copy.requestId);
+    if (copy.type === "studylog-bridge:save-settings") window.__openedSettings += 1;
+    return undefined;
+  };
+}
+
+// 「保存の設定」でフォルダーを指定して、元の画面に戻ってきた状態にする。
+function chooseFolder(page) {
+  return page.evaluate(async () => {
+    await window.StudylogSaveFolder.remember(await (await navigator.storage.getDirectory()).getDirectoryHandle("指定先", { create: true }));
+    window.StudylogSaveDestination.refreshAll();
+  });
+}
+
+module.exports = { stubFolderPicker, readFolder, stubFolderBackground, chooseFolder };

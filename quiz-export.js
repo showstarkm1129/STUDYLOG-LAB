@@ -270,7 +270,7 @@
       return selectedRows();
     };
     const format = () => query('[name="studylog-quiz-export-mode"]:checked').value;
-    const target = Destination.create({ key: "quiz", onChange: () => update(), onPick: () => { query("[data-status]").textContent = ""; }, onError: message => { query("[data-status]").textContent = message; } });
+    const target = Destination.create({ onChange: () => update(), onPick: () => { query("[data-status]").textContent = ""; }, onError: message => { query("[data-status]").textContent = message; } });
     query("[data-destination-field]").append(target.element);
     const update = () => {
       const selected = dialog.querySelectorAll("[data-page]:checked").length;
@@ -279,9 +279,10 @@
       const pending = selectedPages().some(page => !rowsByPage.has(page));
       query("[data-count]").textContent = `${selected} / ${pages.length}ページ` + (pending ? "（保存時に取得）" : `・${selectedRows().length}行`);
       query("[data-export]").textContent = FORMATS[format()].action;
-      query("[data-destination-field]").hidden = format() === "copy";
+      // コピーではファイルを作らないが、欄は消さずに押せなくするだけにする（下の保存ボタンの位置を動かさない）。
+      query("[data-destination-field]").disabled = format() === "copy";
       query("[data-export]").disabled = !selected || (format() !== "copy" && target.missing());
-      const place = target.missing() ? "「フォルダーを選ぶ」で保存先を選んでください。"
+      const place = target.missing() ? target.missingMessage()
         : `「${target.toFolder() ? target.folderName() : ["ダウンロード", folder].filter(Boolean).join(" / ")}」に保存します。同名のファイルは上書きしません。`;
       query("[data-hint]").textContent = format() === "copy" ? "選んだページの表をコピーします。Excel や Googleスプレッドシートに貼り付けると、列に分かれます。"
         : place;

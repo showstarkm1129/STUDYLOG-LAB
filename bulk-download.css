@@ -44,7 +44,7 @@
 #studylog-bulk-download .studylog-download-next { display:flex; align-items:center; gap:9px; margin:10px 24px 12px; padding:9px 12px; border:1px dashed #b7c0a0; border-left:4px solid #a3c8a8; border-radius:4px; background:#eef2df; color:var(--ink); font-size:12px; }
 #studylog-bulk-download .studylog-download-next::before { content:"✦"; font-size:18px; color:#795942; }
 #studylog-bulk-download .studylog-download-next p { flex:1; min-width:0; margin:0; }
-#studylog-bulk-download .studylog-download-next[hidden] { display:none; }
+#studylog-bulk-download .studylog-download-next.is-empty { visibility:hidden; }
 #studylog-bulk-download .is-next { outline:2px solid #c88560; outline-offset:3px; }
 #studylog-bulk-download .studylog-download-page { flex:1 1 auto; min-height:0; overflow:auto; overscroll-behavior:contain; padding:8px 24px 20px; scrollbar-color:#c7b596 #f8efdd; background:repeating-linear-gradient(0deg,transparent 0 27px,#cbb59320 27px 28px),var(--paper); }
 #studylog-bulk-download [data-page]:not([hidden]) { animation:studylog-paper-page 200ms steps(4,end); }
@@ -66,7 +66,8 @@
 #studylog-bulk-download [data-date-courses] { margin-top:4px; font-size:11px; }
 #studylog-bulk-download .studylog-download-date:has(input:checked),#studylog-bulk-download [data-courses] label:has(input:checked),#studylog-bulk-download .studylog-download-item-row:has(input:checked) { border-color:#be9672; background:var(--cream); }
 #studylog-bulk-download [data-course-step],#studylog-bulk-download [data-item-step] { border-radius:4px; }
-#studylog-bulk-download [data-date-summary] { margin:10px 0; overflow-wrap:anywhere; }
+/* 日付を選ぶたびに要約が伸びても下の日付一覧を押し下げないよう、1行に収めて省略する（全文は title で出す）。 */
+#studylog-bulk-download [data-date-summary] { margin:10px 0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 #studylog-bulk-download [data-rounds] label { display:flex; flex-direction:column; align-items:stretch; gap:8px; margin:12px 0; padding:14px; border:1px dashed var(--line); background:var(--cream); }
 #studylog-bulk-download .studylog-download-actions { margin:8px 0 18px; padding:0; }
 #studylog-bulk-download .studylog-download-actions button { font-size:12px; }
@@ -105,7 +106,7 @@
 #studylog-bulk-download .studylog-download-destinations { align-items:flex-start; }
 #studylog-bulk-download .studylog-download-destinations > .studylog-download-label { padding-top:8px; }
 #studylog-bulk-download .studylog-destination { flex:1 1 0; gap:10px; --destination-line:#b5a083; --destination-radius:4px; --destination-bg:var(--paper); --destination-active-line:var(--ink); --destination-active-bg:var(--cream); --destination-accent:#9b5d3e; }
-#studylog-bulk-download [data-open-settings],#studylog-bulk-download [data-pick-folder],#studylog-bulk-download [data-show-folder] { padding:6px 12px; font-size:12px; background:var(--cream); }
+#studylog-bulk-download [data-open-settings],#studylog-bulk-download [data-pick-folder],#studylog-bulk-download [data-show-folder] { padding:6px 8px; font-size:12px; background:var(--cream); white-space:nowrap; }
 #studylog-bulk-download [data-open-settings],#studylog-bulk-download [data-pick-folder] { width:9.5em; }
 #studylog-bulk-download [data-show-folder] { justify-self:start; }
 #studylog-bulk-download .studylog-download-folders { border-top:1px dashed var(--line); padding-top:12px; }

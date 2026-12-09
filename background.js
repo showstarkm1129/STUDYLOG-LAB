@@ -1,5 +1,6 @@
 import "./rules/attendance-watch-rules.js";
 import "./rules/download-rules.js";
+import "./save-folder.js";
 import "./rules/notice-rules.js";
 
 function isQuizUrl(value) {
@@ -10,10 +11,11 @@ function isQuizUrl(value) {
   catch { return false; }
 }
 
-async function openDashboard(view, { notices = false } = {}) {
+async function openDashboard(view, { notices = false, saveSettings = false } = {}) {
   const url = new URL(chrome.runtime.getURL("dashboard.html"));
   if (["home", "tasks", "attendance", "courses"].includes(view)) url.searchParams.set("view", view);
   if (notices) url.searchParams.set("notices", "1");
+  if (saveSettings) url.searchParams.set("settings", "save");
   await chrome.tabs.create({ url: url.href });
 }
 
@@ -578,6 +580,14 @@ async function handleMsSigninMark(message, sender) {
   return { ok: true, marked };
 }
 
+const SaveFolder = globalThis.StudylogSaveFolder;
+
+// 書き込みの依頼はスタログのページからだけ受け、取りに行く先もスタログに限る。
+function isPortalRequest(message, sender) {
+  const portal = (value) => { try { return new URL(value).origin === PORTAL_ORIGIN; } catch { return false; } };
+  return portal(sender.url) && Boolean(message.item) && (message.item.filename ? true : portal(message.item.url));
+}
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type === "studylog-bridge:ms-signin-mark") {
     handleMsSigninMark(message, sender).then(sendResponse, () => sendResponse({ ok: false, marked: false }));
@@ -592,6 +602,21 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     (Number.isInteger(message.id) ? Promise.resolve(chrome.downloads.show(message.id)) : Promise.resolve(chrome.downloads.showDefaultFolder())).catch(() => {});
   }
   if (message?.type === "studylog-bridge:download-settings") chrome.tabs.create({ url: "chrome://settings/downloads" }).catch(() => {});
+  // スタログの画面で「保存先を指定」を使うための依頼。フォルダーと許可は拡張機能の中にだけ置く。
+  if (message?.type === "studylog-bridge:folder-status") {
+    SaveFolder.status().then(sendResponse, () => sendResponse({ name: "", granted: false }));
+    return true;
+  }
+  if (message?.type === "studylog-bridge:folder-write") {
+    if (!isPortalRequest(message, sender)) {
+      sendResponse({ ok: false, error: "この画面からは保存できません。" });
+      return false;
+    }
+    SaveFolder.handleWrite(message).then(sendResponse, (error) => sendResponse({ ok: false, error: String(error?.message || error) }));
+    return true;
+  }
+  if (message?.type === "studylog-bridge:folder-cancel") SaveFolder.cancel(message.requestId);
+  if (message?.type === "studylog-bridge:save-settings") openDashboard(undefined, { saveSettings: true }).catch(() => {});
   if (message?.type === "studylog-bridge:attendance-start") {
     queueAttendanceWork(() => startAttendanceWatch(sender)).then(sendResponse, () => sendResponse({ ok: false }));
     return true;

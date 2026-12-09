@@ -3,7 +3,8 @@ const path = require("node:path");
 const assert = require("node:assert/strict");
 const { chromium } = require("playwright");
 const { readXlsx, fromDataUrl } = require("./xlsx-read.cjs");
-const { stubFolderPicker, readFolder } = require("./opfs-folder.cjs");
+const { stubFolderBackground, chooseFolder, readFolder } = require("./opfs-folder.cjs");
+const { assertStable } = require("./layout-shift.cjs");
 const root = path.resolve(__dirname, "..");
 const manifest = JSON.parse(fs.readFileSync(path.join(root, "manifest.json"), "utf8"));
 const scripts = manifest.content_scripts[0].js;
@@ -80,10 +81,11 @@ const parseTsv = text => parseCsv(text, "\t");
     let failQuestionPage = "";
     let wrongQuestionPage = "";
     page.on("pageerror", error => errors.push(error.message));
+    await page.addInitScript(stubFolderBackground);
     await page.addInitScript(() => {
       window.chrome = {
         storage: { local: { async get() { return {}; }, async set() {} } },
-        runtime: { getURL(file) { return new URL(`/${file}`, location.origin).href; }, sendMessage(message) { return window.__background(message); }, onMessage: { addListener() {} } }
+        runtime: { getURL(file) { return new URL(`/${file}`, location.origin).href; }, sendMessage(message) { return /folder-|save-settings/.test(message.type) ? window.__folderMessage(message) : window.__background(message); }, onMessage: { addListener() {} } }
       };
       // background.js の chrome.downloads の代わり。ダウンロードフォルダーを window.__files で表す。
       window.__files = { "ダイジェスト04_解答.csv": "existing" };
@@ -388,20 +390,23 @@ const parseTsv = text => parseCsv(text, "\t");
     // 「保存先を指定」では、選んだフォルダーに直接書き込み、chrome.downloads は使わない。
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto("https://portal.iwasaki.ac.jp/lms/plugin/quiz/result/78596/");
-    await page.evaluate(stubFolderPicker);
     const downloads = dialog.locator('[value="downloads"]');
     const chosen = dialog.locator('[value="folder"]');
     const saveCsv = page.getByRole("button", { name: "CSVを保存", exact: true });
     await button.click();
     assert(await downloads.isChecked(), "Chrome's downloads are the default");
-    await chosen.check();
+    // 保存先・保存方法を切り替えても、ダイアログと保存ボタンは動かない。
+    await assertStable(page, ["#studylog-quiz-export", "#studylog-quiz-export [data-export]"], () => chosen.check(), "保存先を指定を選ぶ");
     assert(await saveCsv.isDisabled(), "saving waits for a folder");
-    assert.match(await dialog.locator("[data-hint]").innerText(), /フォルダーを選ぶ/);
-    await page.getByLabel("表をコピー", { exact: true }).check();
-    assert(await dialog.locator("[data-destination-field]").isHidden(), "copying writes no file");
+    assert.match(await dialog.locator("[data-hint]").innerText(), /「設定を開く」で保存先を指定/);
+    await assertStable(page, ["#studylog-quiz-export [data-export]"], () => page.getByLabel("表をコピー", { exact: true }).check(), "表をコピーを選ぶ");
+    assert(await chosen.isDisabled(), "copying writes no file");
+    assert(await dialog.locator("[data-destination-field]").isVisible(), "the destination stays in place while copying");
     assert(await page.getByRole("button", { name: "表をコピー", exact: true }).isEnabled(), "copying needs no folder");
     await page.getByLabel("CSVで保存", { exact: true }).check();
     await dialog.locator("[data-pick-folder]").click();
+    assert.equal(await page.evaluate(() => window.__openedSettings), 1);
+    await chooseFolder(page);
     await page.waitForFunction(() => document.querySelector("#studylog-quiz-export [data-hint]").textContent.startsWith("「指定先」に保存します"));
     await assertDialogLayout();
     await saveCsv.click();
@@ -416,13 +421,10 @@ const parseTsv = text => parseCsv(text, "\t");
     assert.deepEqual(readXlsx(fromDataUrl(written["指定先/ダイジェスト04_解答.xlsx"])).sheets[0], rows);
     assert.equal(await page.evaluate(() => window.__downloads.length), 0);
 
-    // 許可されなければ何も書かない。
-    await page.evaluate(() => {
-      FileSystemHandle.prototype.queryPermission = async () => "prompt";
-      FileSystemHandle.prototype.requestPermission = async () => "denied";
-    });
+    // 許可が切れていれば何も書かない。
+    await page.evaluate(() => { FileSystemHandle.prototype.queryPermission = async () => "prompt"; });
     await page.getByRole("button", { name: "Excelで保存", exact: true }).click();
-    await page.getByRole("status").filter({ hasText: "許可されなかった" }).waitFor();
+    await page.getByRole("status").filter({ hasText: "保存の許可がない" }).waitFor();
     assert.equal(Object.keys(await readFolder(page)).length, Object.keys(written).length);
 
     // 開き直すと既定に戻る。選んだフォルダーは覚えている。
