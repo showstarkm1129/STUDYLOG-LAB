@@ -36,12 +36,19 @@
     }
     return null;
   }
-  const remember = handle => folderStore("readwrite", store => store.put(handle, KEY)).catch(() => {});
+  // フォルダーを指定・許可したら、Agent向けの書き出しをすぐ行うよう background に知らせる。
+  function folderReady() {
+    try { globalThis.chrome?.runtime?.sendMessage?.({ type: "studylog-bridge:agent-export" })?.catch?.(() => {}); } catch {}
+  }
+  const remember = handle => folderStore("readwrite", store => store.put(handle, KEY)).then(folderReady, () => {});
 
   const permitted = handle => handle.queryPermission(MODE).then(state => state === "granted", () => false);
   // 拡張機能の画面で、ボタンを押した直後（利用者の操作が有効なうち）に呼ぶ。許可が切れていれば Chrome が確認を出す。
   async function request(handle) {
-    return await permitted(handle) || await handle.requestPermission(MODE).then(state => state === "granted", () => false);
+    if (await permitted(handle)) return true;
+    const granted = await handle.requestPermission(MODE).then(state => state === "granted", () => false);
+    if (granted) folderReady();
+    return granted;
   }
 
   // 選んだフォルダー自体が使えないときのエラー。残りの項目も保存できないので、そこで中断する。
@@ -107,6 +114,23 @@
     }
   }
 
+  // 決まった名前のファイルを丸ごと書き直す（Agent向けの書き出し用）。読む側が書きかけを見ないよう、閉じたときに入れ替わる。
+  // 許可が無いときは確認を出さずに { ok: false } を返す。
+  async function overwrite(name, content) {
+    const handle = await load();
+    if (!handle) return { ok: false, reason: "no-folder" };
+    if (!await permitted(handle)) return { ok: false, reason: "no-permission" };
+    try {
+      const file = await handle.getFileHandle(name, { create: true });
+      const writable = await file.createWritable();
+      try { await writable.write(content); await writable.close(); }
+      catch (error) { await writable.abort().catch(() => {}); throw error; }
+      return { ok: true, folder: handle.name };
+    } catch (error) {
+      return { ok: false, reason: "write-failed", error: String(error?.message || error) };
+    }
+  }
+
   // ── スタログの画面からの依頼（background.js が受ける） ─────────
   async function status() {
     const handle = await load();
@@ -133,5 +157,5 @@
 
   const cancel = requestId => running.get(requestId)?.abort();
 
-  globalThis.StudylogSaveFolder = Object.freeze({ load, remember, permitted, request, write, status, handleWrite, cancel, FolderError });
+  globalThis.StudylogSaveFolder = Object.freeze({ load, remember, permitted, request, write, overwrite, status, handleWrite, cancel, FolderError });
 })();

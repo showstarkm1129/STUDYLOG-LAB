@@ -61,7 +61,8 @@ const listChosen = (page) => page.evaluate(async () => {
   const walk = async (folder, prefix) => {
     for await (const [name, handle] of folder.entries()) {
       if (handle.kind === "directory") await walk(handle, `${prefix}${name}/`);
-      else result[`${prefix}${name}`] = await (await handle.getFile()).text();
+      // Agent向けの書き出し（フォルダーを指定すると自動で置かれる）は agent-export-extension-smoke で確かめる。
+      else if (name !== "studylog-lab-agent-data.json") result[`${prefix}${name}`] = await (await handle.getFile()).text();
     }
   };
   await walk(await (await navigator.storage.getDirectory()).getDirectoryHandle("chosen", { create: true }), "");

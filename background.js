@@ -2,6 +2,10 @@ import "./rules/attendance-watch-rules.js";
 import "./rules/download-rules.js";
 import "./save-folder.js";
 import "./rules/notice-rules.js";
+import "./rules/backup-rules.js";
+import "./rules/task-rules.js";
+import "./rules/digest-rules.js";
+import "./rules/agent-export-rules.js";
 
 function isQuizUrl(value) {
   try {
@@ -264,8 +268,29 @@ chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === ATTENDANCE_ALARM) queueAttendanceWork(runBackgroundAttendanceWatch).catch(() => {});
 });
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === "local" && changes[PREFS_KEY]) queueAttendanceWork(() => ensureAttendanceWatchAlarm(30 * 1000)).catch(() => {});
+  if (area !== "local") return;
+  if (changes[PREFS_KEY]) queueAttendanceWork(() => ensureAttendanceWatchAlarm(30 * 1000)).catch(() => {});
+  if (globalThis.StudylogAgentExportRules?.affectsExport(Object.keys(changes))) scheduleAgentExport();
 });
+// ── Agent向けの書き出し ─────────
+// 学習データ・手動完了・既読などが変わったら、少し待ってから「保存先を指定」のフォルダーへ1つのJSONを書き直す。
+// フォルダーの指定・許可が無ければ何も聞かずにやめる。同期中の細かい書き込みは1回にまとめる。
+const AGENT_EXPORT_DELAY_MS = 3000;
+let agentExportTimer = null;
+let agentExportRunning = Promise.resolve();
+async function exportForAgents() {
+  const Export = globalThis.StudylogAgentExportRules;
+  const all = await chrome.storage.local.get(null);
+  const content = JSON.stringify(Export.buildExport(all, { extensionVersion: chrome.runtime.getManifest().version }), null, 2);
+  return globalThis.StudylogSaveFolder.overwrite(Export.FILENAME, content);
+}
+function scheduleAgentExport(delay = AGENT_EXPORT_DELAY_MS) {
+  clearTimeout(agentExportTimer);
+  agentExportTimer = setTimeout(() => {
+    agentExportTimer = null;
+    agentExportRunning = agentExportRunning.then(exportForAgents).catch(() => {});
+  }, delay);
+}
 // sessionはブラウザ終了時に消える。前の起動のalarmが残っていても監視を再開しない。
 queueAttendanceWork(ensureAttendanceWatchAlarm).catch(() => {});
 
@@ -651,6 +676,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     openSavePermissionWindow().then(() => sendResponse({ ok: true }), () => sendResponse({ ok: false }));
     return true;
   }
+  if (message?.type === "studylog-bridge:agent-export") { scheduleAgentExport(0); return; }
   if (message?.type === "studylog-bridge:folder-release") closeSavePermissionWindow().catch(() => {});
   if (message?.type === "studylog-bridge:attendance-start") {
     queueAttendanceWork(() => startAttendanceWatch(sender)).then(sendResponse, () => sendResponse({ ok: false }));

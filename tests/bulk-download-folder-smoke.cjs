@@ -138,7 +138,7 @@ const named = "attachment; filename*=UTF-8''%E8%B3%87%E6%96%99.pdf";
     assert.match(details, /再ログイン/);
     assert.equal(await dialog.locator("[data-item]:checked").count(), 3, "only failures remain selected");
     assert(await dialog.locator("[data-show-folder]").isHidden(), "Chrome cannot open a folder picked this way");
-    assert.equal(await page.evaluate(() => window.__messages.length), 0, "folder saving does not use chrome.downloads");
+    assert.equal(await page.evaluate(() => window.__messages.filter((message) => message.type === "studylog-bridge:download").length), 0, "folder saving does not use chrome.downloads");
 
     // フォルダー分けと命名規則は、選んだフォルダーの中でも使える。
     await go(3);
