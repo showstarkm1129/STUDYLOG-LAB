@@ -277,9 +277,9 @@
     return Boolean(state.snapshot && (array(state.snapshot.courses).length || array(state.snapshot.reports).length || state.snapshot.collectedAt));
   }
 
-  function isPortalPending(report) { return /未完了|未提出|未回答|未受験|未実施/.test(report?.status || ""); }
+  function isPortalPending(report) { return StudylogTaskRules.isPortalPending(report); }
   function isWaiting(report) { return /未採点|採点待/.test(report?.status || ""); }
-  function isPortalDone(report) { return !isPortalPending(report) && /完了|提出済|回答済|受験済/.test(report?.status || ""); }
+  function isPortalDone(report) { return StudylogTaskRules.isPortalDone(report); }
 
   // 集計の使い回し。課題1件ごとに全課題を見直すと件数の2乗で重くなるため、
   // 元データ（snapshot・手動完了・対応不要の配列）と日付が変わるまで、表や集計結果を保持する。
@@ -359,8 +359,18 @@
   }
   function isDigestAutoComplete(report) { return digestResolution(report).state === "auto-complete"; }
   function isDigestDeferred(report) { return digestResolution(report).state === "deferred"; }
-  function isEffectivelyDone(report) { return !isNotRequired(report) && (isPortalDone(report) || isManualComplete(report) || isDigestAutoComplete(report)); }
-  function isEffectivelyPending(report) { return isPortalPending(report) && !isManualComplete(report) && !isNotRequired(report) && !isDigestAutoComplete(report) && !isDigestDeferred(report); }
+  // 状態の判定は Agent 向けの書き出しと共有する（rules/task-rules.js）。
+  function taskState(report) {
+    const results = cached("taskState", () => new WeakMap());
+    let result = results.get(report);
+    if (!result) {
+      result = StudylogTaskRules.taskState(report, { manual: manualSet(), notRequired: notRequiredKeys(), digest: digestResolution(report) });
+      results.set(report, result);
+    }
+    return result;
+  }
+  function isEffectivelyDone(report) { return StudylogTaskRules.DONE_STATES.includes(taskState(report)); }
+  function isEffectivelyPending(report) { return taskState(report) === "pending"; }
   function isCountedReport(report) { return !isDigestDeferred(report) && !isNotRequired(report); }
   function isCompletionCourseIncluded(classId) {
     const selected = state.prefs.completionIncludedCourseIds;

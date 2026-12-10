@@ -100,7 +100,39 @@
     return best;
   }
 
+  // スタログ上の状態だけで見た未対応・完了。
+  const isPortalPending = (report) => /未完了|未提出|未回答|未受験|未実施/.test(report?.status || "");
+  const isPortalDone = (report) => !isPortalPending(report) && /完了|提出済|回答済|受験済/.test(report?.status || "");
+
+  // ダッシュボードと同じ判定で、課題1件の状態を1つに決める。
+  // manual・notRequired は手動完了・対応不要のキーの Set、digest は StudylogDigestRules.resolution の結果。
+  const TASK_STATES = Object.freeze({
+    "not-required": "対応不要",
+    done: "完了",
+    "manual-complete": "手動完了",
+    "digest-complete": "完了（ダイジェストで自動）",
+    deferred: "保留（ダイジェストの結果待ち）",
+    pending: "未対応",
+    other: "その他"
+  });
+  function taskState(report, { manual, notRequired, digest } = {}) {
+    const key = reportKey(report);
+    const pending = isPortalPending(report);
+    if (pending && notRequired?.has(key)) return "not-required";
+    if (isPortalDone(report)) return "done";
+    if (manual?.has(key)) return "manual-complete";
+    if (digest?.state === "auto-complete") return "digest-complete";
+    if (digest?.state === "deferred") return "deferred";
+    return pending ? "pending" : "other";
+  }
+  const DONE_STATES = Object.freeze(["done", "manual-complete", "digest-complete"]);
+
   globalThis.StudylogTaskRules = Object.freeze({
+    isPortalPending,
+    isPortalDone,
+    TASK_STATES,
+    DONE_STATES,
+    taskState,
     normalize,
     reportKey,
     titlePattern,
