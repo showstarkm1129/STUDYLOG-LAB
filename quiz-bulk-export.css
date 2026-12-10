@@ -1,7 +1,8 @@
 /* ダッシュボードの「クイズの解答をまとめてCSV保存」。色はダッシュボードのテーマ変数に合わせる。 */
 #studylog-quiz-bulk-export {
-  box-sizing: border-box; width: min(720px, calc(100vw - 32px)); max-height: calc(100dvh - 40px);
-  margin: auto; padding: 0; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius);
+  /* 一覧の読み込みや状態の文で高さが変わっても上端が動かないよう、上端をそろえる。 */
+  box-sizing: border-box; width: min(720px, calc(100vw - 32px)); max-height: calc(100dvh - min(10vh, 80px) - 20px);
+  margin: min(10vh, 80px) auto auto; padding: 0; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius);
   background: var(--surface); color: var(--ink); box-shadow: var(--shadow); font-size: 13px; line-height: 1.6;
 }
 #studylog-quiz-bulk-export[open] { display: flex; flex-direction: column; }
@@ -17,7 +18,8 @@
 #studylog-quiz-bulk-export .quiz-bulk-list-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; }
 #studylog-quiz-bulk-export label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 #studylog-quiz-bulk-export input { margin: 0; accent-color: var(--brand); }
-#studylog-quiz-bulk-export .quiz-bulk-list { min-height: 120px; max-height: 360px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-soft); }
+/* 科目を選び直して一覧を読み込んでも下の欄・保存ボタンが動かないよう、一覧の高さは中身によらず固定する。 */
+#studylog-quiz-bulk-export .quiz-bulk-list { height: clamp(120px, 32vh, 360px); overflow: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-soft); }
 #studylog-quiz-bulk-export .quiz-bulk-item { display: grid; grid-template-columns: auto 80px minmax(90px, 150px) minmax(0, 1fr) auto; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
 #studylog-quiz-bulk-export .quiz-bulk-item:last-child { border-bottom: 0; }
 #studylog-quiz-bulk-export .quiz-bulk-item:hover:not(.is-disabled) { background: var(--surface-strong); }
@@ -33,8 +35,16 @@
 #studylog-quiz-bulk-export legend { width: 100%; margin-bottom: 6px; padding: 0; font-weight: 600; }
 #studylog-quiz-bulk-export .studylog-destination { max-width: 480px; --destination-line: var(--line); --destination-active-line: var(--brand); --destination-active-bg: var(--surface-soft); --destination-accent: var(--brand); }
 #studylog-quiz-bulk-export .quiz-bulk-note { margin: 0; color: var(--muted); font-size: 12px; }
+/* 形式・分け方で文の長さや選択肢の名前が変わっても、周りが動かないよう場所を取っておく。 */
+#studylog-quiz-bulk-export [data-hint] { min-height: 3.2em; }
+#studylog-quiz-bulk-export [data-mode-label="merge"] { display: inline-block; min-width: 11em; }
+#studylog-quiz-bulk-export [data-export] { min-width: 8em; }
 #studylog-quiz-bulk-export footer { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 24px; border-top: 1px solid var(--line); }
 #studylog-quiz-bulk-export [data-count] { color: var(--muted); font-size: 12px; }
 #studylog-quiz-bulk-export button:disabled { opacity: 0.5; cursor: default; }
 #studylog-quiz-bulk-export .quiz-bulk-status { margin: 0; padding: 0 24px 16px; overflow-wrap: anywhere; }
 #studylog-quiz-bulk-export .quiz-bulk-status:empty { display: none; }
+/* スマホの狭い画面では、高さを優先して中央に置く。 */
+@media (max-width: 600px) {
+  #studylog-quiz-bulk-export { margin: auto; max-height: calc(100dvh - 40px); }
+}

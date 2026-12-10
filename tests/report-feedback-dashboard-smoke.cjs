@@ -66,23 +66,27 @@ const server = http.createServer((req, res) => {
     assert.equal(await page.locator('[data-task-filter="feedback"]').innerText(), "返信 2", "the tab count stays unfiltered");
     assert.match(await inbox.locator(".task-view-note").innerText(), /^3 \/ 4件を表示中/);
 
-    // チェックで既読にする → 既読の区切りへ移る。
+    // チェックで既読にする。押した行はタブを切り替えるまで同じ区切り・同じ位置に残し（押し出さない）、件数はすぐに変わる。
     await unreadRow.locator('[data-feedback-toggle="new"]').click();
-    assert.deepEqual(await groups(), ["feedback:read:2", "feedback:waiting:1"]);
+    assert.deepEqual(await groups(), ["feedback:unread:1", "feedback:read:1", "feedback:waiting:1"]);
+    assert.equal(await inbox.locator('[data-feedback-toggle="new"]').getAttribute("aria-pressed"), "true");
     assert.equal(await page.locator('[data-task-filter="feedback"]').innerText(), "返信 1");
 
     // 初回からあって自動で既読になっている返信も、チェックを外せば未読に戻せる。
     await inbox.locator('[data-task-group="feedback:read"] > summary').click();
     await inbox.locator('[data-feedback-toggle="old"]').click();
     await inbox.locator('[data-feedback-toggle="new"]').click();
-    assert.deepEqual(await groups(), ["feedback:unread:2", "feedback:read:0", "feedback:waiting:1"].filter((group) => !group.endsWith(":0")));
+    assert.deepEqual(await groups(), ["feedback:unread:1", "feedback:read:1", "feedback:waiting:1"]);
     const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("studylogReportFeedbackReadV1")));
     assert.deepEqual(saved, { new: { state: "unread", signature: "a" }, old: { state: "unread", signature: "b" } });
 
     // 見出しの「すべて既読にする」は区切りを開閉させずに、表示中の科目の未読だけをまとめて既読にする。
     await inbox.locator("[data-feedback-read-all]").click();
-    assert.deepEqual(await groups(), ["feedback:read:2", "feedback:waiting:1"]);
     assert.equal(await page.locator('[data-task-filter="feedback"]').innerText(), "返信 1", "another course's unread reply stays unread");
+    // タブを切り替えて戻ると、既読の区切りへまとまる。
+    await page.click('[data-task-filter="pending"]');
+    await page.click('[data-task-filter="feedback"]');
+    assert.deepEqual(await groups(), ["feedback:read:2", "feedback:waiting:1"]);
     assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("studylogDashboardPreferencesV1")).taskView.course), "1", "the reply tab shares the task list filter");
     await page.click('[data-task-filter="pending"]');
     assert.equal(await page.locator('[data-task-view-select="course"]').inputValue(), "1", "the same course filter is kept on the other tabs");

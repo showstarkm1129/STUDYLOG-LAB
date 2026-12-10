@@ -68,8 +68,9 @@ button, input, select { font: inherit; }
 button { color: inherit; }
 
 .app-shell { display: grid; grid-template-columns: var(--sidebar-width) 1fr; min-height: 100vh; }
-/* ページを整理している間だけ、名前と操作ボタンが入る幅に広げる。 */
-.app-shell.is-organizing-pages { --sidebar-width: 232px; }
+/* ページを整理している間だけ、名前と操作ボタンが入る幅に広げる。
+   本体を右へ押し出さないよう、列の幅は変えずに本体の上へ重ねて広げる。 */
+.app-shell.is-organizing-pages .sidebar { box-shadow: var(--shadow); width: 232px; }
 
 /* 左メニュー: アイコンだけの縦帯。名前はマウスを重ねたときの吹き出しで出す。 */
 .sidebar {
@@ -253,7 +254,9 @@ kbd { background: var(--surface-strong); border: 1px solid var(--line); border-r
 .eyebrow { color: var(--brand); font-size: 9px !important; font-weight: 900; letter-spacing: .17em; margin: 0 0 5px !important; text-transform: uppercase; }
 .header-actions { align-items: center; display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
 
+/* 種類を切り替えても（例: 配置を編集 → 編集を終了）大きさが変わらないよう、枠の太さはそろえる。 */
 .primary-button, .secondary-button, .quiet-button {
+  border: 1px solid transparent;
   border-radius: 9px;
   font-size: 12px;
   font-weight: 800;
@@ -578,7 +581,7 @@ kbd { background: var(--surface-strong); border: 1px solid var(--line); border-r
 .status-pill.waiting, .days-pill.today { background: var(--warn-soft); color: var(--warn); }
 .kind-pill { background: var(--brand-soft); color: var(--brand); }
 .possible-not-required-pill { background: var(--purple-soft); color: var(--purple); }
-.not-required-pill { background: var(--surface-strong); color: var(--muted); }
+.not-required-pill { background: var(--surface-strong); color: var(--muted); min-width: 7.5em; text-align: center; }
 .days-pill.upcoming, .days-pill.none { background: transparent; box-shadow: inset 0 0 0 1px var(--line); color: var(--muted); }
 
 .progress-track { background: var(--surface-strong); border-radius: 999px; height: 7px; overflow: hidden; }
@@ -608,7 +611,7 @@ kbd { background: var(--surface-strong); border: 1px solid var(--line); border-r
 .manual-pill { background: var(--purple-soft); border-radius: 999px; color: var(--purple); display: inline-block; font-size: 10px; font-weight: 900; padding: 4px 7px; white-space: nowrap; }
 .task-badges, .task-actions { align-items: center; display: flex; flex-wrap: wrap; gap: 5px; }
 .task-actions { justify-content: flex-end; }
-.not-required-button { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; color: var(--muted); cursor: pointer; font-size: 10px; font-weight: 800; padding: 7px 9px; white-space: nowrap; }
+.not-required-button { min-width: 8.5em; text-align: center; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; color: var(--muted); cursor: pointer; font-size: 10px; font-weight: 800; padding: 7px 9px; white-space: nowrap; }
 .not-required-button:hover, .not-required-button.is-active { background: var(--purple-soft); border-color: var(--purple); color: var(--purple); }
 
 @media (max-width: 920px) {
@@ -640,7 +643,8 @@ kbd { background: var(--surface-strong); border: 1px solid var(--line); border-r
 .task-group[open] > summary::before { transform: rotate(90deg); }
 .task-group-count { color: var(--muted); font-size: 10px; font-weight: 800; }
 .task-group-meta { color: var(--muted); font-size: 10px; margin-left: auto; }
-.task-group-bulk { font-size: 10px; padding: 5px 9px; }
+/* 文言が切り替わるボタンは、長い方の幅を取っておき、押したボタンや隣が動かないようにする。 */
+.task-group-bulk { font-size: 10px; min-width: 9.5em; padding: 5px 9px; }
 .tasks-page-grid { grid-auto-rows: auto; }
 .tasks-page-grid > .card-size-large { height: max(434px, calc(100vh - 150px)); }
 .task-group > .task-list, .task-group > .empty-inline { padding: 0 12px 12px; }
@@ -816,7 +820,8 @@ kbd { background: var(--surface-strong); border: 1px solid var(--line); border-r
 .quality-item strong { display: block; font-size: 16px; }
 .quality-item span { color: var(--muted); font-size: 8px; }
 
-.modal { background: transparent; border: 0; color: var(--ink); max-height: 90vh; max-width: 620px; padding: 0; width: calc(100% - 30px); }
+/* 中身の高さが変わってもダイアログの上端・見出し・上部のボタンが動かないよう、中央寄せにせず上端をそろえる。 */
+.modal { background: transparent; border: 0; color: var(--ink); margin: 5vh auto auto; max-height: 90vh; max-width: 620px; padding: 0; width: calc(100% - 30px); }
 .modal::backdrop { background: rgba(15, 18, 14, .48); backdrop-filter: blur(3px); }
 .modal-card { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow); margin: 0; max-height: 88vh; overflow: auto; padding: 20px; width: 100%; }
 .modal-card > header { align-items: start; display: flex; justify-content: space-between; margin-bottom: 18px; }
@@ -852,9 +857,18 @@ kbd { background: var(--surface-strong); border: 1px solid var(--line); border-r
 .backup-restore { border-top: 1px dashed var(--line); margin-top: 12px; padding-top: 12px; }
 .backup-file-meta { font-size: 11px; margin: 0 0 4px; }
 .backup-restore .help-text { margin: 0 0 8px; }
+.save-settings-row { align-items: center; background: var(--surface-soft); border-radius: 12px; display: flex; gap: 12px; justify-content: space-between; margin-bottom: 8px; padding: 12px; }
+.save-settings-row > div { min-width: 0; }
+.save-settings-row h3, .save-settings-title { font-size: 11px; margin: 0; }
+.save-settings-row p { font-size: 13px; font-weight: 700; margin: 2px 0 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.save-settings-row button { flex: 0 0 auto; min-width: 11em; }
+.save-settings-row button:disabled { cursor: default; opacity: .5; }
+/* 状態の文は行数が変わっても下の手順が動かないよう、2行分を取っておく。 */
+.save-settings-next { font-size: 12px; line-height: 1.7; margin: 10px 0 16px; min-height: 3.4em; }
+.save-settings-steps { font-size: 12px; line-height: 1.8; margin: 6px 0 10px; padding-left: 20px; }
 .save-destination-title { font-size: 11px; margin: 12px 0 8px; }
-.save-destination-status { margin: 8px 0 0; overflow-wrap: anywhere; }
-.save-destination-status:empty { display: none; }
+/* 書き出しの結果の文は、出ても下の内容が動かないよう1行分を常に取っておく。 */
+.save-destination-status { margin: 8px 0 0; min-height: 1.6em; overflow-wrap: anywhere; }
 .modal-card .studylog-destination { font-size: 11px; --destination-line: var(--line); --destination-bg: var(--surface); --destination-active-line: var(--brand); --destination-active-bg: var(--surface-soft); --destination-accent: var(--brand); }
 .legacy-json { margin-top: 14px; }
 .legacy-json summary { color: var(--muted); cursor: pointer; font-size: 10px; }
@@ -874,6 +888,8 @@ kbd { background: var(--surface-strong); border: 1px solid var(--line); border-r
 .completion-course-heading { align-items: start; display: flex; gap: 12px; justify-content: space-between; }
 .completion-course-heading .modal-actions { flex: 0 0 auto; margin: 0; }
 .completion-course-list { display: grid; gap: 7px; margin-top: 12px; }
+/* 中身が無いときも場所だけ残し、操作で下の要素を動かさない。 */
+.is-placeholder { visibility: hidden; }
 .completion-course-option { align-items: center; background: var(--surface-soft); border-radius: 10px; cursor: pointer; display: flex; gap: 10px; padding: 10px; }
 .completion-course-option input { accent-color: var(--brand); flex: 0 0 auto; }
 .completion-course-option strong, .completion-course-option small { display: block; }
@@ -935,7 +951,6 @@ kbd { background: var(--surface-strong); border: 1px solid var(--line); border-r
 @media (max-width: 760px) {
   :root { --sidebar-width: 0px; }
   .app-shell { display: block; }
-  .app-shell.is-organizing-pages { --sidebar-width: 0px; }
   .sidebar { align-items: stretch; bottom: 0; box-shadow: var(--shadow); left: 0; padding: 16px 12px 14px; position: fixed; top: 0; transform: translateX(-105%); transition: transform .2s ease; width: 232px; }
   .sidebar.is-open { transform: translateX(0); }
   /* スマホの引き出しメニューは名前つきのまま見せる。 */
@@ -1018,7 +1033,8 @@ kbd { background: var(--surface-strong); border: 1px solid var(--line); border-r
 .connection-note[open] summary { margin-bottom: 6px; }
 .connection-substeps { color: var(--muted); font-size: 11px; line-height: 1.8; margin: 0; padding-left: 18px; }
 .connection-substeps strong { color: var(--ink); }
-.connection-progress:empty { display: none; }
+/* 連携の進み具合の文は、出ても下のカードが動かないよう2行分を常に取っておく。 */
+.connection-progress { min-height: 3.2em; }
 .connection-summary { align-items: center; border: 1px solid var(--line); border-radius: 12px; display: flex; gap: 12px; justify-content: space-between; padding: 12px 14px; }
 .connection-summary[data-linked="true"] { border-color: var(--brand); }
 .connection-summary strong { display: block; font-size: 13px; }
@@ -1117,7 +1133,7 @@ kbd { background: var(--surface-strong); border: 1px solid var(--line); border-r
 .lesson-report-title a:hover { text-decoration-color: currentColor; }
 .lesson-state { color: var(--muted); font-size: 12px; font-weight: 700; white-space: nowrap; }
 .lesson-state.is-pending { color: var(--brand); }
-.lesson-save-bar { align-items: center; background: var(--brand-soft); border: 1px solid var(--brand); border-radius: 11px; display: flex; flex-wrap: wrap; font-size: 13px; font-weight: 700; gap: 8px 12px; margin: 0 0 10px; padding: 8px 12px; }
+.lesson-save-bar { align-items: center; background: var(--brand-soft); border: 1px solid var(--brand); border-radius: 11px; bottom: 0; box-shadow: 0 -6px 16px color-mix(in srgb, var(--surface) 80%, transparent); display: flex; flex-wrap: wrap; font-size: 13px; font-weight: 700; gap: 8px 12px; margin: 10px 0 0; padding: 8px 12px; position: sticky; z-index: 2; }
 @media (max-width: 920px) {
   .task-row.has-lesson-pick, .task-row.lesson-row { grid-template-columns: auto minmax(0, 1fr) auto; }
   .task-row.has-lesson-pick > .lesson-pick { grid-column: 3; grid-row: 1 / span 4; align-self: center; }
@@ -1148,3 +1164,10 @@ kbd { background: var(--surface-strong); border: 1px solid var(--line); border-r
 .notices-empty { align-items: center; color: var(--muted); display: flex; flex-direction: column; font-size: 11px; gap: 4px; padding: 28px 10px; text-align: center; }
 .notices-empty strong { color: var(--ink); font-size: 13px; }
 .notices-footer { align-items: center; border-top: 1px solid var(--line); color: var(--muted); display: flex; font-size: 10px; gap: 10px; justify-content: space-between; margin-top: 16px; padding-top: 12px; }
+
+/* 文言・件数で幅が変わるボタン（押したボタンや隣が横に動かないように）。 */
+.archive-toggle { min-width: 13em; }
+#notices-refresh { min-width: 8em; }
+#not-required-review-confirm { min-width: 13em; }
+/* スクロールバーが出入りしても中身の幅が変わらないようにする。 */
+.modal-card, .widget-task-scroll { scrollbar-gutter: stable; }

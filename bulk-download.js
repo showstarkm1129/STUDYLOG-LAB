@@ -267,7 +267,7 @@
     active = state;
     const query = selector => dialog.querySelector(selector);
     const status = message => { query("[data-status]").textContent = message; };
-    const target = Destination.create({ key: "materials", onChange: () => update(), onPick: () => { state.completed = false; status(""); update(); }, onError: status });
+    const target = Destination.create({ onChange: () => update(), onPick: () => { state.completed = false; status(""); update(); }, onError: status });
     query("[data-destination]").replaceWith(target.element);
     const selected = () => state.items.filter(item => item.selected);
     const groupKey = item => query("[data-group]").value === "course" ? item.classId : item.date;
@@ -294,7 +294,9 @@
       dialog.querySelectorAll("[data-page]").forEach(el => { el.hidden = Number(el.dataset.page) !== state.step; });
       let stepNumber = 0;
       dialog.querySelectorAll("[data-step]").forEach(el => {
-        el.hidden = (el.dataset.step === "2" && !state.pendingRounds.length) || (lessonScope && Number(el.dataset.step) < 3);
+        el.hidden = Boolean(lessonScope) && Number(el.dataset.step) < 3;
+        // 「授業回」は要らないときも消さずに押せなくするだけにする（手順の数が変わってボタンの位置がずれないように）。
+        el.disabled = state.busy || (el.dataset.step === "2" && !state.pendingRounds.length && state.step !== 2);
         if (!el.hidden) el.querySelector("span").textContent = ++stepNumber;
         if (Number(el.dataset.step) === state.step) el.setAttribute("aria-current", "step"); else el.removeAttribute("aria-current");
       });
@@ -336,12 +338,13 @@
       else if (!count && state.completed) hint = "保存が完了しました。追加で保存する場合は配布物を選んでください。";
       else if (!count) { next = state.step === 3 ? "[data-item-step]" : null; hint = ""; }
       else if (state.step === 3) { next = "[data-forward]"; hint = missingRounds ? "授業回が未選択の科目は含めず、取得済みの項目を保存できます。" : ""; }
-      else if (target.missing()) { next = "[data-pick-folder]"; hint = "「フォルダーを選ぶ」で保存先を選んでください。"; }
+      else if (target.missing()) { next = "[data-pick-folder]"; hint = target.missingMessage(); }
       else { next = "[data-save]"; hint = ""; }
       dialog.querySelectorAll(".is-next").forEach(el => { el.classList.remove("is-next"); el.removeAttribute("aria-describedby"); });
       query("[data-next]").id = "studylog-download-next";
       query("[data-next]").textContent = hint;
-      query("[data-next]").parentElement.hidden = !hint;
+      // 案内の欄は常に場所を取っておき、文が無いときは見えなくするだけにする（下の内容を押し下げない）。
+      query("[data-next]").parentElement.classList.toggle("is-empty", !hint);
       if (next) { query(next).classList.add("is-next"); query(next).setAttribute("aria-describedby", "studylog-download-next"); }
     };
     const go = step => {
@@ -367,6 +370,7 @@
       }).join("") || '<small>選択した日付にある科目はまだ確認できていません。スタログで該当週の時間割を表示してから開き直してください。</small>';
       state.pendingRounds = state.pendingRounds.filter(item => dates.has(item.date) && classes.has(item.classId));
     };
+    const keptDates = new Set();
     const renderDates = () => {
       const choices = [...new Set([initialDate, ...slots.map(item => item.date), ...directories.map(item => item.lessonDate), ...dates].filter(date => date === "@current" || StudylogDateRules.validIsoDate(date)))].sort();
       const months = [...new Set(choices.filter(date => date !== "@current").map(date => date.slice(0, 7)))];
@@ -374,12 +378,14 @@
       query("[data-month]").innerHTML = months.map(value => `<option value="${value}">${Number(value.slice(0, 4))}年${Number(value.slice(5))}月</option>`).join("");
       query("[data-month]").value = months.includes(month) ? month : months.at(-1) || "";
       query("[data-month]").disabled = state.busy || !months.length;
-      query("[data-dates]").innerHTML = choices.sort((a, b) => Number(dates.has(b)) - Number(dates.has(a)) || a.localeCompare(b)).map(date => `<label class="studylog-download-date"><input type="checkbox" data-date="${escape(date)}" ${dates.has(date) ? "checked" : ""}><span class="studylog-download-date-copy"><span>${escape(dateLabel(date))}</span><small data-date-courses>${escape([...dateCourses(date)].map(courseName).join("、") || "科目未確認")}</small></span></label>`).join("");
+      // 選んだ日付を先頭へ並べ替えると、押した位置の日付が入れ替わるため、並びは日付順のまま固定する。
+      query("[data-dates]").innerHTML = choices.map(date => `<label class="studylog-download-date"><input type="checkbox" data-date="${escape(date)}" ${dates.has(date) ? "checked" : ""}><span class="studylog-download-date-copy"><span>${escape(dateLabel(date))}</span><small data-date-courses>${escape([...dateCourses(date)].map(courseName).join("、") || "科目未確認")}</small></span></label>`).join("");
       filterDates();
     };
     const filterDates = () => {
-      dialog.querySelectorAll("[data-date]").forEach(input => { input.closest("label").hidden = !input.checked && input.dataset.date !== "@current" && input.dataset.date.slice(0, 7) !== query("[data-month]").value; });
-      query("[data-date-summary]").textContent = dates.size ? `選択中 ${dates.size}日: ${[...dates].sort().map(dateLabel).join("、")}` : "対象の日付を選んでください。";
+      // 表示中の月以外の日付は、選択中か、この月の表示中にチェックを外したものだけ残す（外した途端に消して並びを詰めない）。
+      dialog.querySelectorAll("[data-date]").forEach(input => { input.closest("label").hidden = !input.checked && !keptDates.has(input.dataset.date) && input.dataset.date !== "@current" && input.dataset.date.slice(0, 7) !== query("[data-month]").value; });
+      query("[data-date-summary]").textContent = query("[data-date-summary]").title = dates.size ? `選択中 ${dates.size}日: ${[...dates].sort().map(dateLabel).join("、")}` : "対象の日付を選んでください。";
     };
     const renderItems = () => {
       const groups = new Map();
@@ -597,6 +603,7 @@
         const set = input.hasAttribute("data-date") ? dates : classes;
         const key = input.dataset.date || input.dataset.class;
         if (input.checked) set.add(key); else set.delete(key);
+        if (input.hasAttribute("data-date")) keptDates.add(key);
         state.pendingRounds = state.pendingRounds.filter(item => dates.has(item.date) && classes.has(item.classId));
         renderRounds();
         state.loaded = false;
@@ -607,7 +614,7 @@
         if (input.value) state.roundChoices.set(input.dataset.round, input.value); else state.roundChoices.delete(input.dataset.round);
         state.loaded = false; state.completed = false;
         scheduleLoad();
-      } else if (input.matches("[data-month]")) filterDates();
+      } else if (input.matches("[data-month]")) { keptDates.clear(); filterDates(); }
       else if (input.matches("[data-item]")) { state.items[Number(input.dataset.item)].selected = input.checked; state.completed = false; update(); }
       else if (input.matches("[data-group], [data-naming], [data-folder-input]")) { update(); rememberSettings(); }
     });

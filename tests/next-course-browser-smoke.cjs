@@ -49,15 +49,20 @@ let importedSnapshot;
       assert.equal(await page.locator("#studylog-bridge-panel").isVisible(), true);
       assert.equal(await page.locator("body").getAttribute("data-dashboard-view"), null, "S opens the menu, not the dashboard");
       assert.equal(await shortcut.evaluate(el => el.closest("#studylog-bridge-panel") !== null), true);
-      assert.equal(await shortcut.evaluate(el => Boolean(document.querySelector("#studylog-bridge-status").compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)), true, "lesson navigation follows the menu content and footer actions");
+      // パネルは下端から上へ伸びるため、押すボタンは一番下に置き、授業の移動リンクはその上に置く。
+      assert.equal(await shortcut.evaluate(el => Boolean(document.querySelector("#studylog-context-body").compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)), true, "lesson navigation follows the menu content");
+      assert.equal(await shortcut.evaluate(el => Boolean(document.querySelector("#studylog-bridge-panel .studylog-bridge-actions").compareDocumentPosition(el) & Node.DOCUMENT_POSITION_PRECEDING)), true, "the footer actions stay at the bottom");
     };
     const visit = async (url = "/lms/class/10183/153094/") => {
       await page.goto(`http://127.0.0.1${url}`);
       await openMenu();
     };
+    // 内容が同じなら描き直さない（DOMが変わらない）ため、変化か、少し待つかのどちらか早いほうで次へ進む。
     const refreshCourseUi = () => page.evaluate(() => new Promise(resolve => {
-      const observer = new MutationObserver(() => { observer.disconnect(); resolve(); });
+      const done = () => { observer.disconnect(); clearTimeout(timer); resolve(); };
+      const observer = new MutationObserver(done);
       observer.observe(document.querySelector('#studylog-context-body'), { childList: true });
+      const timer = setTimeout(done, 400);
       window.dispatchEvent(new Event('studylog-bridge:location-change'));
     }));
 

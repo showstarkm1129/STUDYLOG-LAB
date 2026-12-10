@@ -79,6 +79,7 @@
     palette: '<path d="M12 20.5a8.5 8.5 0 1 1 8.5-8.5c0 2.3-1.9 3.5-3.7 3.5h-1.6a1.8 1.8 0 0 0-1.3 3.1 1.1 1.1 0 0 1-.8 1.9Z"/><circle cx="8" cy="11.5" r="1" fill="currentColor" stroke="none"/><circle cx="11" cy="7.8" r="1" fill="currentColor" stroke="none"/><circle cx="15.5" cy="8.8" r="1" fill="currentColor" stroke="none"/>',
     radar: '<path d="m12 12 5.5-5.5"/><path d="M20 12a8 8 0 1 1-8-8"/><path d="M16 12a4 4 0 1 1-4-4"/>',
     plug: '<path d="M9 3.5v4M15 3.5v4"/><path d="M7 7.5h10v3a5 5 0 0 1-10 0Z"/><path d="M12 15.5v5"/>',
+    folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
     database: '<ellipse cx="12" cy="6" rx="7" ry="2.8"/><path d="M5 6v12c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8V6"/><path d="M5 12c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8"/>'
   });
 

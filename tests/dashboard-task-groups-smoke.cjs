@@ -147,7 +147,7 @@ let browser;
   await page.selectOption('[data-task-view-select="kind"]', "レポート");
   assert.deepEqual((await groups())[0].titles.sort(), ["過去の実施日", "来月の実施日"].sort());
   await page.click("[data-task-view-reset]");
-  assert.equal(await page.locator(".task-view-note").count(), 0);
+  assert.match(await page.locator(".task-view-note").innerText(), /^全8件$/, "the count line stays so the list does not move");
 
   await page.click('[data-task-view-group="date"]');
   await page.click('[data-task-view-order="asc"]');

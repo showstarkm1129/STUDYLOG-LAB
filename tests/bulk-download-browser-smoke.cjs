@@ -3,7 +3,7 @@ const path = require("node:path");
 const assert = require("node:assert/strict");
 const { chromium } = require("playwright");
 const root = path.resolve(__dirname, "..");
-const scripts = ["rules/date-rules.js", "rules/attendance-rules.js", "rules/attendance-watch-rules.js", "rules/digest-rules.js", "rules/task-rules.js", "rules/auto-sync-rules.js", "rules/download-rules.js", "save-destination.js", "bulk-download.js", "content.js"];
+const scripts = ["rules/date-rules.js", "rules/attendance-rules.js", "rules/attendance-watch-rules.js", "rules/digest-rules.js", "rules/task-rules.js", "rules/auto-sync-rules.js", "rules/download-rules.js", "save-folder.js", "save-destination.js", "bulk-download.js", "content.js"];
 const snapshot = {
   academicYear: 2026, collectedAt: new Date().toISOString(), reports: [],
   courses: [{ classId: "101", name: "数学" }, { classId: "202", name: "英語" }, { classId: "303", name: "日付未確認" }],

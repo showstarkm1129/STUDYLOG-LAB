@@ -493,7 +493,7 @@
 
   function archiveToggle(scope, archivedCount, showing) {
     if (!archivedCount) return "";
-    return `<button class="secondary-button" data-toggle-archives="${esc(scope)}" type="button">${showing ? "アーカイブを隠す" : `アーカイブ ${archivedCount}科目を表示`}</button>`;
+    return `<button class="secondary-button archive-toggle" data-toggle-archives="${esc(scope)}" type="button">${showing ? "アーカイブを隠す" : `アーカイブ ${archivedCount}科目を表示`}</button>`;
   }
 
   // 課題の日付は実施日を基準にし、実施日が無い場合は授業日で代用する（reportContext）。
@@ -855,7 +855,7 @@
     const { reports, selectedTodayClassIds, todayClassIds, stats } = todayWidgetContext();
     const details = `<div class="widget-completion-panel"><div class="widget-completion-summary"><strong>${stats.effectiveDone}/${reports.length}件</strong><span>未完了候補 ${stats.pending}件</span></div><div class="widget-completion-actions"><button class="secondary-button" data-view-target="tasks" type="button">課題を確認</button><button class="secondary-button" data-open-completion-settings type="button">判定・科目</button></div></div>` +
       `<dl class="widget-breakdown-list" aria-label="完了の内訳"><div><dt>スタログ上で完了</dt><dd>${stats.portalDone}</dd></div><div><dt>D判定で補講完了</dt><dd>${stats.digestDone}</dd></div><div><dt>手動で完了</dt><dd>${stats.manualDone}</dd></div></dl>`;
-    return `${cardHead("課題の整理率", selectedTodayClassIds.size < todayClassIds.size ? `対象 ${selectedTodayClassIds.size}/${todayClassIds.size}科目` : "", "completion-ring")}<div class="widget-ring-layout"><div class="ring" style="--value:${stats.completion}"><div class="ring-label"><strong>${stats.completion}%</strong><span>整理済み</span></div></div>${details}</div>`;
+    return `${cardHead("課題の整理率", `対象 ${selectedTodayClassIds.size}/${todayClassIds.size}科目`, "completion-ring")}<div class="widget-ring-layout"><div class="ring" style="--value:${stats.completion}"><div class="ring-label"><strong>${stats.completion}%</strong><span>整理済み</span></div></div>${details}</div>`;
   }
 
   function renderTodayLessonsWidget() {
@@ -912,7 +912,7 @@
     if (size === "large") return renderTaskInboxContent();
     const tasks = pendingTasks();
     if (size === "small") return `${cardHead("未完了インボックス", "", "pending-inbox")}<div class="widget-primary-number">${tasks.length}<small>件</small></div>${nearDateSummary(tasks) ? `<p class="widget-footnote">${esc(nearDateSummary(tasks))}</p>` : ""}`;
-    return `${cardHead("未完了インボックス", tasks.length ? `${tasks.length}件` : "", "pending-inbox")}${compactTaskRows(tasks, 3)}`;
+    return `${cardHead("未完了インボックス", `${tasks.length}件`, "pending-inbox")}${compactTaskRows(tasks, 3)}`;
   }
 
   function feedbackEntries() {
@@ -1013,18 +1013,21 @@
     const allEntries = feedbackEntries();
     const allWaiting = feedbackWaiting();
     const entries = feedbackFilter(allEntries);
-    const unread = entries.filter((entry) => entry.unread);
-    const read = entries.filter((entry) => !entry.unread);
+    // 既読・未読を切り替えた行は、課題の一覧と同じく、タブ切り替えまで元の区切りに残す（押した位置から行を動かさない）。
+    const groupOf = (entry) => state.kept.get(`feedback:${entry.key}`) || (entry.unread ? "unread" : "read");
+    const unread = entries.filter((entry) => groupOf(entry) === "unread");
+    const read = entries.filter((entry) => groupOf(entry) === "read");
+    const unreadNow = entries.filter((entry) => entry.unread);
     const waiting = feedbackFilter(allWaiting);
     const groups = [
-      { id: "feedback:unread", label: "未読", items: unread, rows: () => renderFeedbackTaskRows(unread), action: unread.length ? `<button class="quiet-button task-group-bulk" data-feedback-read-all type="button" title="未読の${unread.length}件をすべて既読にします">すべて既読にする</button>` : "" },
+      { id: "feedback:unread", label: "未読", items: unread, rows: () => renderFeedbackTaskRows(unread), action: unread.length ? `<button class="quiet-button task-group-bulk" data-feedback-read-all type="button" title="未読の${unreadNow.length}件をすべて既読にします"${unreadNow.length ? "" : " disabled"}>すべて既読にする</button>` : "" },
       { id: "feedback:read", label: "既読", items: read, rows: () => renderFeedbackTaskRows(read), defaultCollapsed: true },
       { id: "feedback:waiting", label: "採点待ち", items: waiting, rows: () => renderFeedbackWaitingRows(waiting), defaultCollapsed: true }
     ].filter((group) => group.items.length);
     const total = allEntries.length + allWaiting.length;
     const shown = entries.length + waiting.length;
     const status = [shown === total ? "" : `${shown} / ${total}件を表示中`, feedbackStatusLine()].filter(Boolean).join(" · ");
-    const note = `${taskViewControls({ grouping: false })}${status ? `<p class="task-view-note">${esc(status)}</p>` : ""}`;
+    const note = `${taskViewControls({ grouping: false })}<p class="task-view-note">${esc(status || `全${total}件`)}</p>`;
     if (!groups.length) return `${note}<div class="widget-task-scroll"><div class="empty-inline">${esc(total ? "絞り込みに該当する返信はありません。" : feedbackEmptyMessage())}</div></div>`;
     return `${note}<div class="widget-task-scroll"><div class="task-groups">${groups.map((group) => `<details class="task-group" data-task-group="${esc(group.id)}"${isTaskGroupCollapsed(group) ? "" : " open"}><summary><strong>${esc(group.label)}</strong><span class="task-group-count">${group.items.length}件</span><span class="task-group-meta"></span>${group.action || ""}</summary>${group.rows()}</details>`).join("")}</div></div>`;
   }
@@ -1048,6 +1051,7 @@
     const wanted = new Set(keys);
     const targets = feedbackEntries().filter((entry) => wanted.has(entry.key));
     if (!targets.length) return;
+    targets.forEach((entry) => { if (!state.kept.has(`feedback:${entry.key}`)) state.kept.set(`feedback:${entry.key}`, entry.unread ? "unread" : "read"); });
     state.feedbackRead = readState === "unread"
       ? StudylogReportFeedback.markUnread(state.feedbackRead, targets)
       : StudylogReportFeedback.markRead(state.feedbackRead, targets);
@@ -1113,7 +1117,7 @@
           <li>利用者がチェックした項目は手動完了として数えます。</li>
           <li>「対応不要」と、D未実施のため判定保留中の(H)補講は分母から除外します。</li>
         </ol>
-        ${stats.other ? `<p class="help-text">「未採点」など、完了・未完了のいずれにも一致しない状態が ${stats.other}件あります。分母には含まれますが、未完了候補には表示しません。</p>` : ""}
+        <p class="help-text${stats.other ? "" : " is-placeholder"}"${stats.other ? "" : ' aria-hidden="true"'}>「未採点」など、完了・未完了のいずれにも一致しない状態が ${stats.other}件あります。分母には含まれますが、未完了候補には表示しません。</p>
       </section>
       <section class="completion-rules">
         <div class="completion-course-heading"><div><h3>判定に含める科目</h3><p>この選択は課題の整理率だけに反映します。課題一覧・確認候補は変わりません。</p></div><div class="modal-actions"><button class="secondary-button" data-completion-selection="all" type="button">全選択</button><button class="secondary-button" data-completion-selection="none" type="button">全解除</button></div></div>
@@ -1550,12 +1554,15 @@
     if (state.taskFilter === "lessons") {
       const lessons = filteredLessons();
       const view = taskView();
-      const note = view.course || view.kind || view.status ? `<p class="task-view-note">${lessons.filter((lesson) => !lesson.orphan).length}回を表示中</p>` : "";
-      return `${cardHead(heading, "", "lesson-overview")}${filter}${taskViewControls()}${note}${renderLessonSaveBar()}<div class="widget-task-scroll">${renderLessonGroups(lessons)}</div>`;
+      // 件数の行は絞り込みの有無によらず常に出し、絞り込みを変えても一覧の上端を動かさない。
+      const visibleCount = lessons.filter((lesson) => !lesson.orphan).length;
+      const note = `<p class="task-view-note">${view.course || view.kind || view.status ? `${visibleCount}回を表示中` : `全${visibleCount}回`}</p>`;
+      // 選択中のバーは一覧の下端に重ねて出し、一覧の行を押し下げない。
+      return `${cardHead(heading, "", "lesson-overview")}${filter}${taskViewControls()}${note}<div class="widget-task-scroll">${renderLessonGroups(lessons)}${renderLessonSaveBar()}</div>`;
     }
     const currentCount = (list) => list.filter(TASK_LISTS[state.taskFilter] || TASK_LISTS.pending).length;
-    const shown = items.length === source.length ? "" : `<p class="task-view-note">${currentCount(items)} / ${currentCount(source)}件を表示中</p>`;
-    return `${cardHead(heading, "", "pending-inbox")}${filter}${taskViewControls()}${shown}${renderLessonSaveBar()}<div class="widget-task-scroll">${renderTaskGroups(items, { bulk: state.taskFilter === "pending" })}</div>`;
+    const shown = `<p class="task-view-note">${items.length === source.length ? `全${currentCount(source)}件` : `${currentCount(items)} / ${currentCount(source)}件を表示中`}</p>`;
+    return `${cardHead(heading, "", "pending-inbox")}${filter}${taskViewControls()}${shown}<div class="widget-task-scroll">${renderTaskGroups(items, { bulk: state.taskFilter === "pending" })}${renderLessonSaveBar()}</div>`;
   }
 
   function renderTasks() {
@@ -1791,7 +1798,8 @@
   }
 
   function renderCustomPage(page) {
-    const actions = `${state.layoutEditMode ? `<button class="secondary-button" data-edit-custom-page="${esc(page.id)}" type="button">名前・アイコン</button>` : ""}<button class="${state.layoutEditMode ? "primary-button" : "secondary-button"}" data-toggle-layout-edit type="button">${state.layoutEditMode ? "編集を終了" : "配置を編集"}</button>${state.layoutEditMode ? `<button class="primary-button" data-open-card-catalog type="button">＋ カードを追加</button>` : ""}`;
+    // 「配置を編集」は右端に置いたままにし、編集中だけのボタンはその左に出す（押したボタンを動かさない）。
+    const actions = `${state.layoutEditMode ? `<button class="secondary-button" data-edit-custom-page="${esc(page.id)}" type="button">名前・アイコン</button><button class="primary-button" data-open-card-catalog type="button">＋ カードを追加</button>` : ""}<button class="${state.layoutEditMode ? "primary-button" : "secondary-button"}" data-toggle-layout-edit type="button">${state.layoutEditMode ? "編集を終了" : "配置を編集"}</button>`;
     const empty = state.layoutEditMode
       ? `<div class="custom-page-empty"><span>＋</span><h2>最初のカードを追加する</h2><button class="primary-button" data-open-card-catalog type="button">カードを追加</button></div>`
       : `<div class="custom-page-empty"><span>◇</span><h2>まだカードがありません</h2><button class="primary-button" data-toggle-layout-edit type="button">配置を編集</button></div>`;
@@ -2310,6 +2318,10 @@
       status.nextLine = esc(session.error);
     }
     const courses = attendanceProbeCourses();
+    // 開いている間の描き直し（設定の切り替えなど）では、試した結果を消さない。消すと下の設定が上へずれる。
+    const dialogOpen = $("#attendance-watch-dialog")?.open;
+    const probeOutput = probeMarkup || (dialogOpen ? $("#attendance-probe-output")?.innerHTML || "" : "");
+    const probeCourse = dialogOpen ? $("#attendance-probe-course")?.value : "";
     $("#attendance-watch-body").innerHTML = `
       <p class="help-text">今日の時間割にある科目だけを、授業開始5分前から終了10分後までのあいだ確認します。それ以外の時間は通信しません。受付を検知しても、出席の登録は行いません。必ず自分でスタログの「出席確認」を押してください。</p>
       <section class="attendance-watch-status" data-watching="${status.watching}">
@@ -2326,7 +2338,7 @@
           <button class="secondary-button" id="attendance-rehearse" type="button" ${courses.length ? "" : "disabled"}>受付中として予行演習</button>
           <button class="quiet-button" id="attendance-notify-test" type="button">通知を試す</button>
         </div>
-        <div id="attendance-probe-output">${probeMarkup}</div>
+        <div id="attendance-probe-output">${probeOutput}</div>
       </section>
       <section class="attendance-watch-section">
         <label class="attendance-watch-toggle"><input type="checkbox" data-attendance-watch="enabled" ${settings.enabled ? "checked" : ""}><span><strong>見張りを有効にする</strong><small>推奨方式では、トップページで時間割を取得したあとは、スタログのタブを閉じてもChromeを終了するまで続きます。Chromeを起動し直したら、再びトップページを開いてください。${esc(lessons)}</small></span></label>
@@ -2356,6 +2368,7 @@
         <h3>確認の記録</h3>
         ${attendanceProbeSummary(probes)}
       </section>`;
+    if (probeCourse && courses.some((course) => String(course.classId) === probeCourse)) $("#attendance-probe-course").value = probeCourse;
   }
 
   // ログインを伴う外部サービスの連携は、ほかの設定と地続きにせず「サービス連携」のダイアログにまとめる。
@@ -3057,7 +3070,6 @@
   function setupExportDestinations() {
     for (const id of ["backup", "json"]) {
       exportDestinations[id] = Destination.create({
-        key: "backup",
         onChange: updateExportButtons,
         onPick: () => exportStatus(id, ""),
         onError: (message) => exportStatus(id, message)
@@ -3466,10 +3478,11 @@
     judgement.className = `status-pill ${projection.meetsRequirement ? "done" : "pending"}`;
   }
 
-  function openDataDialog() {
+  // 書き出す内容の一覧を入れてから開く（開いた後に一覧が入ると、高さが変わって中身が動くため）。
+  async function openDataDialog() {
     updateDataSummary();
     closeBackupRestore();
-    renderBackupExportOptions().catch(() => {});
+    await renderBackupExportOptions().catch(() => {});
     for (const [id, target] of Object.entries(exportDestinations)) {
       target.reset();
       exportStatus(id, "");
