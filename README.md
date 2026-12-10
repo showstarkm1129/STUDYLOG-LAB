@@ -74,6 +74,37 @@
 
 ---
 
+## AIのAgentから読む
+
+課題・先生からの返信・時間割などを、Claude Code などのAIのAgentに読ませられます。拡張機能は、ダッシュボードの「保存の設定」で指定したフォルダーへ `studylog-lab-agent-data.json` を自動で書き出します（スタログを開いて取得したときと、手動完了・既読などを変えたとき）。フォルダーを指定していなければ何もしません。[詳しく](docs/agent-access.md)
+
+> Agentが読んだ部分は、そのAIの提供元（Anthropic・OpenAI・Google など）に送られます。成績や先生のコメントも含まれます。
+
+1. コマンドを入れる（Node.js 18 以上が必要。拡張機能の zip には含まれません）
+
+   ```bash
+   npm install -g github:showstarkm1129/STUDYLOG-LAB
+   ```
+
+2. 書き出し先を記録する（「保存の設定」で指定したフォルダー）
+
+   ```bash
+   studylog-lab setup ~/Documents/スタログ
+   ```
+
+3. 使っているAIに登録する（どれか1つ）
+
+   | AI | 登録コマンド |
+   |---|---|
+   | Claude Code | `claude mcp add --scope user studylog-lab -- studylog-lab mcp` |
+   | Codex CLI | `codex mcp add studylog-lab -- studylog-lab mcp` |
+   | Antigravity CLI | `agy mcp add studylog-lab studylog-lab mcp` |
+   | Gemini CLI | `gemini mcp add --scope user studylog-lab studylog-lab mcp` |
+
+   MCPに対応していないAIには、`studylog-lab`（JSON全体）か `studylog-lab index`（目次だけ）を実行して読ませます。
+
+---
+
 ## 配布用の zip を作る
 
 実行した時点のファイルから、拡張機能に必要なものだけを集めて `dist/studylog-lab-{バージョン}.zip` を作ります（Node.js が必要です）。

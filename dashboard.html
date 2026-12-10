@@ -129,8 +129,9 @@
     <dialog id="save-settings-dialog" class="modal" aria-labelledby="save-settings-title">
       <div class="modal-card">
         <header>
-          <div>
+          <div class="feature-title-row">
             <h2 id="save-settings-title">保存の設定</h2>
+            <span class="feature-info" data-feature-info="save-settings"><button class="feature-info-button" type="button" aria-label="保存の設定の説明" aria-describedby="feature-info-save-settings">i</button><span class="feature-info-popover" id="feature-info-save-settings" role="tooltip"><strong>保存の設定</strong><span>指定したフォルダーには、AIのAgentが読むためのデータ（studylog-lab-agent-data.json）も自動で書き出します。秘密の値は入りません。読ませ方はREADMEの「AIのAgentから読む」にあります。Agentが読んだ部分は、そのAIの提供元に送られます。</span></span></span>
           </div>
           <button class="icon-button" data-close-dialog="save-settings-dialog" type="button" aria-label="閉じる">×</button>
         </header>

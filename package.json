@@ -3,6 +3,17 @@
   "version": "1.0.0",
   "description": "ログイン済みのスタログから学習状況を**読み取り専用**で収集し、端末内のダッシュボードで確認する Chrome 拡張機能です。",
   "main": "rules/attendance-rules.js",
+  "bin": {
+    "studylog-lab": "cli/studylog-lab.cjs"
+  },
+  "files": [
+    "cli/",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
   "directories": {
     "doc": "docs",
     "test": "tests"
@@ -21,10 +32,11 @@
     "test:bulk-download": "node tests/download-rules-smoke.cjs && node tests/bulk-download-browser-smoke.cjs && node tests/bulk-download-folder-smoke.cjs && node tests/save-settings-browser-smoke.cjs && node tests/downloads-extension-smoke.cjs && node tests/downloads-folder-extension-smoke.cjs",
     "test:report-feedback": "node tests/report-feedback-rules-smoke.cjs && node tests/report-feedback-browser-smoke.cjs && node tests/report-feedback-dashboard-smoke.cjs",
     "test:collect-merge": "node tests/collect-merge-browser-smoke.cjs",
-    "test": "node tests/sheet-rules-smoke.cjs && node tests/quiz-export-browser-smoke.cjs && node tests/quiz-bulk-export-browser-smoke.cjs && node tests/quiz-assist-browser-smoke.cjs && node tests/quiz-assist-extension-smoke.cjs && node tests/collect-merge-browser-smoke.cjs && node tests/mail-browser-smoke.cjs && node tests/calendar-course-browser-smoke.cjs && node tests/timetable-lesson-browser-smoke.cjs && node tests/attendance-watch-background-smoke.cjs && node tests/attendance-watch-extension-smoke.cjs && node tests/past-courses-browser-smoke.cjs && node tests/download-rules-smoke.cjs && node tests/bulk-download-browser-smoke.cjs && node tests/bulk-download-folder-smoke.cjs && node tests/save-settings-browser-smoke.cjs && node tests/downloads-extension-smoke.cjs && node tests/downloads-folder-extension-smoke.cjs && node tests/iportal-smoke.cjs && node tests/iportal-inline-browser-smoke.cjs && node tests/quick-memo-browser-smoke.cjs && node tests/date-rules-smoke.cjs && node tests/date-browser-smoke.cjs && node tests/attendance-rules-smoke.cjs && node tests/attendance-watch-rules-smoke.cjs && node tests/ms-signin-rules-smoke.cjs && node tests/slack-link-rules-smoke.cjs && node tests/discord-webhook-rules-smoke.cjs && node tests/auto-sync-rules-smoke.cjs && node tests/background-smoke.cjs && node tests/dashboard-custom-pages-smoke.cjs && node tests/dashboard-task-groups-smoke.cjs && node tests/dashboard-lessons-smoke.cjs && node tests/dashboard-icons-smoke.cjs && node tests/dashboard-layout-smoke.cjs && node tests/dashboard-card-sizes-smoke.cjs && node tests/digest-rules-smoke.cjs && node tests/task-rules-smoke.cjs && node tests/report-feedback-rules-smoke.cjs && node tests/report-feedback-browser-smoke.cjs && node tests/report-feedback-dashboard-smoke.cjs && node tests/attendance-dialog-smoke.cjs && node tests/auto-sync-browser-smoke.cjs && node tests/academic-year-rollover-browser-smoke.cjs && node tests/next-course-browser-smoke.cjs && node tests/dashboard-next-course-smoke.cjs && node tests/course-sections-browser-smoke.cjs && node tests/attendance-watch-browser-smoke.cjs && node tests/ms-signin-browser-smoke.cjs && node tests/connections-browser-smoke.cjs && node tests/backup-rules-smoke.cjs && node tests/backup-dashboard-smoke.cjs && node tests/notices-extension-smoke.cjs && node tests/ui-stability-browser-smoke.cjs",
+    "test": "node tests/sheet-rules-smoke.cjs && node tests/quiz-export-browser-smoke.cjs && node tests/quiz-bulk-export-browser-smoke.cjs && node tests/quiz-assist-browser-smoke.cjs && node tests/quiz-assist-extension-smoke.cjs && node tests/collect-merge-browser-smoke.cjs && node tests/mail-browser-smoke.cjs && node tests/calendar-course-browser-smoke.cjs && node tests/timetable-lesson-browser-smoke.cjs && node tests/attendance-watch-background-smoke.cjs && node tests/attendance-watch-extension-smoke.cjs && node tests/past-courses-browser-smoke.cjs && node tests/download-rules-smoke.cjs && node tests/bulk-download-browser-smoke.cjs && node tests/bulk-download-folder-smoke.cjs && node tests/save-settings-browser-smoke.cjs && node tests/downloads-extension-smoke.cjs && node tests/downloads-folder-extension-smoke.cjs && node tests/iportal-smoke.cjs && node tests/iportal-inline-browser-smoke.cjs && node tests/quick-memo-browser-smoke.cjs && node tests/date-rules-smoke.cjs && node tests/date-browser-smoke.cjs && node tests/attendance-rules-smoke.cjs && node tests/attendance-watch-rules-smoke.cjs && node tests/ms-signin-rules-smoke.cjs && node tests/slack-link-rules-smoke.cjs && node tests/discord-webhook-rules-smoke.cjs && node tests/auto-sync-rules-smoke.cjs && node tests/background-smoke.cjs && node tests/dashboard-custom-pages-smoke.cjs && node tests/dashboard-task-groups-smoke.cjs && node tests/dashboard-lessons-smoke.cjs && node tests/dashboard-icons-smoke.cjs && node tests/dashboard-layout-smoke.cjs && node tests/dashboard-card-sizes-smoke.cjs && node tests/digest-rules-smoke.cjs && node tests/task-rules-smoke.cjs && node tests/report-feedback-rules-smoke.cjs && node tests/report-feedback-browser-smoke.cjs && node tests/report-feedback-dashboard-smoke.cjs && node tests/attendance-dialog-smoke.cjs && node tests/auto-sync-browser-smoke.cjs && node tests/academic-year-rollover-browser-smoke.cjs && node tests/next-course-browser-smoke.cjs && node tests/dashboard-next-course-smoke.cjs && node tests/course-sections-browser-smoke.cjs && node tests/attendance-watch-browser-smoke.cjs && node tests/ms-signin-browser-smoke.cjs && node tests/connections-browser-smoke.cjs && node tests/backup-rules-smoke.cjs && node tests/backup-dashboard-smoke.cjs && node tests/notices-extension-smoke.cjs && node tests/ui-stability-browser-smoke.cjs && node tests/agent-export-rules-smoke.cjs && node tests/agent-export-extension-smoke.cjs && node tests/studylog-lab-cli-smoke.cjs",
     "test:notices": "node tests/notices-extension-smoke.cjs",
     "test:ui-stability": "node tests/ui-stability-browser-smoke.cjs",
-    "test:backup": "node tests/backup-rules-smoke.cjs && node tests/backup-dashboard-smoke.cjs"
+    "test:backup": "node tests/backup-rules-smoke.cjs && node tests/backup-dashboard-smoke.cjs",
+    "test:agent-export": "node tests/agent-export-rules-smoke.cjs && node tests/agent-export-extension-smoke.cjs && node tests/studylog-lab-cli-smoke.cjs"
   },
   "repository": {
     "type": "git",
