@@ -174,6 +174,7 @@ const materials = id => `<div id="div-class-contents" directory_id="${id}">
     assert.equal(await dialog.locator(".studylog-download-next").isVisible(), false, "no step-by-step hint when nothing is missing");
     assert.equal(await dialog.locator("[data-item-group]").count(), 2, "materials are grouped by date and course");
     assert.equal(await dialog.locator("[data-item-date]").count(), 1, "the shared date appears once above its courses");
+    assert(await dialog.locator('[data-course-skip-url="101"]').isDisabled(), "a course without links keeps the button but disables it");
     await dialog.locator('[data-course-none="101"]').click();
     assert.equal(await dialog.locator("[data-item]:checked").count(), 4, "course deselection leaves another course selected");
     await dialog.locator('[data-course-all="101"]').click();
@@ -449,6 +450,14 @@ const materials = id => `<div id="div-class-contents" directory_id="${id}">
     await page.waitForFunction(() => document.querySelector("[data-count]")?.textContent === "4 / 4件を選択");
     assert.equal(await dialog.locator(".studylog-download-url").count(), 3);
     assert.equal(await dialog.locator('.studylog-download-url[href="https://example.org/lesson?q=1&x=2"]').count(), 1);
+    const skipUrls = dialog.locator('[data-course-skip-url="101"]');
+    await skipUrls.click();
+    assert.equal(await dialog.locator("[data-item]:checked").count(), 1, "only link items are excluded");
+    assert(await dialog.locator("[data-item]").first().isChecked(), "files stay selected");
+    await dialog.locator("[data-item]").first().uncheck();
+    await skipUrls.click();
+    assert.equal(await dialog.locator("[data-item]:checked").count(), 0, "excluding links never selects a file the user unchecked");
+    await dialog.locator('[data-course-all="101"]').click();
     await go(4);
     await dialog.locator("[data-naming]").selectOption("date-course");
     assert.equal(await dialog.locator("[data-name-preview]").innerText(), "2026-09-28_数学_資料.pdf");

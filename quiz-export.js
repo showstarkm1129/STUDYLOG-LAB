@@ -283,6 +283,7 @@
       query("[data-destination-field]").disabled = format() === "copy";
       query("[data-export]").disabled = !selected || (format() !== "copy" && target.missing());
       const place = target.missing() ? target.missingMessage()
+        : target.toFolder() && !target.folderName() ? "保存を押すと、保存先を指定するウィンドウが開きます。"
         : `「${target.toFolder() ? target.folderName() : ["ダウンロード", folder].filter(Boolean).join(" / ")}」に保存します。同名のファイルは上書きしません。`;
       query("[data-hint]").textContent = format() === "copy" ? "選んだページの表をコピーします。Excel や Googleスプレッドシートに貼り付けると、列に分かれます。"
         : place;
@@ -306,7 +307,9 @@
       if (busy) return;
       const chosen = format();
       if (!selectedPages().length || (chosen !== "copy" && target.missing())) return;
-      const destination = chosen === "copy" ? null : target.folder();
+      const toFolder = chosen !== "copy" && target.toFolder();
+      // 保存先のフォルダーは、許可を待つ間に指定されることがある。許可が出てから読み直す。
+      let destination = null;
       busy = true;
       query("[data-controls]").disabled = true;
       query("[data-close]").disabled = true;
@@ -314,9 +317,12 @@
       const status = query("[data-status]");
       try {
         // 許可の確認は利用者の操作が有効なうちに出す必要があるため、問題の取得より先に行う。
-        if (destination && !await target.allow()) {
-          status.textContent = Destination.DENIED;
-          return;
+        if (toFolder) {
+          if (!await target.allow(undefined, () => { status.textContent = "保存の許可用のウィンドウを開きました。そこで許可してください。"; })) {
+            status.textContent = Destination.DENIED;
+            return;
+          }
+          destination = target.folder();
         }
         const rows = await collectRows();
         const table = tableRows(rows, questions ? questionColumns : resultColumns);
@@ -343,6 +349,7 @@
           : error.name === "QuizDownloadError" ? error.message
           : "保存できませんでした。もう一度お試しください。";
       } finally {
+        target.release();
         busy = false;
         query("[data-controls]").disabled = false;
         query("[data-close]").disabled = false;

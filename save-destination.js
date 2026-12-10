@@ -12,7 +12,7 @@
     try { indexedDB.deleteDatabase("studylog-save-folder"); } catch { /* 消せなくても保存には影響しない。 */ }
   }
 
-  const DENIED = REMOTE ? "保存の許可がないため、保存していません。「設定を開く」で許可してから、もう一度保存してください。"
+  const DENIED = REMOTE ? "保存の許可がないため、保存していません。もう一度保存を押すと、許可用のウィンドウが開きます。"
     : "フォルダーへの書き込みが許可されなかったため、保存していません。もう一度保存を押すか、フォルダーを選び直してください。";
 
   const send = message => chrome.runtime.sendMessage(message);
@@ -72,10 +72,9 @@
     let disabled = false;
 
     const toFolder = () => query('[value="folder"]').checked;
-    // スタログの画面では許可の確認を出せないため、許可が無い間も保存できない。
-    const missing = () => toFolder() && (!folder || (REMOTE && !granted));
-    const missingMessage = () => !REMOTE ? "「フォルダーを選ぶ」で保存先を選んでください。"
-      : !folder ? "「設定を開く」で保存先を指定してください。" : "「設定を開く」で保存を許可してください。";
+    // スタログの画面では、指定や許可が足りなくても保存を押せる。許可用のウィンドウが開く（allow）。
+    const missing = () => toFolder() && !REMOTE && !folder;
+    const missingMessage = () => "「フォルダーを選ぶ」で保存先を選んでください。";
     const refresh = () => {
       query("[data-folder-label]").textContent = folder ? `保存先を指定：${folder.name}` : "保存先を指定";
       query("[data-folder-label]").title = folder?.name || "";
@@ -87,13 +86,38 @@
     };
     const changed = () => { refresh(); onChange(); };
 
-    async function sync() {
-      if (REMOTE) {
-        const result = await send({ type: "studylog-bridge:folder-status" }).catch(() => null);
-        folder = result?.name ? { remote: true, name: result.name } : null;
+    // スタログの画面では、background に聞いた名前と許可の有無だけを持つ。聞いた結果を返す。
+    async function status() {
+      const result = await send({ type: "studylog-bridge:folder-status" }).catch(() => null);
+      const name = result?.name || "";
+      if (name !== (folder?.name || "") || Boolean(result?.granted) !== granted) {
+        folder = name ? { remote: true, name } : null;
         granted = Boolean(result?.granted);
-      } else folder = await Folder.load() || folder;
-      changed();
+        changed();
+      }
+      return result;
+    }
+
+    async function sync() {
+      if (REMOTE) await status();
+      else { folder = await Folder.load() || folder; changed(); }
+    }
+
+    // 指定や許可が足りないときは、許可用の小さなウィンドウを開き、利用者が許可するまで待つ。
+    // 許可が出れば true。ウィンドウが閉じられたか、signal が中止されたら false。
+    async function askPermission(signal, onWait) {
+      await status();
+      if (folder && granted) return true;
+      const opened = await send({ type: "studylog-bridge:save-settings" }).catch(() => null);
+      if (!opened?.ok) return false;
+      onWait?.();
+      while (!signal?.aborted) {
+        await new Promise(resolve => setTimeout(resolve, 600));
+        const result = await status();
+        if (folder && granted) return true;
+        if (!result?.pending) return false;
+      }
+      return false;
     }
 
     const pick = async () => {
@@ -143,11 +167,14 @@
       // 画面を開き直したときに、既定の「Chromeのダウンロード」へ戻す。指定したフォルダーは覚えたままにする。
       reset() { query('[value="downloads"]').checked = true; changed(); sync().catch(() => {}); },
       // 保存ボタンを押した直後に呼ぶ。Chromeのダウンロードならそのまま true。
-      async allow() {
+      // スタログの画面では、許可が足りなければ許可用のウィンドウを開いて待つ（onWait は開いた直後に呼ぶ）。
+      async allow(signal, onWait) {
         if (!toFolder()) return true;
-        if (REMOTE) { await sync(); return Boolean(folder) && granted; }
+        if (REMOTE) return askPermission(signal, onWait);
         return Boolean(folder) && Folder.request(folder);
-      }
+      },
+      // 保存が終わったら呼ぶ。開いたままの許可用のウィンドウを閉じる。
+      release() { if (REMOTE) send({ type: "studylog-bridge:folder-release" })?.catch(() => {}); }
     });
   }
 

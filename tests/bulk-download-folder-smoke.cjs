@@ -5,7 +5,7 @@ const { stubFolderBackground, chooseFolder } = require("./opfs-folder.cjs");
 const { assertStable } = require("./layout-shift.cjs");
 
 // 一括保存で「保存先を指定」を使う場合の確認（スタログの画面）。
-// フォルダーは拡張機能の「保存の設定」で指定し、書き込みは background.js が行う。
+// フォルダーの指定と許可は拡張機能の小さなウィンドウで行い、書き込みは background.js が行う。
 // ここではブラウザー内の仮想フォルダー（OPFS）と、同じ処理を使う代役で確かめる。
 const root = path.resolve(__dirname, "..");
 const origin = "https://portal.iwasaki.ac.jp";
@@ -92,13 +92,22 @@ const named = "attachment; filename*=UTF-8''%E8%B3%87%E6%96%99.pdf";
     // 「保存先を指定」を選んで案内が出ても、保存先の欄・保存ボタン・一覧は押し出されない。
     await assertStable(page, ["#studylog-bulk-download .studylog-download-page", "#studylog-bulk-download [data-pick-folder]", "#studylog-bulk-download [data-save]"],
       () => folder.check(), "保存先を指定を選ぶ");
-    assert(await dialog.locator("[data-save]").isDisabled(), "saving waits for a folder");
+    assert(await dialog.locator("[data-save]").isEnabled(), "saving is not blocked: the permission window opens instead");
     assert.equal(await settings.innerText(), "設定を開く");
-    assert.equal(await dialog.locator(".is-next").getAttribute("data-pick-folder"), "");
-    assert.match(await dialog.locator("[data-next]").innerText(), /「設定を開く」で保存先を指定/);
+    assert.equal(await dialog.locator(".is-next").getAttribute("data-save"), "");
     assert.match(await dialog.locator("[data-path-preview]").innerText(), /フォルダー未選択/);
     await settings.click();
-    assert.equal(await page.evaluate(() => window.__openedSettings), 1, "the extension opens its settings");
+    assert.equal(await page.evaluate(() => window.__openedSettings), 1, "the extension opens its permission window");
+
+    // 指定が無いまま保存を押しても許可用のウィンドウが開く。指定されずに閉じられたら、何も書かずに終わる。
+    await dialog.locator("[data-save]").click();
+    await status("許可用のウィンドウを開きました");
+    assert.equal(await page.evaluate(() => window.__openedSettings), 2);
+    await page.evaluate(() => { window.__popupOpen = false; });
+    await status("保存の許可がない");
+    await page.waitForFunction(() => window.__released === 1);
+    assert.equal(Object.keys(await files()).length, 0);
+    assert(await dialog.locator("[data-save]").isEnabled());
 
     chosen = true;
     await chooseFolder(page);
@@ -167,18 +176,27 @@ const named = "attachment; filename*=UTF-8''%E8%B3%87%E6%96%99.pdf";
     };
     await reopenWithFolder();
 
-    // 保存を押すまでの間に許可が切れていたら、何も書かずに設定へ案内する。
-    await page.evaluate(() => { FileSystemHandle.prototype.queryPermission = async () => "prompt"; });
+    // 保存を押した時に許可が切れていたら、許可用のウィンドウを開いて待つ。閉じられたら、何も書かずに終わる。
+    await page.evaluate(() => { window.__granted = false; FileSystemHandle.prototype.queryPermission = async () => window.__granted ? "granted" : "prompt"; });
     const before = Object.keys(await files()).length;
+    const opened = await page.evaluate(() => window.__openedSettings);
     await dialog.locator("[data-save]").click();
+    await status("許可用のウィンドウを開きました");
+    assert.equal(await page.evaluate(() => window.__openedSettings), opened + 1);
+    assert.equal(Object.keys(await files()).length, before, "nothing is written while waiting");
+    await page.evaluate(() => { window.__popupOpen = false; });
     await status("保存の許可がない");
     assert.equal(Object.keys(await files()).length, before);
     assert.equal(await dialog.locator("[data-item]:checked").count(), 7);
-    assert(await dialog.locator("[data-save]").isDisabled());
-    assert.match(await dialog.locator("[data-next]").innerText(), /「設定を開く」で保存を許可/);
-    // 設定で許可して戻ると、そのまま保存できる。
-    await page.evaluate(() => { FileSystemHandle.prototype.queryPermission = async () => "granted"; window.dispatchEvent(new Event("focus")); });
-    await page.waitForFunction(() => !document.querySelector("[data-save]").disabled);
+    assert(await dialog.locator("[data-save]").isEnabled());
+    // ウィンドウで許可されると、そのまま保存が続き、終わるとウィンドウを閉じる。
+    const released = await page.evaluate(() => window.__released);
+    await dialog.locator("[data-save]").click();
+    await status("許可用のウィンドウを開きました");
+    await page.evaluate(() => { window.__granted = true; });
+    await status("4件を「指定先」に保存しました");
+    assert.equal(await page.evaluate(() => window.__released), released + 1, "the permission window is released after saving");
+    await reopenWithFolder();
 
     // 指定したフォルダーが消えていたら、そこで中断する。
     await page.evaluate(async () => (await navigator.storage.getDirectory()).removeEntry("指定先", { recursive: true }));

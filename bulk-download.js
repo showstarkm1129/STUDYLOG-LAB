@@ -320,6 +320,8 @@
       query("[data-save]").disabled = state.busy || !state.loaded || !count || !dates.size || !classes.size || target.missing();
       query("[data-load]").disabled = state.busy || !dates.size || !classes.size;
       dialog.querySelectorAll("[data-all], [data-none], [data-course-all], [data-course-none], [data-item], [data-shortcut]").forEach(el => { el.disabled = state.busy || !state.loaded || !state.items.length; });
+      // URLのない科目でもボタンは消さず、押せなくするだけにする。
+      dialog.querySelectorAll("[data-course-skip-url]").forEach(el => { el.disabled = state.busy || !state.loaded || !state.items.some(item => item.classId === el.dataset.courseSkipUrl && item.kind === "url"); });
       query("[data-items]").classList.toggle("is-stale", !state.loaded);
       dialog.querySelectorAll("[data-item-group]").forEach(group => {
         const checked = group.querySelectorAll("[data-item]:checked").length;
@@ -409,7 +411,7 @@
       for (const { item, rows } of groups.values()) {
         if (!byDate.has(item.date)) byDate.set(item.date, []);
         const name = escape(courseName(item.classId));
-        byDate.get(item.date).push(`<section class="studylog-download-item-group" data-item-group><h4><span>${name}</span><small data-group-count></small></h4><div class="studylog-download-course-actions"><button type="button" data-course-all="${escape(item.classId)}" aria-label="${name}を全選択">全選択</button><button type="button" data-course-none="${escape(item.classId)}" aria-label="${name}の全選択を解除">全選択解除</button></div><div class="studylog-download-item-grid">${rows.length ? rows.join("") : '<small class="studylog-download-unavailable" data-unavailable>保存できる配布物・URLはありません。</small>'}</div></section>`);
+        byDate.get(item.date).push(`<section class="studylog-download-item-group" data-item-group><h4><span>${name}</span><small data-group-count></small></h4><div class="studylog-download-course-actions"><button type="button" data-course-all="${escape(item.classId)}" aria-label="${name}を全選択">全選択</button><button type="button" data-course-none="${escape(item.classId)}" aria-label="${name}の全選択を解除">全選択解除</button><button type="button" data-course-skip-url="${escape(item.classId)}" aria-label="${name}のURL関連を選択しない">URL関連を選択しない</button></div><div class="studylog-download-item-grid">${rows.length ? rows.join("") : '<small class="studylog-download-unavailable" data-unavailable>保存できる配布物・URLはありません。</small>'}</div></section>`);
       }
       query("[data-items]").innerHTML = [...byDate].sort(([a], [b]) => a.localeCompare(b)).map(([date, sections]) => `<section class="studylog-download-date-group"><h4 data-item-date="${escape(date)}">${escape(dateLabel(date))}</h4>${sections.join("")}</section>`).join("") || "ダウンロード可能な配布物はありません。";
       update();
@@ -546,10 +548,12 @@
       const pending = selected();
       if (!pending.length) return;
       if (target.missing()) return;
-      const folder = target.folder();
+      // 保存先のフォルダーは、許可を待つ間に指定されることがある。許可が出てから読み直す。
+      const toFolder = target.toFolder();
+      let folder = null;
       state.controller = new AbortController();
       const signal = state.controller.signal;
-      const cancel = () => { if (!folder) chrome.runtime.sendMessage({ type: "studylog-bridge:download-cancel" }).catch(() => {}); };
+      const cancel = () => { if (!toFolder) chrome.runtime.sendMessage({ type: "studylog-bridge:download-cancel" }).catch(() => {}); };
       signal.addEventListener("abort", cancel);
       busy(true);
       const errors = [];
@@ -563,10 +567,11 @@
         if (!result.ok) throw new Error(result.error || "保存できませんでした。");
       };
       try {
-        if (!await target.allow()) {
-          status(Destination.DENIED);
+        if (!await target.allow(signal, () => status("保存の許可用のウィンドウを開きました。そこで許可してください。"))) {
+          status(signal.aborted ? "" : Destination.DENIED);
           return;
         }
+        folder = target.folder();
         for (const item of pending) {
           if (signal.aborted) break;
           status(`保存中 ${saved + errors.length + 1} / ${pending.length}件: ${item.title}`);
@@ -593,7 +598,7 @@
         renderItems();
         status(`${saved}件を${folder ? `「${folder.name}」に` : ""}保存しました。${signal.aborted ? "処理を中止しました。残りは再実行できます。" : stopped || (errors.length ? `${errors.length}件の保存に失敗しました。失敗した項目は再実行できます。` : "")}`);
         showErrors(errors);
-      } finally { signal.removeEventListener("abort", cancel); busy(false); }
+      } finally { signal.removeEventListener("abort", cancel); target.release(); busy(false); }
     };
     dialog.addEventListener("close", () => { clearTimeout(state.loadTimer); state.controller?.abort(); dialog.remove(); if (active === state) active = null; if (anchor.isConnected) anchor.focus(); });
     dialog.addEventListener("cancel", () => state.controller?.abort());
@@ -640,6 +645,11 @@
       else if (button.hasAttribute("data-course-all") || button.hasAttribute("data-course-none")) {
         const classId = button.dataset.courseAll || button.dataset.courseNone;
         state.items.filter(item => item.classId === classId).forEach(item => { item.selected = button.hasAttribute("data-course-all"); });
+        state.completed = false; renderItems();
+      }
+      else if (button.hasAttribute("data-course-skip-url")) {
+        // ファイルの選択はそのままにして、URL（LINK）の項目だけ外す。
+        state.items.filter(item => item.classId === button.dataset.courseSkipUrl && item.kind === "url").forEach(item => { item.selected = false; });
         state.completed = false; renderItems();
       }
       else if (button.hasAttribute("data-date-add")) {

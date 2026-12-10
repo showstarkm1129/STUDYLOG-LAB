@@ -400,7 +400,9 @@
     async function exportFiles() {
       const targets = selected();
       if (busy || !targets.length || target.missing()) return;
-      const destination = target.folder();
+      const wantsFolder = target.toFolder();
+      // 保存先のフォルダーは、許可を待つ間に指定されることがある。許可が出てから読み直す。
+      let destination = null;
       busy = true;
       saveAbort = new AbortController();
       query("[data-controls]").setAttribute("inert", "");
@@ -410,7 +412,10 @@
       const failed = [];
       try {
         // 許可の確認は利用者の操作が有効なうちに出す必要があるため、解答の取得より先に行う。
-        if (destination && !await target.allow()) throw downloadError(Destination.DENIED);
+        if (wantsFolder) {
+          if (!await target.allow(saveAbort.signal, () => setStatus("保存の許可用のウィンドウを開きました。そこで許可してください。"))) throw downloadError(Destination.DENIED);
+          destination = target.folder();
+        }
         for (const [index, quiz] of targets.entries()) {
           setStatus(`${index + 1} / ${targets.length}件目「${quiz.title}」を読み込んでいます…`);
           quiz.error = "";
@@ -457,6 +462,7 @@
           : ["QuizLoggedOut", "QuizNothing", "QuizDownloadError"].includes(error.name) ? error.message
           : "保存できませんでした。もう一度お試しください。");
       } finally {
+        target.release();
         busy = false;
         saveAbort = null;
         query("[data-controls]").removeAttribute("inert");

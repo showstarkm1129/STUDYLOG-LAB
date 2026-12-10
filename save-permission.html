@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>保存の許可 · STUDYLOG-LAB</title>
+  <link rel="icon" href="icons/studylog-lab-32.png">
+  <link rel="stylesheet" href="save-permission.css">
+</head>
+<body>
+  <main>
+    <h1>保存の許可</h1>
+    <div class="row">
+      <div><h2>保存先フォルダー</h2><p data-folder>未指定</p></div>
+      <button data-pick type="button">フォルダーを選ぶ</button>
+    </div>
+    <div class="row">
+      <div><h2>保存の許可</h2><p data-permission>未許可</p></div>
+      <button class="primary" data-allow type="button">保存を許可する</button>
+    </div>
+    <p class="next" data-next role="status"></p>
+    <footer><button data-close type="button">閉じる</button></footer>
+  </main>
+  <script src="rules/download-rules.js"></script>
+  <script src="save-folder.js"></script>
+  <script src="save-permission.js"></script>
+</body>
+</html>

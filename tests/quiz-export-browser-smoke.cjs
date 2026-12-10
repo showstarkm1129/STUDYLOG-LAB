@@ -397,8 +397,8 @@ const parseTsv = text => parseCsv(text, "\t");
     assert(await downloads.isChecked(), "Chrome's downloads are the default");
     // 保存先・保存方法を切り替えても、ダイアログと保存ボタンは動かない。
     await assertStable(page, ["#studylog-quiz-export", "#studylog-quiz-export [data-export]"], () => chosen.check(), "保存先を指定を選ぶ");
-    assert(await saveCsv.isDisabled(), "saving waits for a folder");
-    assert.match(await dialog.locator("[data-hint]").innerText(), /「設定を開く」で保存先を指定/);
+    assert(await saveCsv.isEnabled(), "saving opens the permission window when no folder is chosen");
+    assert.match(await dialog.locator("[data-hint]").innerText(), /保存を押すと、保存先を指定するウィンドウが開きます/);
     await assertStable(page, ["#studylog-quiz-export [data-export]"], () => page.getByLabel("表をコピー", { exact: true }).check(), "表をコピーを選ぶ");
     assert(await chosen.isDisabled(), "copying writes no file");
     assert(await dialog.locator("[data-destination-field]").isVisible(), "the destination stays in place while copying");
@@ -421,11 +421,22 @@ const parseTsv = text => parseCsv(text, "\t");
     assert.deepEqual(readXlsx(fromDataUrl(written["指定先/ダイジェスト04_解答.xlsx"])).sheets[0], rows);
     assert.equal(await page.evaluate(() => window.__downloads.length), 0);
 
-    // 許可が切れていれば何も書かない。
+    // 許可が切れていれば、許可用のウィンドウを開いて待つ。閉じられたら何も書かない。
     await page.evaluate(() => { FileSystemHandle.prototype.queryPermission = async () => "prompt"; });
+    const opened = await page.evaluate(() => window.__openedSettings);
     await page.getByRole("button", { name: "Excelで保存", exact: true }).click();
+    await page.getByRole("status").filter({ hasText: "許可用のウィンドウを開きました" }).waitFor();
+    assert.equal(await page.evaluate(() => window.__openedSettings), opened + 1);
+    await page.evaluate(() => { window.__popupOpen = false; });
     await page.getByRole("status").filter({ hasText: "保存の許可がない" }).waitFor();
     assert.equal(Object.keys(await readFolder(page)).length, Object.keys(written).length);
+    // 許可用のウィンドウで許可されれば、そのまま保存が続く。
+    await page.getByRole("button", { name: "Excelで保存", exact: true }).click();
+    await page.getByRole("status").filter({ hasText: "許可用のウィンドウを開きました" }).waitFor();
+    await page.evaluate(() => { FileSystemHandle.prototype.queryPermission = async () => "granted"; });
+    await page.getByRole("status").filter({ hasText: "ダイジェスト04_解答 (1).xlsx」に保存しました" }).waitFor();
+    assert.equal(await page.evaluate(() => window.__popupOpen), false, "the permission window is released after saving");
+    written = await readFolder(page);
 
     // 開き直すと既定に戻る。選んだフォルダーは覚えている。
     await page.getByRole("button", { name: "閉じる", exact: true }).click();

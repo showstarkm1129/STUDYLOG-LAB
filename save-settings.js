@@ -62,6 +62,4 @@
   query("[data-save-pick]").addEventListener("click", () => pick().catch(failed));
   query("[data-save-allow]").addEventListener("click", () => allow().catch(failed));
   window.addEventListener("focus", () => { if (dialog.open) reload().catch(failed); });
-  // スタログの画面の「設定を開く」から来たときは、すぐに開く。
-  if (new URLSearchParams(location.search).get("settings") === "save") open().catch(failed);
 })();

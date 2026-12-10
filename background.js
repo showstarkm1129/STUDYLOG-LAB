@@ -11,11 +11,10 @@ function isQuizUrl(value) {
   catch { return false; }
 }
 
-async function openDashboard(view, { notices = false, saveSettings = false } = {}) {
+async function openDashboard(view, { notices = false } = {}) {
   const url = new URL(chrome.runtime.getURL("dashboard.html"));
   if (["home", "tasks", "attendance", "courses"].includes(view)) url.searchParams.set("view", view);
   if (notices) url.searchParams.set("notices", "1");
-  if (saveSettings) url.searchParams.set("settings", "save");
   await chrome.tabs.create({ url: url.href });
 }
 
@@ -582,6 +581,36 @@ async function handleMsSigninMark(message, sender) {
 
 const SaveFolder = globalThis.StudylogSaveFolder;
 
+// 「保存先を指定」の許可は、拡張機能のページでしか確認できない。スタログの画面からは、小さなウィンドウで開く。
+// 許可は拡張機能のタブを閉じると取り消されることがあるため、保存が終わるまで開いたままにする。
+const SAVE_PERMISSION_WINDOW_KEY = "studylogSavePermissionWindowV1";
+let savePermissionOpening = Promise.resolve();
+
+async function savePermissionWindowId() {
+  const id = (await chrome.storage.session.get(SAVE_PERMISSION_WINDOW_KEY))[SAVE_PERMISSION_WINDOW_KEY];
+  if (Number.isInteger(id) && await chrome.windows.get(id).then(() => true, () => false)) return id;
+  await chrome.storage.session.remove(SAVE_PERMISSION_WINDOW_KEY);
+  return null;
+}
+
+// 開いていればそれを前に出し、無ければ開く。続けて呼ばれても1つしか開かない。
+function openSavePermissionWindow() {
+  const opening = savePermissionOpening.then(async () => {
+    const id = await savePermissionWindowId();
+    if (id !== null) return chrome.windows.update(id, { focused: true });
+    const created = await chrome.windows.create({ url: chrome.runtime.getURL("save-permission.html"), type: "popup", width: 460, height: 340, focused: true });
+    await chrome.storage.session.set({ [SAVE_PERMISSION_WINDOW_KEY]: created.id });
+  });
+  savePermissionOpening = opening.catch(() => {});
+  return opening;
+}
+
+async function closeSavePermissionWindow() {
+  const id = await savePermissionWindowId();
+  if (id !== null) await chrome.windows.remove(id).catch(() => {});
+  await chrome.storage.session.remove(SAVE_PERMISSION_WINDOW_KEY);
+}
+
 // 書き込みの依頼はスタログのページからだけ受け、取りに行く先もスタログに限る。
 function isPortalRequest(message, sender) {
   const portal = (value) => { try { return new URL(value).origin === PORTAL_ORIGIN; } catch { return false; } };
@@ -604,7 +633,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type === "studylog-bridge:download-settings") chrome.tabs.create({ url: "chrome://settings/downloads" }).catch(() => {});
   // スタログの画面で「保存先を指定」を使うための依頼。フォルダーと許可は拡張機能の中にだけ置く。
   if (message?.type === "studylog-bridge:folder-status") {
-    SaveFolder.status().then(sendResponse, () => sendResponse({ name: "", granted: false }));
+    // pending は、許可用のウィンドウがまだ開いていること（開いている間は、利用者の許可を待てる）。
+    Promise.all([SaveFolder.status(), savePermissionWindowId().catch(() => null)])
+      .then(([status, windowId]) => sendResponse({ ...status, pending: windowId !== null }), () => sendResponse({ name: "", granted: false, pending: false }));
     return true;
   }
   if (message?.type === "studylog-bridge:folder-write") {
@@ -616,7 +647,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
   if (message?.type === "studylog-bridge:folder-cancel") SaveFolder.cancel(message.requestId);
-  if (message?.type === "studylog-bridge:save-settings") openDashboard(undefined, { saveSettings: true }).catch(() => {});
+  if (message?.type === "studylog-bridge:save-settings") {
+    openSavePermissionWindow().then(() => sendResponse({ ok: true }), () => sendResponse({ ok: false }));
+    return true;
+  }
+  if (message?.type === "studylog-bridge:folder-release") closeSavePermissionWindow().catch(() => {});
   if (message?.type === "studylog-bridge:attendance-start") {
     queueAttendanceWork(() => startAttendanceWatch(sender)).then(sendResponse, () => sendResponse({ ok: false }));
     return true;

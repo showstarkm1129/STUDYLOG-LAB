@@ -1,0 +1,15 @@
+/* スタログの画面から開く、保存の許可用の小さなウィンドウ。 */
+:root { color-scheme: light; --ink: #20231f; --muted: #6e746c; --line: #e1e2db; --soft: #f8f8f5; --brand: #3157d5; }
+* { box-sizing: border-box; }
+body { margin: 0; padding: 20px; color: var(--ink); background: #fff; font: 14px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans", "Yu Gothic", sans-serif; }
+h1 { margin: 0 0 14px; font-size: 18px; }
+h2 { margin: 0; font-size: 11px; color: var(--muted); }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; padding: 12px; border-radius: 12px; background: var(--soft); }
+.row > div { min-width: 0; }
+.row p { margin: 2px 0 0; overflow: hidden; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+button { flex: 0 0 auto; min-width: 10em; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: inherit; font: inherit; font-weight: 700; cursor: pointer; }
+button.primary { border-color: var(--brand); background: var(--brand); color: #fff; }
+button:disabled { cursor: default; opacity: .5; }
+/* 文が変わっても、下のボタンが動かないように場所を取っておく。 */
+.next { min-height: 5.2em; margin: 10px 0 8px; font-size: 12px; line-height: 1.7; }
+footer { display: flex; justify-content: flex-end; }
