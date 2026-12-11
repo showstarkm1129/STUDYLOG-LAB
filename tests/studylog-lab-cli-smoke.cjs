@@ -12,7 +12,8 @@ const work = fs.mkdtempSync(path.join(os.tmpdir(), "studylog-lab-cli-"));
 const home = path.join(work, "home");
 const folder = path.join(work, "保存先");
 fs.mkdirSync(folder);
-const env = { ...process.env, STUDYLOG_LAB_HOME: home };
+// PATH に本物の AI のコマンドが無いようにする（setup が登録しに行かないように）。
+const env = { ...process.env, STUDYLOG_LAB_HOME: home, PATH: "/usr/bin:/bin" };
 delete env.STUDYLOG_LAB_FILE;
 const run = (...args) => spawnSync(process.execPath, [CLI, ...args], { env, encoding: "utf8" });
 

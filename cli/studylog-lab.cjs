@@ -2,8 +2,8 @@
 "use strict";
 
 // STUDYLOG-LAB の Agent向けの書き出し（studylog-lab-agent-data.json）を読むだけのコマンド。
-// 拡張機能・スタログには何も送らず、ファイルも書き換えない（setup が自分の設定ファイルを書くだけ）。
-//   studylog-lab setup <フォルダーかファイル>   書き出し先を記録する
+// 拡張機能・スタログには何も送らず、書き出しも書き換えない。setup は自分の設定ファイルを書き、選ばれたAIの登録コマンドを実行する。
+//   studylog-lab setup                          対話で、書き出し先の記録とAIへの登録を行う（cli/setup.cjs）
 //   studylog-lab [json]                         書き出したJSONをそのまま出す
 //   studylog-lab index                          インデックスと読み方の注意だけを出す
 //   studylog-lab path                           読んでいるファイルの場所を出す
@@ -107,20 +107,40 @@ function readData(file, data, { path: expression = "data", where, offset = 0, li
   return { ...base, found: true, total: result.value.length, matched: filtered.length, offset: start, returned: items.length, hasMore: start + items.length < filtered.length, items };
 }
 
-// ── setup ─────────
-function setup(target) {
-  if (!target) throw new UserError("使い方: studylog-lab setup <拡張機能の「保存先を指定」のフォルダー>");
+// ── setup の部品 ─────────
+// フォルダー（またはファイル）を受け取り、読むファイルの場所を返す。記録はしない。
+function recordTarget(target) {
+  if (!target) throw new UserError("フォルダーの場所を入れてください。");
   let file = path.resolve(expandHome(target));
   const stat = fs.statSync(file, { throwIfNoEntry: false });
   if (stat?.isDirectory()) file = path.join(file, FILENAME);
   else if (!stat && !file.endsWith(".json")) throw new UserError(`${file} というフォルダーはありません。`);
+  else if (stat && !file.endsWith(".json")) throw new UserError(`${file} はフォルダーではありません。`);
+  return file;
+}
+
+function writeConfig(config) {
   fs.mkdirSync(configDir(), { recursive: true });
-  fs.writeFileSync(configFile(), `${JSON.stringify({ file }, null, 2)}\n`);
-  const exists = fs.existsSync(file);
-  return [
-    `記録しました: ${file}`,
-    exists ? "書き出しを読めます。" : "まだ書き出しがありません。拡張機能の「保存先を指定」でこのフォルダーを指定・許可すると作られます。"
-  ].join("\n");
+  fs.writeFileSync(configFile(), `${JSON.stringify({ ...readConfig(), ...config }, null, 2)}\n`);
+}
+
+// AI に登録する MCP サーバーの起動コマンド。AI が PATH を引き継がなくても動くよう、node とこのファイルの絶対パスにする。
+function serverCommand() {
+  return { command: process.execPath, args: [fs.realpathSync(__filename), "mcp"] };
+}
+
+// 書き出しを読めるか、MCP と同じ道すじで確かめる。
+function selfCheck() {
+  try {
+    const { file, data } = load();
+    const reports = resolvePath(data, data.index?.datasets?.find((item) => item.id === "reports")?.path || "data.studylogBridgeSnapshotV1.reports");
+    const list = Array.isArray(reports.value) ? reports.value : [];
+    const lastSync = data.index?.lastSyncAt ? new Date(data.index.lastSyncAt).toLocaleString("ja-JP", { timeZone: "Asia/Tokyo" }) : null;
+    return { ok: true, file, reports: list.length, pending: list.filter((item) => item?.taskState === "pending").length, lastSync };
+  } catch (error) {
+    if (!(error instanceof UserError)) throw error;
+    return { ok: false, message: error.message };
+  }
 }
 
 // ── MCP（stdio・JSON-RPC 2.0、1行に1メッセージ） ─────────
@@ -211,14 +231,22 @@ function main(argv) {
   const [command = "json", ...rest] = argv;
   if (command === "mcp") return serveMcp();
   try {
-    if (command === "setup") return console.log(setup(rest[0]));
+    if (command === "setup") {
+      const cli = { readConfig, writeConfig, recordTarget, serverCommand, selfCheck, UserError };
+      return require("./setup.cjs").setup(rest, { out: process.stdout, input: process.stdin, cli })
+        .then((code) => { process.exitCode = code; }, (error) => {
+          if (!(error instanceof UserError)) throw error;
+          console.error(error.message);
+          process.exitCode = 1;
+        });
+    }
     if (command === "path") return console.log(dataFile());
     if (command === "json") { const { data } = load(); return console.log(JSON.stringify(data, null, 2)); }
     if (command === "index") { const { file, data } = load(); return console.log(JSON.stringify(indexView(file, data), null, 2)); }
     if (["-v", "--version", "version"].includes(command)) return console.log(VERSION);
     console.log([
       "使い方:",
-      "  studylog-lab setup <フォルダー>  拡張機能の「保存先を指定」のフォルダーを記録する",
+      "  studylog-lab setup               対話で、書き出し先の記録とAIへの登録を行う",
       "  studylog-lab [json]              書き出したJSONをそのまま出す",
       "  studylog-lab index               インデックスと読み方の注意だけを出す",
       "  studylog-lab path                読んでいるファイルの場所を出す",
@@ -233,4 +261,4 @@ function main(argv) {
 }
 
 if (require.main === module) main(process.argv.slice(2));
-module.exports = { resolvePath, readData, handleRpc, setup };
+module.exports = { resolvePath, readData, handleRpc, recordTarget, selfCheck };

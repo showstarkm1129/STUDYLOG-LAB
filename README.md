@@ -80,28 +80,20 @@
 
 > Agentが読んだ部分は、そのAIの提供元（Anthropic・OpenAI・Google など）に送られます。成績や先生のコメントも含まれます。
 
-1. コマンドを入れる（Node.js 18 以上が必要。拡張機能の zip には含まれません）
+準備：拡張機能を最新にし、ダッシュボードの「保存の設定」でフォルダーを指定して「保存を許可する」を押しておきます。
 
-   ```bash
-   npm install -g github:showstarkm1129/STUDYLOG-LAB
-   ```
+ターミナルに次の1行を貼り付けて実行し、質問に答えます（Node.js 18 以上が必要）。
 
-2. 書き出し先を記録する（「保存の設定」で指定したフォルダー）
+```bash
+npm install -g --install-links github:showstarkm1129/STUDYLOG-LAB && studylog-lab setup
+```
 
-   ```bash
-   studylog-lab setup ~/Documents/スタログ
-   ```
+聞かれるのは次の2つです。
 
-3. 使っているAIに登録する（どれか1つ）
+1. 「保存の設定」で指定したフォルダーの場所（Finder・エクスプローラーからドラッグ＆ドロップできます）
+2. 連携するAI（Claude Code・Codex CLI・Antigravity CLI・Gemini CLI から、入っているものを選ぶ）
 
-   | AI | 登録コマンド |
-   |---|---|
-   | Claude Code | `claude mcp add --scope user studylog-lab -- studylog-lab mcp` |
-   | Codex CLI | `codex mcp add studylog-lab -- studylog-lab mcp` |
-   | Antigravity CLI | `agy mcp add studylog-lab studylog-lab mcp` |
-   | Gemini CLI | `gemini mcp add --scope user studylog-lab studylog-lab mcp` |
-
-   MCPに対応していないAIには、`studylog-lab`（JSON全体）か `studylog-lab index`（目次だけ）を実行して読ませます。
+終わったらAIを起動し直すと、AIが必要なときにスタログの課題・返信・時間割などを読みます。データは、スタログを開いて取得したときに新しくなります。連携するAIを変えるときは `studylog-lab setup` をもう一度実行します。
 
 ---
 

@@ -12,17 +12,31 @@ STUDYLOG-LAB が取得したデータ（課題・先生からの返信・時間�
 
 ## 入れ方
 
-```bash
-npm install -g github:showstarkm1129/STUDYLOG-LAB
-```
+ターミナルに貼り付けて実行し、質問に答えます。
 
 ```bash
-studylog-lab setup <「保存の設定」で指定したフォルダー>
+npm install -g --install-links github:showstarkm1129/STUDYLOG-LAB && studylog-lab setup
 ```
+
+`--install-links` は外さないでください。npm 11 では、これが無いと消える一時フォルダーへのリンクとして入り、コマンドが動きません。
+
+`studylog-lab setup` は次の順に進みます。
+
+1. **書き出し先のフォルダー**：「保存の設定」で指定したフォルダーの場所を入れる（ドラッグ＆ドロップ可）。2回目からは前回の場所を使うか聞く。まだ書き出しが無ければ、できるまで待つ（Enter で待たずに進む）。
+2. **連携するAI**：Claude Code・Codex CLI・Antigravity CLI・Gemini CLI のうち、入っているものが「見つかりました」と出る。番号で選ぶと、そのAI自身の登録コマンド（例: `claude mcp add --scope user …`）を実行する。同じ名前の古い登録は置き換える。0 なら登録しない。
+3. **確認**：書き出しを読めるかを確かめ、課題の件数と最後に取得した日時を出す。
+
+AIの設定ファイルを直接書き換えることはありません。人が答えていない（標準入力が無い）ときは、どのAIにも登録しません。
 
 設定は `~/.studylog-lab/config.json` に入ります。環境変数 `STUDYLOG_LAB_FILE` でファイルを直接指定することもできます。
 
-AIへの登録コマンドは [README](../README.md#aiのagentから読む) にあります。登録はそれぞれのAIのコマンドで行い、STUDYLOG-LAB がAIの設定ファイルを書き換えることはありません。
+対話しないで行うときは、次のようにします。
+
+```bash
+studylog-lab setup --folder <フォルダー> --ai claude,codex --no-wait
+```
+
+`--ai` に使える名前は `claude`・`codex`・`antigravity`・`gemini` です。
 
 外すときは、AIの側で登録を消し（例: `claude mcp remove --scope user studylog-lab`）、コマンドを消します。
 
@@ -37,6 +51,7 @@ npm uninstall -g studylog-lab
 | `studylog-lab` / `studylog-lab json` | 書き出したJSONをそのまま出す |
 | `studylog-lab index` | 目次（インデックス）と読み方の注意だけを出す |
 | `studylog-lab path` | 読んでいるファイルの場所を出す |
+| `studylog-lab setup` | 対話で、書き出し先の記録とAIへの登録を行う |
 | `studylog-lab mcp` | 読み取り専用の MCP サーバー（stdio） |
 
 MCP の道具は2つです。
