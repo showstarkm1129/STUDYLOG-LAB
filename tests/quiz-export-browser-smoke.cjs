@@ -404,8 +404,9 @@ const parseTsv = text => parseCsv(text, "\t");
     assert(await dialog.locator("[data-destination-field]").isVisible(), "the destination stays in place while copying");
     assert(await page.getByRole("button", { name: "表をコピー", exact: true }).isEnabled(), "copying needs no folder");
     await page.getByLabel("CSVで保存", { exact: true }).check();
+    // 「保存先を指定」を選んだ時点で1回、「フォルダーを選ぶ」でもう1回、許可用のウィンドウを開く。
     await dialog.locator("[data-pick-folder]").click();
-    assert.equal(await page.evaluate(() => window.__openedSettings), 1);
+    await page.waitForFunction(() => window.__openedSettings === 2);
     await chooseFolder(page);
     await page.waitForFunction(() => document.querySelector("#studylog-quiz-export [data-hint]").textContent.startsWith("「指定先」に保存します"));
     await assertDialogLayout();
@@ -435,11 +436,11 @@ const parseTsv = text => parseCsv(text, "\t");
     await page.getByRole("status").filter({ hasText: "許可用のウィンドウを開きました" }).waitFor();
     await page.evaluate(() => { FileSystemHandle.prototype.queryPermission = async () => "granted"; });
     await page.getByRole("status").filter({ hasText: "ダイジェスト04_解答 (1).xlsx」に保存しました" }).waitFor();
-    assert.equal(await page.evaluate(() => window.__popupOpen), false, "the permission window is released after saving");
     written = await readFolder(page);
 
-    // 開き直すと既定に戻る。選んだフォルダーは覚えている。
+    // 開き直すと既定に戻る。選んだフォルダーは覚えている。保存の画面を閉じると、許可用のウィンドウも閉じる。
     await page.getByRole("button", { name: "閉じる", exact: true }).click();
+    await page.waitForFunction(() => window.__popupOpen === false);
     await button.click();
     await page.waitForFunction(() => document.querySelector("#studylog-quiz-export [data-folder-label]").textContent === "保存先を指定：指定先");
     assert(await downloads.isChecked(), "Chrome's downloads are the default every time");

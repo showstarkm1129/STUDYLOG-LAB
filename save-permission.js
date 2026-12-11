@@ -3,12 +3,15 @@
 
   // スタログの画面で「保存先を指定」を使うときに開く、保存の許可用の小さなウィンドウ。
   // 許可の確認を出せるのは拡張機能のページだけなので、ここで指定と許可を行う。
-  // 許可は、この拡張機能のタブを閉じると取り消されることがある。保存が終わるまでは background.js が開いたままにする。
+  // 許可は、この拡張機能のタブを閉じると取り消されることがある。保存の画面を閉じるまでは background.js が開いたままにする。
   const Folder = globalThis.StudylogSaveFolder;
   const query = selector => document.querySelector(selector);
   const canPick = typeof window.showDirectoryPicker === "function";
   let handle = null;
   let message = "";
+
+  // 許可が出たら、スタログの画面へ戻す。このウィンドウは許可を保つため、閉じずに後ろへ回す。
+  const back = () => globalThis.chrome?.runtime?.sendMessage({ type: "studylog-bridge:folder-granted" })?.catch(() => {});
 
   async function render() {
     const granted = handle ? await Folder.permitted(handle) : false;
@@ -20,7 +23,7 @@
     query("[data-allow]").disabled = !handle || granted;
     query("[data-next]").textContent = message || (!canPick ? "このブラウザーはフォルダーの選択に対応していません。"
       : !handle ? "保存先のフォルダーを選んでください。"
-      : granted ? "許可済みです。保存が終わると、このウィンドウは自動で閉じます。"
+      : granted ? "許可済みです。スタログの画面で保存できます。保存の画面を閉じると、このウィンドウも閉じます。"
       : "「保存を許可する」を押してください。Chromeの確認で「アクセスのたびに許可する」を選ぶと、次から確認が出にくくなります。");
   }
 
@@ -42,11 +45,14 @@
     handle = picked;
     message = "";
     await render();
+    if (await Folder.permitted(handle)) back();
   }
 
   async function allow() {
-    message = await Folder.request(handle) ? "" : "許可されませんでした。もう一度「保存を許可する」を押してください。";
+    const ok = await Folder.request(handle);
+    message = ok ? "" : "許可されませんでした。もう一度「保存を許可する」を押してください。";
     await render();
+    if (ok) back();
   }
 
   const failed = error => { message = `操作できませんでした。${error.message}`; render().catch(() => {}); };

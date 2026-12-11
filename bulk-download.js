@@ -598,9 +598,9 @@
         renderItems();
         status(`${saved}件を${folder ? `「${folder.name}」に` : ""}保存しました。${signal.aborted ? "処理を中止しました。残りは再実行できます。" : stopped || (errors.length ? `${errors.length}件の保存に失敗しました。失敗した項目は再実行できます。` : "")}`);
         showErrors(errors);
-      } finally { signal.removeEventListener("abort", cancel); target.release(); busy(false); }
+      } finally { signal.removeEventListener("abort", cancel); busy(false); }
     };
-    dialog.addEventListener("close", () => { clearTimeout(state.loadTimer); state.controller?.abort(); dialog.remove(); if (active === state) active = null; if (anchor.isConnected) anchor.focus(); });
+    dialog.addEventListener("close", () => { target.release(); clearTimeout(state.loadTimer); state.controller?.abort(); dialog.remove(); if (active === state) active = null; if (anchor.isConnected) anchor.focus(); });
     dialog.addEventListener("cancel", () => state.controller?.abort());
     dialog.addEventListener("change", event => {
       const input = event.target;

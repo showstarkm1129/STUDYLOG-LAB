@@ -119,7 +119,7 @@ function stubPermission() {
     await popup.goto(popupUrl);
     await popup.waitForFunction(() => document.querySelector("[data-folder]").textContent === "指定先");
     assert.equal(await popup.locator("[data-permission]").innerText(), "許可済み");
-    assert.match(await popup.locator("[data-next]").innerText(), /保存が終わると、このウィンドウは自動で閉じます/);
+    assert.match(await popup.locator("[data-next]").innerText(), /スタログの画面で保存できます/);
     assert(await popup.locator("[data-allow]").isDisabled());
     // 許可が切れていれば、ボタン1つで出し直せる。ウィンドウに戻ると表示も合わせる。
     await popup.evaluate(() => { sessionStorage.setItem("permission", "prompt"); window.dispatchEvent(new Event("focus")); });

@@ -46,7 +46,7 @@ function harness(saved) {
     action: { onClicked: event("clicked"), async setBadgeText({ text }) { badges.push(text); }, async setBadgeBackgroundColor() {}, async setTitle() {} },
     permissions: { async contains() { return true; } },
     notifications: { onClicked: event("notificationClicked"), onClosed: event("notificationClosed"), async create(id, options) { notifications.push({ id, options }); }, async clear() {} },
-    tabs: { async query() { return viewing ? [{ url: `${origin}/lms/class/10175/`, windowId: 1 }] : []; }, async create(tab) { tabsCreated.push(tab); } },
+    tabs: { async query() { return viewing ? [{ url: `${origin}/lms/class/10175/`, windowId: 1 }] : []; }, async create(tab) { tabsCreated.push(tab); }, onRemoved: { addListener() {} }, onUpdated: { addListener() {} } },
     windows: { async get() { return { focused }; } }
   };
   const context = vm.createContext({ chrome, URL, URLSearchParams, AbortController, setTimeout, clearTimeout, Date: ClockDate, crypto, fetch: async (url, options) => {

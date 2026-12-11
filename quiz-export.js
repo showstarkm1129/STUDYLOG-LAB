@@ -299,6 +299,7 @@
     query("[data-close]").addEventListener("click", () => dialog.close());
     dialog.addEventListener("cancel", event => { if (busy) event.preventDefault(); });
     dialog.addEventListener("close", () => {
+      target.release();
       dialog.remove();
       if (active?.dialog === dialog) active.dialog = null;
       if (button.isConnected) button.focus();
@@ -349,7 +350,6 @@
           : error.name === "QuizDownloadError" ? error.message
           : "保存できませんでした。もう一度お試しください。";
       } finally {
-        target.release();
         busy = false;
         query("[data-controls]").disabled = false;
         query("[data-close]").disabled = false;

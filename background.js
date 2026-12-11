@@ -607,34 +607,64 @@ async function handleMsSigninMark(message, sender) {
 const SaveFolder = globalThis.StudylogSaveFolder;
 
 // 「保存先を指定」の許可は、拡張機能のページでしか確認できない。スタログの画面からは、小さなウィンドウで開く。
-// 許可は拡張機能のタブを閉じると取り消されることがあるため、保存が終わるまで開いたままにする。
+// 許可は拡張機能のタブを閉じると取り消されることがあるため、保存の画面を閉じるまで開いたままにする。
+// 記録するのは { windowId, tabId, returnWindowId }（開いたウィンドウと、開くよう頼んだスタログのタブ）。
 const SAVE_PERMISSION_WINDOW_KEY = "studylogSavePermissionWindowV1";
+const SAVE_PERMISSION_SIZE = { width: 420, height: 320 };
 let savePermissionOpening = Promise.resolve();
 
-async function savePermissionWindowId() {
-  const id = (await chrome.storage.session.get(SAVE_PERMISSION_WINDOW_KEY))[SAVE_PERMISSION_WINDOW_KEY];
-  if (Number.isInteger(id) && await chrome.windows.get(id).then(() => true, () => false)) return id;
+async function savePermissionWindow() {
+  const stored = (await chrome.storage.session.get(SAVE_PERMISSION_WINDOW_KEY))[SAVE_PERMISSION_WINDOW_KEY];
+  const info = Number.isInteger(stored) ? { windowId: stored } : stored;
+  if (Number.isInteger(info?.windowId) && await chrome.windows.get(info.windowId).then(() => true, () => false)) return info;
   await chrome.storage.session.remove(SAVE_PERMISSION_WINDOW_KEY);
   return null;
 }
 
+// スタログの画面が求めた位置（押したボタンのすぐ下）に置く。数値でなければ Chrome に任せる。
+function savePermissionPlacement(message) {
+  const place = {};
+  for (const key of ["left", "top"]) if (Number.isFinite(message?.[key])) place[key] = Math.round(message[key]);
+  return place;
+}
+
 // 開いていればそれを前に出し、無ければ開く。続けて呼ばれても1つしか開かない。
-function openSavePermissionWindow() {
+function openSavePermissionWindow(message, sender) {
   const opening = savePermissionOpening.then(async () => {
-    const id = await savePermissionWindowId();
-    if (id !== null) return chrome.windows.update(id, { focused: true });
-    const created = await chrome.windows.create({ url: chrome.runtime.getURL("save-permission.html"), type: "popup", width: 460, height: 340, focused: true });
-    await chrome.storage.session.set({ [SAVE_PERMISSION_WINDOW_KEY]: created.id });
+    const place = savePermissionPlacement(message);
+    const info = await savePermissionWindow();
+    let windowId = info?.windowId;
+    // 画面の外にかかる位置は Chrome が受け付けないため、そのときは位置を Chrome に任せる。
+    if (windowId !== undefined) await chrome.windows.update(windowId, { ...place, focused: true }).catch(() => chrome.windows.update(windowId, { focused: true }));
+    else {
+      const options = { url: chrome.runtime.getURL("save-permission.html"), type: "popup", ...SAVE_PERMISSION_SIZE, focused: true };
+      windowId = (await chrome.windows.create({ ...options, ...place }).catch(() => chrome.windows.create(options))).id;
+    }
+    await chrome.storage.session.set({ [SAVE_PERMISSION_WINDOW_KEY]: { windowId, tabId: sender.tab?.id, returnWindowId: sender.tab?.windowId } });
   });
   savePermissionOpening = opening.catch(() => {});
   return opening;
 }
 
 async function closeSavePermissionWindow() {
-  const id = await savePermissionWindowId();
-  if (id !== null) await chrome.windows.remove(id).catch(() => {});
+  const info = await savePermissionWindow();
+  if (info) await chrome.windows.remove(info.windowId).catch(() => {});
   await chrome.storage.session.remove(SAVE_PERMISSION_WINDOW_KEY);
 }
+
+// 許可が出たら、ウィンドウは開いたまま（後ろに回して）スタログのタブへ戻す。
+async function returnFromSavePermissionWindow() {
+  const info = await savePermissionWindow();
+  if (Number.isInteger(info?.returnWindowId)) await chrome.windows.update(info.returnWindowId, { focused: true }).catch(() => {});
+  if (Number.isInteger(info?.tabId)) await chrome.tabs.update(info.tabId, { active: true }).catch(() => {});
+}
+
+// 頼んだタブが閉じられたり、別のページへ移ったりしたら、ウィンドウも閉じる。
+async function closeSavePermissionWindowFor(tabId) {
+  if ((await savePermissionWindow())?.tabId === tabId) await closeSavePermissionWindow();
+}
+chrome.tabs.onRemoved.addListener((tabId) => { closeSavePermissionWindowFor(tabId).catch(() => {}); });
+chrome.tabs.onUpdated.addListener((tabId, changeInfo) => { if (changeInfo.status === "loading") closeSavePermissionWindowFor(tabId).catch(() => {}); });
 
 // 書き込みの依頼はスタログのページからだけ受け、取りに行く先もスタログに限る。
 function isPortalRequest(message, sender) {
@@ -659,8 +689,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   // スタログの画面で「保存先を指定」を使うための依頼。フォルダーと許可は拡張機能の中にだけ置く。
   if (message?.type === "studylog-bridge:folder-status") {
     // pending は、許可用のウィンドウがまだ開いていること（開いている間は、利用者の許可を待てる）。
-    Promise.all([SaveFolder.status(), savePermissionWindowId().catch(() => null)])
-      .then(([status, windowId]) => sendResponse({ ...status, pending: windowId !== null }), () => sendResponse({ name: "", granted: false, pending: false }));
+    Promise.all([SaveFolder.status(), savePermissionWindow().catch(() => null)])
+      .then(([status, info]) => sendResponse({ ...status, pending: info !== null }), () => sendResponse({ name: "", granted: false, pending: false }));
     return true;
   }
   if (message?.type === "studylog-bridge:folder-write") {
@@ -673,9 +703,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
   if (message?.type === "studylog-bridge:folder-cancel") SaveFolder.cancel(message.requestId);
   if (message?.type === "studylog-bridge:save-settings") {
-    openSavePermissionWindow().then(() => sendResponse({ ok: true }), () => sendResponse({ ok: false }));
+    openSavePermissionWindow(message, sender).then(() => sendResponse({ ok: true }), () => sendResponse({ ok: false }));
     return true;
   }
+  if (message?.type === "studylog-bridge:folder-granted" && sender.url?.startsWith(chrome.runtime.getURL("save-permission.html"))) returnFromSavePermissionWindow().catch(() => {});
   if (message?.type === "studylog-bridge:agent-export") { scheduleAgentExport(0); return; }
   if (message?.type === "studylog-bridge:folder-release") closeSavePermissionWindow().catch(() => {});
   if (message?.type === "studylog-bridge:attendance-start") {

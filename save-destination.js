@@ -80,7 +80,7 @@
       query("[data-folder-label]").title = folder?.name || "";
       query('[value="downloads"]').disabled = query("[data-open-settings]").disabled = disabled;
       query('[value="folder"]').disabled = query("[data-pick-folder]").disabled = disabled || !canPick;
-      query("[data-pick-folder]").textContent = REMOTE ? "設定を開く" : folder ? "選び直す" : "フォルダーを選ぶ";
+      query("[data-pick-folder]").textContent = folder ? "選び直す" : "フォルダーを選ぶ";
       // 指定や許可が足りないときの案内は、置き先の画面が missingMessage で出す。
       query("[data-destination-note]").textContent = canPick ? "" : "このブラウザーはフォルダーの選択に対応していません。";
     };
@@ -103,15 +103,25 @@
       else { folder = await Folder.load() || folder; changed(); }
     }
 
-    // 指定や許可が足りないときは、許可用の小さなウィンドウを開き、利用者が許可するまで待つ。
-    // 許可が出れば true。ウィンドウが閉じられたか、signal が中止されたら false。
-    async function askPermission(signal, onWait) {
-      await status();
-      if (folder && granted) return true;
-      const opened = await send({ type: "studylog-bridge:save-settings" }).catch(() => null);
-      if (!opened?.ok) return false;
-      onWait?.();
-      while (!signal?.aborted) {
+    // 許可用の小さなウィンドウを、「フォルダーを選ぶ」ボタンのすぐ下（入らなければ上）に開く。開けたら true。
+    async function openWindow() {
+      const { width, height } = { width: 420, height: 320 };
+      const rect = query("[data-pick-folder]").getBoundingClientRect();
+      const top = window.screenY + Math.max(0, window.outerHeight - window.innerHeight);
+      const minLeft = screen.availLeft ?? 0;
+      const minTop = screen.availTop ?? 0;
+      const clamp = (value, min, size, room) => Math.round(Math.min(Math.max(value, min), min + Math.max(0, room - size)));
+      const below = top + rect.bottom + 6;
+      const place = {
+        left: clamp(window.screenX + rect.right - width, minLeft, width, screen.availWidth),
+        top: clamp(below + height <= minTop + screen.availHeight ? below : top + rect.top - height - 6, minTop, height, screen.availHeight)
+      };
+      return Boolean((await send({ type: "studylog-bridge:save-settings", ...place }).catch(() => null))?.ok);
+    }
+
+    // ウィンドウが開いている間、指定と許可を確かめ続ける。許可が出れば true。閉じられたか、中止されたら false。
+    async function waitForWindow(signal) {
+      while (!signal?.aborted && element.isConnected) {
         await new Promise(resolve => setTimeout(resolve, 600));
         const result = await status();
         if (folder && granted) return true;
@@ -120,8 +130,29 @@
       return false;
     }
 
+    // 「保存先を指定」を選んだとき・「フォルダーを選ぶ」を押したときに、足りなければ先にウィンドウを出す。
+    async function prepare({ force = false } = {}) {
+      await status();
+      if ((folder && granted && !force) || !toFolder()) return;
+      if (await openWindow()) await waitForWindow();
+    }
+
+    // 保存を押したときにまだ足りなければ、ウィンドウを開き直して待つ。
+    // 許可が出れば true。ウィンドウが閉じられたか、signal が中止されたら false。
+    async function askPermission(signal, onWait) {
+      await status();
+      if (folder && granted) return true;
+      if (!await openWindow()) return false;
+      onWait?.();
+      return waitForWindow(signal);
+    }
+
     const pick = async () => {
-      if (REMOTE) return send({ type: "studylog-bridge:save-settings" });
+      if (REMOTE) {
+        query('[value="folder"]').checked = true;
+        changed();
+        return prepare({ force: true });
+      }
       let handle;
       try { handle = await window.showDirectoryPicker({ id: "studylog-save", mode: "readwrite", startIn: "documents" }); }
       catch (error) {
@@ -138,7 +169,7 @@
 
     element.addEventListener("change", () => {
       changed();
-      if (REMOTE && toFolder()) sync().catch(() => {});
+      if (REMOTE && toFolder()) prepare().catch(() => {});
     });
     element.addEventListener("click", event => {
       const button = event.target.closest("button");
@@ -173,7 +204,7 @@
         if (REMOTE) return askPermission(signal, onWait);
         return Boolean(folder) && Folder.request(folder);
       },
-      // 保存が終わったら呼ぶ。開いたままの許可用のウィンドウを閉じる。
+      // 保存の画面を閉じるときに呼ぶ。開いたままの許可用のウィンドウを閉じる。
       release() { if (REMOTE) send({ type: "studylog-bridge:folder-release" })?.catch(() => {}); }
     });
   }

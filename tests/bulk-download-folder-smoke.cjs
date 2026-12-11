@@ -92,20 +92,21 @@ const named = "attachment; filename*=UTF-8''%E8%B3%87%E6%96%99.pdf";
     // 「保存先を指定」を選んで案内が出ても、保存先の欄・保存ボタン・一覧は押し出されない。
     await assertStable(page, ["#studylog-bulk-download .studylog-download-page", "#studylog-bulk-download [data-pick-folder]", "#studylog-bulk-download [data-save]"],
       () => folder.check(), "保存先を指定を選ぶ");
+    // 指定が無いので、選んだ時点で許可用のウィンドウが開く。
+    await page.waitForFunction(() => window.__openedSettings === 1);
     assert(await dialog.locator("[data-save]").isEnabled(), "saving is not blocked: the permission window opens instead");
-    assert.equal(await settings.innerText(), "設定を開く");
+    assert.equal(await settings.innerText(), "フォルダーを選ぶ");
     assert.equal(await dialog.locator(".is-next").getAttribute("data-save"), "");
     assert.match(await dialog.locator("[data-path-preview]").innerText(), /フォルダー未選択/);
     await settings.click();
-    assert.equal(await page.evaluate(() => window.__openedSettings), 1, "the extension opens its permission window");
+    await page.waitForFunction(() => window.__openedSettings === 2);
 
     // 指定が無いまま保存を押しても許可用のウィンドウが開く。指定されずに閉じられたら、何も書かずに終わる。
     await dialog.locator("[data-save]").click();
     await status("許可用のウィンドウを開きました");
-    assert.equal(await page.evaluate(() => window.__openedSettings), 2);
+    assert.equal(await page.evaluate(() => window.__openedSettings), 3);
     await page.evaluate(() => { window.__popupOpen = false; });
     await status("保存の許可がない");
-    await page.waitForFunction(() => window.__released === 1);
     assert.equal(Object.keys(await files()).length, 0);
     assert(await dialog.locator("[data-save]").isEnabled());
 
@@ -195,7 +196,10 @@ const named = "attachment; filename*=UTF-8''%E8%B3%87%E6%96%99.pdf";
     await status("許可用のウィンドウを開きました");
     await page.evaluate(() => { window.__granted = true; });
     await status("4件を「指定先」に保存しました");
-    assert.equal(await page.evaluate(() => window.__released), released + 1, "the permission window is released after saving");
+    assert.equal(await page.evaluate(() => window.__released), released, "the permission window stays open while the dialog is open");
+    // 保存の画面を閉じると、ウィンドウも閉じる。
+    await page.keyboard.press("Escape");
+    await page.waitForFunction((count) => window.__released === count + 1, released);
     await reopenWithFolder();
 
     // 指定したフォルダーが消えていたら、そこで中断する。

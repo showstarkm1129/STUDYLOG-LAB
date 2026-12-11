@@ -102,17 +102,15 @@ const stub = "window.showDirectoryPicker = async () => (await navigator.storage.
     const done = (page) => page.waitForFunction(() => /件を.*保存しました/.test(document.querySelector("#studylog-bulk-download [data-status]")?.textContent || ""));
     const noErrors = async (view) => assert.equal(await view.locator("[data-errors] li").count(), 0, await view.locator("[data-errors]").textContent());
 
-    // フォルダーが未指定でも保存を押せる。許可用の小さなウィンドウが開き、そこで指定すると保存が続く。
+    // フォルダーが未指定なら、「保存先を指定」を選んだ時点で許可用の小さなウィンドウが開く。
     const reader = await context.newPage();
     await reader.goto(worker.url().replace(/\/background\.js$/, "/dashboard.html"));
     await portal.bringToFront();
     await button.click();
     await ready(portal);
     await dialog.locator('[data-step="4"]').click();
-    await dialog.locator('[value="folder"]').check();
-    assert(await dialog.locator("[data-save]").isEnabled());
     const opened = context.waitForEvent("page");
-    await dialog.locator("[data-save]").click();
+    await dialog.locator('[value="folder"]').check();
     const permission = await opened;
     await permission.waitForURL(/save-permission\.html$/);
     const closed = permission.waitForEvent("close");
@@ -132,11 +130,16 @@ const stub = "window.showDirectoryPicker = async () => (await navigator.storage.
     await permission.waitForFunction(() => document.querySelector("[data-folder]").textContent === "chosen");
     assert.equal(await permission.locator("[data-permission]").innerText(), "許可済み");
 
-    // 許可されると、スタログの画面でそのまま保存が続く。書き込むのは background.js。終わるとウィンドウは閉じる。
+    // 許可されると、スタログの画面に指定したフォルダーが出る。保存は1回押すだけ。書き込むのは background.js。
+    await portal.waitForFunction(() => document.querySelector("#studylog-bulk-download [data-folder-label]").textContent === "保存先を指定：chosen");
+    assert(await dialog.locator("[data-save]").isEnabled());
+    await dialog.locator("[data-save]").click();
     await done(portal);
     await noErrors(dialog);
+    // ウィンドウは許可を保つため保存の画面を閉じるまで残り、閉じると一緒に閉じる。
+    assert.equal(context.pages().filter((page) => /save-permission\.html/.test(page.url())).length, 1, "the permission window stays while the dialog is open");
+    await portal.keyboard.press("Escape");
     await closed;
-    assert.equal(context.pages().filter((page) => /save-permission\.html/.test(page.url())).length, 0, "the permission window closes after saving");
     const fromPortal = await listChosen(reader);
     assert.deepEqual(Object.keys(fromPortal).sort(), ["名前なしの資料.pdf", "第1回 まとめ.pdf", "講義.pdf", "資料.pdf"].sort(), "names from UTF-8, Shift_JIS and missing headers");
     assert.equal(fromPortal["資料.pdf"], "body of sjis");
@@ -144,13 +147,12 @@ const stub = "window.showDirectoryPicker = async () => (await navigator.storage.
     assert.equal(await inContentScript("indexedDB.databases().then((list) => list.filter((db) => db.name === 'studylog-save-folder').length)"), 0, "the portal keeps no folder handle");
 
     // 指定と許可が済んでいれば、ウィンドウは開かない。
-    await portal.keyboard.press("Escape");
     await button.click();
     await ready(portal);
     await dialog.locator('[data-step="4"]').click();
+    const pagesBefore = context.pages().length;
     await dialog.locator('[value="folder"]').check();
     await portal.waitForFunction(() => document.querySelector("#studylog-bulk-download [data-folder-label]").textContent === "保存先を指定：chosen");
-    const pagesBefore = context.pages().length;
     await dialog.locator("[data-save]").click();
     await done(portal);
     assert.equal(context.pages().length, pagesBefore, "no permission window when it is already granted");

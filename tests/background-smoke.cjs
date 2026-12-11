@@ -78,7 +78,7 @@ const chrome = {
     async sendMessage(message) { sentMessages.push(message); },
     onMessage: { addListener(listener) { listeners.message = listener; } }
   },
-  tabs: { create(options) { createdTabs.push(options); return Promise.resolve(); } },
+  tabs: { create(options) { createdTabs.push(options); return Promise.resolve(); }, onRemoved: { addListener() {} }, onUpdated: { addListener() {} } },
   alarms: {
     onAlarm: { addListener(listener) { listeners.alarm = listener; } },
     async clear() {}, async get() {}, async create() {}

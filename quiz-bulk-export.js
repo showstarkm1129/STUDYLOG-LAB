@@ -462,7 +462,6 @@
           : ["QuizLoggedOut", "QuizNothing", "QuizDownloadError"].includes(error.name) ? error.message
           : "保存できませんでした。もう一度お試しください。");
       } finally {
-        target.release();
         busy = false;
         saveAbort = null;
         query("[data-controls]").removeAttribute("inert");
@@ -480,6 +479,7 @@
     query("[data-close]").addEventListener("click", () => dialog.close());
     query("[data-export]").addEventListener("click", () => exportFiles());
     dialog.addEventListener("close", () => {
+      target.release();
       loading?.abort();
       saveAbort?.abort();
       dialog.remove();
