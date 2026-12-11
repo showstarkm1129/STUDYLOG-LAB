@@ -234,6 +234,23 @@
     return element;
   }
 
+  // 開いている授業回ページの本文（教材一覧・お知らせ・授業内容）を、授業回ごとに保存する。保存リンクと拡張機能の表示は入れない。
+  let lessonPageWrite = Promise.resolve();
+  function saveLessonPageText(academicYear) {
+    const Rules = globalThis.StudylogPageTextRules;
+    const context = readClassContext();
+    if (!Rules || !context.classId || !context.directoryId || isQuizScreen()) return Promise.resolve();
+    const sections = Rules.readSections(document, { origin: location.origin });
+    if (!sections.length) return Promise.resolve();
+    const entry = { academicYear, classId: context.classId, directoryId: context.directoryId, url: `${location.pathname}${location.search}`, sections };
+    lessonPageWrite = lessonPageWrite.then(async () => {
+      const stored = (await chrome.storage.local.get(Rules.STORE_KEY))[Rules.STORE_KEY];
+      const next = Rules.mergeLessonPage(stored, entry);
+      if (next) await chrome.storage.local.set({ [Rules.STORE_KEY]: next });
+    }).catch(() => {});
+    return lessonPageWrite;
+  }
+
   function readCurrentDirectoryItems(reports = []) {
     const root = document.querySelector("#div-class-contents");
     const context = readClassContext();
@@ -708,6 +725,7 @@
       academicYear = yearOf(course, academicYear);
       snapshot.directories = mergeBy(snapshot.directories, readDirectories(academicYear).map((item) => ({ ...item, academicYear })), (item) => `${item.academicYear}:${item.classId}:${item.directoryId}`);
       snapshot.directoryItems = uniqueBy([...snapshot.directoryItems, ...readCurrentDirectoryItems(snapshot.reports).map((item) => ({ ...item, academicYear }))], (item) => `${item.academicYear}:${item.classId}:${item.directoryId}:${item.title}:${item.dueText || ""}:${item.href || ""}`);
+      saveLessonPageText(academicYear).catch(() => {});
     }
     if (kind === "top") {
       // 読み込み途中で表が消えた場合は、保存済みの時間割を空で上書きしない。

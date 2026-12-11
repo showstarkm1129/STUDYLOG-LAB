@@ -71,6 +71,7 @@ MCP の道具は2つです。
 - `index.datasets`: データごとの path・件数・`status`・取得日時（`collectedAt`）・取得範囲（`coverage`）
   - `status` は `collected`（取得済み）・`empty`（取得したが0件）・`not-collected`（まだ取得していない）。
   - `not-collected` や取得範囲の外のことは、「無い」のではなく「分からない」です。
+- 授業回ページの本文（`studylogLessonPagesV1`）: 教材一覧・お知らせ・授業内容の文字を、授業回ごとに保存したもの。保存リンク（配布物のファイル名）と拡張機能の表示は入りません。スタログで開いた授業回だけが入り、開き直すと新しくなります。
 - 課題（`reports`）の各要素の `taskState`: ダッシュボードと同じ判定の状態（`pending` が未対応）と、返信とつなぐための `reportKey`
 
 ## 気をつけること

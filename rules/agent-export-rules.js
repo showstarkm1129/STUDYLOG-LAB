@@ -16,6 +16,7 @@
   const FEEDBACK_KEY = "studylogReportFeedbackV1";
   const FEEDBACK_READ_KEY = "studylogReportFeedbackReadV1";
   const QUICK_MEMO_PREFIX = "studylogQuickMemoV1:";
+  const LESSON_PAGES_KEY = "studylogLessonPagesV1";
 
   // 書き出しに入りうる保存キーの説明。ここに無い studylog* キーはテストで失敗させる。
   const KEY_DESCRIPTIONS = Object.freeze({
@@ -24,6 +25,7 @@
     [FEEDBACK_KEY]: "先生からの返信（レポートの評価コメント・得点・評価日時）。items のキーは課題のキー（reportKey）",
     [FEEDBACK_READ_KEY]: "先生からの返信の既読の記録",
     studylogCourseSectionsV1: "科目ページの各欄の開閉の状態",
+    studylogLessonPagesV1: "授業回ページの本文（教材一覧・お知らせ・授業内容）。pages のキーは「年度:classId:directoryId」。保存リンクの文字と拡張機能の表示は入っていない",
     studylogAttendanceWatchStateV1: "出席確認の見張りの履歴と、受付状態の基準",
     studylogDownloadSettingsV1: "一括ダウンロードの設定",
     studylogMsSigninV1: "Microsoft サインインの自動スキップの設定",
@@ -155,6 +157,7 @@
     const feedback = data[FEEDBACK_KEY];
     const feedbackItems = isPlainObject(feedback?.items) ? feedback.items : undefined;
     const memoKeys = Object.keys(data).filter((key) => key.startsWith(QUICK_MEMO_PREFIX));
+    const lessonPages = isPlainObject(data[LESSON_PAGES_KEY]?.pages) ? data[LESSON_PAGES_KEY].pages : undefined;
 
     const datasets = [
       dataset("courses", "科目", snapPath("courses"), field("courses"), {
@@ -173,6 +176,14 @@
         collectedAt: latest([...Object.values(lessons.collectedAtByYearAndClass), field("lessonListCollectedAt")]),
         coverage: { academicYears: yearsOf(field("directories")), ...lessons },
         joinKey: "academicYear + classId + directoryId"
+      }),
+      dataset("lessonPages", "授業回ページの本文（教材一覧・お知らせ・授業内容）", `data.${LESSON_PAGES_KEY}.pages`, lessonPages, {
+        collectedAt: latest(Object.values(lessonPages || {}).map((page) => page?.capturedAt)),
+        coverage: {
+          lessons: Object.values(lessonPages || {}).map((page) => ({ academicYear: page?.academicYear ?? null, classId: page?.classId, directoryId: page?.directoryId, capturedAt: page?.capturedAt })),
+          note: "スタログで開いた授業回だけ。開いていない回の本文は分からない（「書かれていない」とは限らない）。各ページの capturedAt が読んだ日時"
+        },
+        joinKey: "pages のキー「年度:classId:directoryId」= 授業回（lessons）と同じ組"
       }),
       dataset("materials", "授業回の配布物・項目", snapPath("directoryItems"), field("directoryItems"), {
         coverage: { academicYears: yearsOf(field("directoryItems")), note: "開いた授業回のページと授業回の一覧から読んだもの。ファイルの中身は入っていない" },

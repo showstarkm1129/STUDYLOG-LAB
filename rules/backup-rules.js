@@ -28,7 +28,7 @@
   ]);
 
   const CATEGORIES = Object.freeze([
-    { id: "learning", label: "学習データ", description: "科目・課題・出席・授業回など、スタログから取得したデータ", keys: [SNAPSHOT_KEY, "studylogCourseSectionsV1"], defaultSelected: true },
+    { id: "learning", label: "学習データ", description: "科目・課題・出席・授業回・授業回ページの本文など、スタログから取得したデータ", keys: [SNAPSHOT_KEY, "studylogCourseSectionsV1", "studylogLessonPagesV1"], defaultSelected: true },
     { id: "dashboard", label: "ダッシュボードの設定", description: "手動完了・対応不要、ページとカードの配置、表示設定、見張りの設定", keys: [PREFS_KEY], defaultSelected: true },
     { id: "memos", label: "クイックメモ", description: "時間割・科目に付けたメモ", prefix: QUICK_MEMO_PREFIX, defaultSelected: true },
     { id: "feedback", label: "先生からの返信", description: "取得済みの返信と既読の記録", keys: ["studylogReportFeedbackV1", "studylogReportFeedbackReadV1"], defaultSelected: true },

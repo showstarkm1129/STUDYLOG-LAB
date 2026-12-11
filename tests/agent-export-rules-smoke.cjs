@@ -40,6 +40,7 @@ const storage = {
   studylogBridgeAutoCollectV1: { years: { 2026: { directoriesByClass: { 10: "2026-12-08T00:00:00.000Z" } } } },
   studylogBridgeAutoCollectionLeaseV1: { leaseId: "x" },
   "studylogQuickMemoV1:course:10": "持ち物",
+  studylogLessonPagesV1: { version: 1, pages: { "2026:10:100": { academicYear: 2026, classId: "10", directoryId: "100", capturedAt: "2026-12-09T05:00:00.000Z", sections: [{ id: "contents", label: "教材一覧", heading: "第1回 - 教材一覧", text: "★学生用★" }] } } },
   studylogReportFeedbackV1: { version: 1, baselineKeys: [], items: { [Tasks.reportKey(done)]: { comment: "よくできました", checkedAt: "2026-12-09T03:00:00.000Z" } } },
   unrelated: "他の拡張機能のデータ"
 };
@@ -82,6 +83,11 @@ assert.equal(byId.timetable.coverage.slotsWithoutDate, 1);
 assert.deepEqual(byId.lessons.coverage.notCollectedClassIdsInCurrentYear, ["11"], "course 11 has no lesson list yet");
 assert.equal(byId.lessons.coverage.collectedAtByYearAndClass["2026:10"], "2026-12-08T00:00:00.000Z");
 assert.equal(byId.memos.count, 1);
+assert.equal(byId.lessonPages.status, "collected");
+assert.equal(byId.lessonPages.path, "data.studylogLessonPagesV1.pages");
+assert.equal(byId.lessonPages.collectedAt, "2026-12-09T05:00:00.000Z");
+assert.deepEqual(plain(byId.lessonPages.coverage.lessons), [{ academicYear: 2026, classId: "10", directoryId: "100", capturedAt: "2026-12-09T05:00:00.000Z" }]);
+assert.equal(result.data.studylogLessonPagesV1.pages["2026:10:100"].sections[0].text, "★学生用★");
 for (const item of result.index.datasets) {
   assert.ok(["collected", "empty", "not-collected"].includes(item.status), `${item.id} status`);
   assert.ok(item.path.startsWith("data"), `${item.id} path`);

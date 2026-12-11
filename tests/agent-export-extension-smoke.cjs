@@ -21,7 +21,15 @@ const FILE = "studylog-lab-agent-data.json";
   });
   try {
     const worker = context.serviceWorkers()[0] || await context.waitForEvent("serviceworker");
-    await context.route("https://portal.iwasaki.ac.jp/**", (route) => route.abort());
+    // 授業回ページだけを返す。ほかのスタログのページ・通信は止める。
+    const lessonHtml = `<!doctype html><html lang="ja"><head><meta charset="utf-8"></head><body>
+      <input type="hidden" id="input-current-class-id" value="10">
+      <div id="div-class-news"><div class="panel"><div class="panel-heading">お知らせ</div><div class="panel-body">来週は休講です。</div></div></div>
+      <div id="div-class-contents" directory_id="100"><div class="panel"><div class="panel-heading">第1回 - 教材一覧</div><div class="panel-body">
+        <b>★企画書ひな形＆企画書AI見本★</b><br>企画書ひな形の使用は自由です。<br><a href="/lms/file/1/">企画書ひな形.pptx</a></div></div></div></body></html>`;
+    await context.route("https://portal.iwasaki.ac.jp/**", (route) => new URL(route.request().url()).pathname === "/lms/class/10/100/"
+      ? route.fulfill({ contentType: "text/html; charset=utf-8", body: lessonHtml })
+      : route.abort());
     await context.route("https://raw.githubusercontent.com/**", (route) => route.abort());
     const page = await context.newPage();
     await page.goto(worker.url().replace(/\/background\.js$/, "/dashboard.html"));
@@ -76,6 +84,21 @@ const FILE = "studylog-lab-agent-data.json";
     await setLocal({ studylogBridgeAutoCollectionLeaseV1: { leaseId: "x", expiresAt: 0 } });
     await page.waitForTimeout(4500);
     assert.equal((await read()).exportedAt, exported.exportedAt, "transient keys do not rewrite");
+
+    // 授業回ページを開くと、その回の本文（保存リンクと拡張機能の表示を除く）が保存され、書き出しに載る。
+    const lesson = await context.newPage();
+    await lesson.goto("https://portal.iwasaki.ac.jp/lms/class/10/100/");
+    await waitFor(async () => Object.keys((await page.evaluate(() => chrome.storage.local.get("studylogLessonPagesV1"))).studylogLessonPagesV1?.pages || {}).length === 1, "lesson text is stored");
+    await waitFor(async () => (await read()).index.datasets.find((item) => item.id === "lessonPages").status === "collected", "lesson text is exported");
+    exported = await read();
+    const [lessonPage] = Object.values(exported.data.studylogLessonPagesV1.pages);
+    assert.equal(lessonPage.classId, "10");
+    assert.equal(lessonPage.directoryId, "100");
+    const lessonSections = Object.fromEntries(lessonPage.sections.map((section) => [section.id, section]));
+    assert.equal(lessonSections.contents.heading, "第1回 - 教材一覧");
+    assert.equal(lessonSections.contents.text, "★企画書ひな形＆企画書AI見本★\n企画書ひな形の使用は自由です。");
+    assert.equal(lessonSections.news.text, "来週は休講です。");
+    await lesson.close();
 
     console.log("agent export extension smoke test: ok");
   } finally {
