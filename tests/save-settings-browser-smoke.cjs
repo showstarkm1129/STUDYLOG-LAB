@@ -102,6 +102,14 @@ function stubPermission() {
     assert(await unsupported.locator("[data-save-pick]").isDisabled());
     assert.match(await unsupported.locator("[data-save-next]").innerText(), /対応していません/);
 
+    // 以前の版の background.js が開く ?settings=save でも、「保存の設定」が開く。
+    const legacy = await context.newPage();
+    legacy.on("pageerror", (error) => errors.push(error.message));
+    await legacy.goto(`${base}?settings=save`);
+    await legacy.locator("#save-settings-dialog").waitFor();
+    assert.equal(await legacy.locator("[data-save-folder]").innerText(), "指定先");
+    await legacy.close();
+
     // スタログの画面から開く許可用のウィンドウ。指定したフォルダーは、ダッシュボードと共通。
     const popupUrl = base.replace("dashboard.html", "save-permission.html");
     const popup = await context.newPage();

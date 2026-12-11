@@ -62,4 +62,7 @@
   query("[data-save-pick]").addEventListener("click", () => pick().catch(failed));
   query("[data-save-allow]").addEventListener("click", () => allow().catch(failed));
   window.addEventListener("focus", () => { if (dialog.open) reload().catch(failed); });
+  // 以前の版の background.js は、許可のために dashboard.html?settings=save を開く。
+  // 拡張機能を読み込み直すまでは古い background.js が動き続けるため、その場合も「保存の設定」を開く。
+  if (new URLSearchParams(location.search).get("settings") === "save") open().catch(failed);
 })();
