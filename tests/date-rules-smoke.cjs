@@ -118,6 +118,82 @@ assert.deepEqual([byId["3002"].lessonDate, byId["3002"].dateSource], ["2026-10-1
 const dirMap = new Map(reconciled.directories.map((item) => [`${item.classId}:${item.directoryId}`, item]));
 assert.equal(rules.effectiveDirectoryDate(byId["1006"], dirMap, 2026), "2026-10-13");
 
+// 実データで見つかった3パターン:
+// 1. 1日に連続番号つきの日付入りフォルダが2つある科目（21_12/17_… と 22_12/17_…）は先頭の番号を開く。
+const multiDated = {
+  academicYear: 2026,
+  lessonSchedules: {
+    "2026:400": {
+      updatedAt: "2026-12-14T00:00:00.000Z",
+      rows: [
+        { date: "2026-12-10", start: 1, end: 3, units: ["19_12/10_演習(1)", "20_12/10_演習(2)"] },
+        { date: "2026-12-17", start: 1, end: 3, units: [] }
+      ],
+      directDates: []
+    }
+  },
+  directories: [
+    { academicYear: 2026, classId: "400", directoryId: "4019", title: "19_12/10_演習(1)" },
+    { academicYear: 2026, classId: "400", directoryId: "4020", title: "20_12/10_演習(2)" },
+    { academicYear: 2026, classId: "400", directoryId: "4021", title: "21_12/17_演習(3)" },
+    { academicYear: 2026, classId: "400", directoryId: "4022", title: "22_12/17_演習(4)" }
+  ]
+};
+rules.reconcileSnapshot(multiDated);
+assert.equal(rules.resolveLessonDirectory(multiDated, "400", "2026-12-17", 1, { confirmedOnly: true })?.directoryId, "4021", "multi-folder dated lesson opens the first numbered folder");
+
+// 2. 同じ回数番号（第10回）が2つある科目は、直前の起点のすぐ後ろに並ぶ方を選ぶ。
+const dupNumber = {
+  academicYear: 2026,
+  lessonSchedules: {
+    "2026:500": {
+      updatedAt: "2026-12-14T00:00:00.000Z",
+      rows: [
+        { date: "2026-12-04", units: ["第9回 基礎"] },
+        { date: "2026-12-11", units: [] }
+      ],
+      directDates: []
+    }
+  },
+  directories: [
+    { academicYear: 2026, classId: "500", directoryId: "5009", title: "第9回 基礎" },
+    { academicYear: 2026, classId: "500", directoryId: "5010", title: "第10回 実践" },
+    { academicYear: 2026, classId: "500", directoryId: "5099", title: "第10回 旧予定" },
+    { academicYear: 2026, classId: "500", directoryId: "5090", title: "作業用" }
+  ]
+};
+rules.reconcileSnapshot(dupNumber);
+assert.equal(rules.resolveLessonDirectory(dupNumber, "500", "2026-12-11")?.directoryId, "5010", "duplicate lesson number picks the folder matching DOM order after the anchor");
+
+// 3. 回数番号つきの科目で、番号の無い課題フォルダ（期末レポート）に実施日があっても、先の回の回数カウントを壊さない。
+const reportFolder = {
+  academicYear: 2026,
+  reports: [{ academicYear: 2026, classId: "600", directoryId: "6099", scheduledAt: "01/20" }],
+  lessonSchedules: {
+    "2026:600": {
+      updatedAt: "2026-12-14T00:00:00.000Z",
+      rows: [
+        { date: "2026-12-09", units: ["第10回"] },
+        { date: "2026-12-16", units: [] },
+        { date: "2027-01-13", units: [] },
+        { date: "2027-01-20", units: [] },
+        { date: "2027-01-27", units: [] }
+      ],
+      directDates: []
+    }
+  },
+  directories: [
+    { academicYear: 2026, classId: "600", directoryId: "6010", title: "第10回" },
+    { academicYear: 2026, classId: "600", directoryId: "6011", title: "第11回" },
+    { academicYear: 2026, classId: "600", directoryId: "6012", title: "第12回" },
+    { academicYear: 2026, classId: "600", directoryId: "6013", title: "第13回" },
+    { academicYear: 2026, classId: "600", directoryId: "6014", title: "第14回" },
+    { academicYear: 2026, classId: "600", directoryId: "6099", title: "期末レポート" }
+  ]
+};
+rules.reconcileSnapshot(reportFolder);
+assert.equal(rules.resolveLessonDirectory(reportFolder, "600", "2027-01-27")?.directoryId, "6014", "an unnumbered report folder does not hijack numbered lesson progression");
+
 // 端末のタイムゾーンが日本以外でも、今日・時限・年度は日本時間で決める。
 vm.runInContext(fs.readFileSync("rules/auto-sync-rules.js", "utf8"), context);
 vm.runInContext(fs.readFileSync("rules/attendance-watch-rules.js", "utf8"), context);

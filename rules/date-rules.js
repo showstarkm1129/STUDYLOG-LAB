@@ -2,7 +2,7 @@
   "use strict";
 
   const CLASS_PATH = /\/lms\/class\/(?:grade\/)?(?<classId>\d+)(?:\/(?<directoryId>\d+))?/;
-  const NON_LESSON_DIRECTORY = /教員用|補習|HR|伝達|お知らせ|連絡/i;
+  const NON_LESSON_DIRECTORY = /教員用|補習|HR|伝達|お知らせ|連絡|作業用/i;
   const LESSON_SCHEDULE_TTL_MS = 5 * 60 * 1000;
 
   const pad = (value) => String(value).padStart(2, "0");
@@ -258,6 +258,22 @@
     return uniqueBy([...slots, ...reports], (item) => `${item.date}:${item.period || ""}:${item.directoryId}:${item.source}`);
   }
 
+  // 同じ日付のフォルダが複数あるとき、同じ階層で連続する番号（例: 21_12/17_… と 22_12/17_…）なら
+  // 1回の授業を構成する連続フォルダとみなし、番号順に並べて返す。
+  function consecutiveNumberedGroup(tops, rows, date) {
+    if (tops.length < 2) return null;
+    if (array(rows).filter((item) => item?.date === date).length > 1) return null;
+    const parent = String(tops[0]?.parentDirectoryId || "");
+    if (!tops.every((item) => String(item?.parentDirectoryId || "") === parent)) return null;
+    const numbered = tops.map((item) => ({ item, number: lessonNumber(item) }));
+    if (numbered.some((entry) => entry.number === null)) return null;
+    numbered.sort((a, b) => a.number - b.number);
+    for (let i = 1; i < numbered.length; i += 1) {
+      if (numbered[i].number !== numbered[i - 1].number + 1) return null;
+    }
+    return numbered.map((entry) => entry.item);
+  }
+
   // 授業回一覧と授業フォルダ一覧（表示順）から、指定日の授業回フォルダを決める。
   // 1. 時間割のリンク・課題の実施日・直接リンクでその日のフォルダIDが分かっている
   // 2. その日の実施単元名と同じ名前のフォルダ
@@ -294,6 +310,8 @@
     const datedIds = new Set(dated.map((directory) => String(directory.directoryId)));
     const tops = uniqueBy(dated.filter((directory) => !datedIds.has(String(directory.parentDirectoryId))), (directory) => String(directory.directoryId));
     if (tops.length === 1) return { directory: tops[0], directories: tops, method: "titleDate", confirmed: true };
+    const consecutive = consecutiveNumberedGroup(tops, rows, date);
+    if (consecutive) return { directory: consecutive[0], directories: consecutive, method: "titleDate", confirmed: true };
     if (tops.length || !row || array(row.units).length || array(directories).filter(titleDate).length >= 2) return null;
 
     const known = new Map();
@@ -309,7 +327,9 @@
     }
     const ordered = [...known].sort((a, b) => a[0] - b[0]);
     if (!ordered.length) return null;
-    const [anchorIndex, anchor] = ordered.at(-1);
+    // 回数番号つきの起点がある科目では、番号の無い課題フォルダ（期末レポート等）を回数カウントの起点にしない。
+    const numberedAnchors = ordered.filter(([, item]) => lessonNumber(item.first) !== null);
+    const [anchorIndex, anchor] = (numberedAnchors.length ? numberedAnchors : ordered).at(-1);
     const sameParent = (directory) => String(directory.parentDirectoryId || "") === String(anchor.first.parentDirectoryId || "");
     const numbered = ordered.filter(([, item]) => lessonNumber(item.first) !== null && sameParent(item.first)).slice(-2);
     const fromNumbers = numbered.length === 2
@@ -318,19 +338,25 @@
       || (Number.isInteger(fromNumbers) && fromNumbers > 0 ? fromNumbers : 1);
     const lessons = index - anchorIndex;
     const siblings = array(directories).filter(sameParent);
+    const lessonSiblings = siblings.filter((directory) => directory === anchor.first || !NON_LESSON_DIRECTORY.test(normalizeTitle(directory.title)));
     const anchorNumber = lessonNumber(anchor.first);
     if (anchorNumber !== null) {
       const wanted = anchorNumber + lessons * step;
       const matches = siblings.filter((directory) => lessonNumber(directory) === wanted);
-      if (matches.length !== 1) return null;
-      const group = [matches[0]];
+      let first = matches.length === 1 ? matches[0] : null;
+      // 同じ回数番号のフォルダが複数ある場合（新設フォルダ＋旧シラバス等）は、起点からの並び順と一致する方を選ぶ。
+      if (!first && matches.length > 1) {
+        const expected = lessonSiblings[lessonSiblings.indexOf(anchor.first) + lessons * step];
+        if (expected && matches.includes(expected)) first = expected;
+      }
+      if (!first) return null;
+      const group = [first];
       for (let offset = 1; offset < step; offset += 1) {
         const extra = siblings.filter((directory) => lessonNumber(directory) === wanted + offset);
         if (extra.length === 1) group.push(extra[0]);
       }
-      return { directory: matches[0], directories: group, method: "number", confirmed: false };
+      return { directory: first, directories: group, method: "number", confirmed: false };
     }
-    const lessonSiblings = siblings.filter((directory) => directory === anchor.first || !NON_LESSON_DIRECTORY.test(normalizeTitle(directory.title)));
     const position = lessonSiblings.indexOf(anchor.first) + lessons * step;
     if (!lessonSiblings[position]) return null;
     return { directory: lessonSiblings[position], directories: lessonSiblings.slice(position, position + step).filter(Boolean), method: "order", confirmed: false };
@@ -551,10 +577,11 @@
     const ids = new Set(matches.map((directory) => String(directory.directoryId)));
     // 同じ日付を持つ字下げされた子フォルダより、親の授業回を開く。
     const tops = uniqueBy(matches.filter((directory) => !ids.has(String(directory.parentDirectoryId))), (directory) => String(directory.directoryId));
-    if (tops.length !== 1) return null;
-    const confirmed = isConfirmedDateSource(tops[0].dateSource);
+    const chosen = tops.length === 1 ? tops[0] : consecutiveNumberedGroup(tops, schedule?.rows, date)?.[0];
+    if (!chosen) return null;
+    const confirmed = isConfirmedDateSource(chosen.dateSource);
     if (confirmedOnly && !confirmed) return null;
-    return { directoryId: String(tops[0].directoryId), directory: tops[0], method: "directoryDate", confirmed };
+    return { directoryId: String(chosen.directoryId), directory: chosen, method: "directoryDate", confirmed };
   }
 
   globalThis.StudylogDateRules = Object.freeze({
