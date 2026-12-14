@@ -149,6 +149,7 @@
   display: none !important;
 }
 [data-studylog-sidebar-layout="true"][data-studylog-sidebar-collapsed="true"] > [data-studylog-sidebar-pane="main"] {
+  box-sizing: border-box !important;
   width: 100% !important;
   max-width: 100% !important;
   min-width: 0 !important;
@@ -156,6 +157,9 @@
   grid-column: 1 / -1 !important;
   margin-left: 0 !important;
   left: auto !important;
+}
+[data-studylog-sidebar-layout="true"][data-studylog-sidebar-collapsed="true"] > [data-studylog-sidebar-pane="main"][data-studylog-sidebar-pad-left="true"] {
+  padding-left: var(--studylog-sidebar-collapsed-pad-left) !important;
 }
 [data-studylog-sidebar-heading="true"] {
   display: flex !important;

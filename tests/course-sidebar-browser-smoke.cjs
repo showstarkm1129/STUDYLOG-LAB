@@ -74,6 +74,11 @@ function buildPage(layout, classId, directoryId) {
       .layout-wrap { display: flex; gap: 16px; align-items: flex-start; }
       .sidebar-col { flex: 0 0 280px; width: 280px; }
       .main-col { flex: 1 1 auto; min-width: 0; }`,
+    asymmetric: `
+      .page-wrap { padding: 0; }
+      .layout-wrap { display: flex; align-items: flex-start; }
+      .sidebar-col { flex: 0 0 280px; width: 280px; padding: 0 12px 0 20px; }
+      .main-col { flex: 1 1 auto; min-width: 0; padding: 0 20px 0 0; }`,
     nosidebar: ``
   }[layout];
 
@@ -83,6 +88,7 @@ function buildPage(layout, classId, directoryId) {
     grid: `<div class="layout-wrap" id="layout-root"><aside id="sidebar-col">${sidebarMarkup}</aside><main id="main-col">${mainMarkup(directoryId)}</main></div>`,
     table: `<table class="layout-table"><tbody><tr id="layout-root"><td class="sidebar-col" id="sidebar-col">${sidebarMarkup}</td><td class="main-col" id="main-col">${mainMarkup(directoryId)}</td></tr></tbody></table>`,
     asyncdir: `<div class="layout-wrap div-flex-columns" id="layout-root"><div class="div-flex-column sidebar-col" id="sidebar-col"><div id="div-class-directories">読み込み中…</div></div><div class="div-flex-column main-col" id="main-col">${mainMarkup(directoryId)}</div></div>`,
+    asymmetric: `<div class="layout-wrap div-flex-columns" id="layout-root"><div class="div-flex-column sidebar-col" id="sidebar-col">${sidebarMarkup}</div><div class="div-flex-column main-col" id="main-col">${mainMarkup(directoryId)}</div></div>`,
     nosidebar: `<main id="main-col">${mainMarkup(directoryId)}</main>`
   }[layout];
 
@@ -278,6 +284,19 @@ function buildPage(layout, classId, directoryId) {
       && document.querySelectorAll(".studylog-course-sidebar-toggle").length === 1
       && Boolean(document.querySelector("#panel-directories .panel-heading .studylog-course-sidebar-toggle")));
     assert.equal(await closeButton.count(), 1, "still only one close button after AJAX panel loads");
+
+    // 2.6. Asymmetric right-margin layout: left margin matches right margin when collapsed, and restores when reopened
+    await page.goto("http://127.0.0.1/lms/class/10183/?layout=asymmetric");
+    await closeButton.waitFor({ state: "visible" });
+    await closeButton.click();
+    const asymmetricGaps = await page.evaluate(() => {
+      const rect = document.getElementById("div-class-contents").getBoundingClientRect();
+      return { left: rect.left, right: document.documentElement.clientWidth - rect.right };
+    });
+    assert(Math.abs(asymmetricGaps.left - asymmetricGaps.right) <= 1, `left gap (${asymmetricGaps.left}) should match right gap (${asymmetricGaps.right})`);
+    assert(asymmetricGaps.left >= 19, `left gap (${asymmetricGaps.left}) should match ~20px right edge`);
+    await reopenButton.click();
+    assert.equal(await mainCol.evaluate((el) => getComputedStyle(el).paddingLeft), "0px", "reopening restores original left padding");
 
     // 3. No-sidebar page and quiz screen do not inject sidebar controls
     await page.goto("http://127.0.0.1/lms/class/10183/?layout=nosidebar");

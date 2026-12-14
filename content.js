@@ -1264,7 +1264,11 @@
       delete el.dataset.studylogSidebarLayout;
       delete el.dataset.studylogSidebarCollapsed;
     });
-    document.querySelectorAll("[data-studylog-sidebar-pane]").forEach((el) => delete el.dataset.studylogSidebarPane);
+    document.querySelectorAll("[data-studylog-sidebar-pane]").forEach((el) => {
+      delete el.dataset.studylogSidebarPane;
+      delete el.dataset.studylogSidebarPadLeft;
+      el.style.removeProperty("--studylog-sidebar-collapsed-pad-left");
+    });
     document.querySelectorAll("[data-studylog-sidebar-heading]").forEach((el) => delete el.dataset.studylogSidebarHeading);
   }
 
@@ -1275,6 +1279,30 @@
     if (!restoreFocus) return;
     if (collapsed) document.getElementById(COURSE_SIDEBAR_REOPEN_ID)?.focus();
     else document.querySelector(".studylog-course-sidebar-toggle")?.focus();
+  }
+
+  function alignCollapsedMainMargins(mainCols, collapsed) {
+    for (const col of mainCols) {
+      if (!collapsed) {
+        delete col.dataset.studylogSidebarPadLeft;
+        col.style.removeProperty("--studylog-sidebar-collapsed-pad-left");
+        continue;
+      }
+      const sample = [document.getElementById("div-class-contents"), document.getElementById("studylog-course-room-banner"), col.firstElementChild, col]
+        .find((el) => el && col.contains(el) && el.getBoundingClientRect().width > 0);
+      if (!sample) continue;
+      const viewportWidth = document.documentElement.clientWidth;
+      if (!viewportWidth) continue;
+      const rect = sample.getBoundingClientRect();
+      const leftGap = rect.left;
+      const rightGap = viewportWidth - rect.right;
+      const diff = rightGap - leftGap;
+      if (Math.abs(diff) <= 1) continue;
+      const currentPadLeft = Number.parseFloat(getComputedStyle(col).paddingLeft) || 0;
+      const nextPadLeft = Math.max(0, Math.min(80, Math.round(currentPadLeft + diff)));
+      col.style.setProperty("--studylog-sidebar-collapsed-pad-left", `${nextPadLeft}px`);
+      col.dataset.studylogSidebarPadLeft = "true";
+    }
   }
 
   function arrangeCourseSidebar() {
@@ -1292,7 +1320,11 @@
       }
     });
     document.querySelectorAll("[data-studylog-sidebar-pane]").forEach((el) => {
-      if (el !== sidebarCol && !mainCols.includes(el)) delete el.dataset.studylogSidebarPane;
+      if (el !== sidebarCol && !mainCols.includes(el)) {
+        delete el.dataset.studylogSidebarPane;
+        delete el.dataset.studylogSidebarPadLeft;
+        el.style.removeProperty("--studylog-sidebar-collapsed-pad-left");
+      }
     });
 
     const collapsed = courseSections[COURSE_SIDEBAR_STATE_KEY] === true;
@@ -1303,6 +1335,7 @@
     for (const col of mainCols) {
       if (col.dataset.studylogSidebarPane !== "main") col.dataset.studylogSidebarPane = "main";
     }
+    alignCollapsedMainMargins(mainCols, collapsed);
 
     let toggleHost = heading;
     if (toggleHost) {
@@ -3303,6 +3336,7 @@
     });
     window.addEventListener("popstate", () => syncPageMode(true));
     window.addEventListener("hashchange", () => syncPageMode(true));
+    window.addEventListener("resize", () => arrangeCourseSidebar());
     window.setInterval(() => syncPageMode(false), 750);
   };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", initialize, { once: true });
