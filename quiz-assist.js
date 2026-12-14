@@ -30,6 +30,11 @@
     return ["text-small", "text-large"].find(name => control.classList.contains(name))?.slice(5) || "middle";
   }
 
+  const PREFS_KEY = "studylogDashboardPreferencesV1";
+  let assistEnabled = true;
+  let assistInitialized = false;
+  let assistObserver = null;
+
   // ---------- 1行の欄を折り返して表示する ----------
   // <input type="text"> は折り返せないため、見えない元の欄の上に折り返す欄（textarea）を置き、
   // 入力をそのまま元の欄へ写す。送信・自動保存・GLEXAの処理は、これまでどおり元の欄を使う。
@@ -38,6 +43,10 @@
   const mirrors = new WeakMap();
 
   function mirrorInput(input) {
+    const controller = new AbortController();
+    const { signal } = controller;
+    const originalTabIndex = input.getAttribute("tabindex");
+    const originalAriaHidden = input.getAttribute("aria-hidden");
     const mirror = document.createElement("textarea");
     mirror.className = "form-control studylog-quiz-input studylog-quiz-mirror";
     mirror.rows = 1;
@@ -50,7 +59,7 @@
     input.classList.add("studylog-quiz-mirrored");
     input.tabIndex = -1;
     input.setAttribute("aria-hidden", "true");
-    mirrors.set(input, mirror);
+    mirrors.set(input, { mirror, controller, originalTabIndex, originalAriaHidden });
 
     let writing = false;
     const forward = type => {
@@ -72,24 +81,24 @@
       input.value = mirror.value;
       forward("input");
     };
-    mirror.addEventListener("input", write);
+    mirror.addEventListener("input", write, { signal });
     mirror.addEventListener("keydown", event => {
       // 変換の確定（IME入力中のEnter）は止めない。
       if (event.key === "Enter" && !event.isComposing && event.keyCode !== 229) event.preventDefault();
-    });
+    }, { signal });
     // GLEXA の英単語数の表示（textWordCount）は keyup で、解答時刻は change で動く。
-    mirror.addEventListener("keyup", () => forward("keyup"));
-    mirror.addEventListener("change", () => { write(); forward("change"); });
+    mirror.addEventListener("keyup", () => forward("keyup"), { signal });
+    mirror.addEventListener("change", () => { write(); forward("change"); }, { signal });
     // ほかの処理が元の欄を変えたときは、表示側にも反映する。
     const pull = () => {
       if (writing || mirror.value === input.value) return;
       mirror.value = input.value;
       updateCounter(mirror);
     };
-    input.addEventListener("input", pull);
-    input.addEventListener("change", pull);
-    input.addEventListener("focus", () => mirror.focus());
-    mirror.addEventListener("focus", pull);
+    input.addEventListener("input", pull, { signal });
+    input.addEventListener("change", pull, { signal });
+    input.addEventListener("focus", () => mirror.focus(), { signal });
+    mirror.addEventListener("focus", pull, { signal });
     input.after(mirror);
     return mirror;
   }
@@ -123,6 +132,7 @@
 
   const pickedFiles = [];
   const fileByPreview = new WeakMap();
+  const previewControllers = new WeakMap();
 
   function rememberFiles(list) {
     for (const file of list || []) {
@@ -159,11 +169,16 @@
   }
 
   function enhanceDropzonePreview(element) {
-    if (fileByPreview.has(element)) return;
-    const name = element.querySelector("[data-dz-name]")?.textContent || "";
-    const file = name && takeFile(name);
+    if (element.classList.contains("studylog-quiz-has-preview")) return;
+    let file = fileByPreview.get(element);
+    if (!file) {
+      const name = element.querySelector("[data-dz-name]")?.textContent || "";
+      file = name && takeFile(name);
+      if (file) fileByPreview.set(element, file);
+    }
     if (!file) return;
-    fileByPreview.set(element, file);
+    const controller = new AbortController();
+    previewControllers.set(element, controller);
     element.classList.add("studylog-quiz-has-preview");
     element.append(previewButton(file));
     // サムネイル部分を押してもプレビューを開く。
@@ -171,7 +186,7 @@
       event.preventDefault();
       event.stopPropagation();
       openPreview(file);
-    });
+    }, { signal: controller.signal });
   }
 
   function enhanceFileInput(input) {
@@ -505,17 +520,68 @@
     return { nodes: [list], notice: "各スライドの文字だけを表示します。画像・図形・レイアウトは表示しません。" };
   }
 
-  // ---------- 取り付け ----------
+  // ---------- 取り付け・取り外し ----------
 
   function scan(root = document) {
-    if (!root.querySelectorAll) return;
+    if (!assistEnabled || !root.querySelectorAll) return;
     for (const control of root.querySelectorAll(TEXT_CONTROLS)) if (control.closest(ANSWER_SCOPE)) enhanceControl(control);
     for (const preview of root.querySelectorAll(".dz-preview")) if (preview.closest(ANSWER_SCOPE)) enhanceDropzonePreview(preview);
+    for (const fileInput of root.querySelectorAll('input[type="file"]')) {
+      if (fileInput.closest(ANSWER_SCOPE) && !fileInput.classList.contains("dz-hidden-input") && fileInput.files?.length) {
+        enhanceFileInput(fileInput);
+      }
+    }
+  }
+
+  function teardownAll() {
+    if (dialog?.open) dialog.close();
+    document.querySelectorAll(".studylog-quiz-preview-button").forEach(node => node.remove());
+    document.querySelectorAll(".studylog-quiz-has-preview").forEach(el => {
+      previewControllers.get(el)?.abort();
+      previewControllers.delete(el);
+      el.classList.remove("studylog-quiz-has-preview");
+    });
+    document.querySelectorAll(".studylog-quiz-fill").forEach(el => {
+      el.classList.remove("studylog-quiz-fill");
+      delete el.dataset.studylogAssist;
+    });
+    document.querySelectorAll(".studylog-quiz-field").forEach(wrapper => {
+      const control = wrapper.querySelector(".studylog-quiz-input:not(.studylog-quiz-mirror)");
+      if (!control) {
+        wrapper.remove();
+        return;
+      }
+      const mirrorState = mirrors.get(control);
+      if (mirrorState) {
+        mirrorState.controller.abort();
+        mirrorState.mirror.remove();
+        mirrors.delete(control);
+        control.classList.remove("studylog-quiz-mirrored");
+        if (mirrorState.originalTabIndex === null) control.removeAttribute("tabindex");
+        else control.setAttribute("tabindex", mirrorState.originalTabIndex);
+        if (mirrorState.originalAriaHidden === null) control.removeAttribute("aria-hidden");
+        else control.setAttribute("aria-hidden", mirrorState.originalAriaHidden);
+      }
+      control.classList.remove("studylog-quiz-input");
+      delete control.dataset.studylogAssist;
+      wrapper.replaceWith(control);
+    });
+  }
+
+  function setEnabled(enabled) {
+    const next = Boolean(enabled);
+    if (next === assistEnabled && assistInitialized) return;
+    assistEnabled = next;
+    if (!assistEnabled) {
+      teardownAll();
+    } else if (assistInitialized) {
+      scan();
+    }
   }
 
   let scheduled = false;
   function scheduleScan() {
-    if (scheduled) return;
+    if (!assistEnabled || scheduled) return;
     scheduled = true;
     requestAnimationFrame(() => {
       scheduled = false;
@@ -524,6 +590,7 @@
   }
 
   document.addEventListener("input", event => {
+    if (!assistEnabled) return;
     if (counters.has(event.target)) updateCounter(event.target);
   }, true);
 
@@ -532,21 +599,38 @@
     const target = event.target;
     if (!(target instanceof HTMLInputElement) || target.type !== "file") return;
     rememberFiles(target.files);
+    if (!assistEnabled) return;
     if (target.closest(ANSWER_SCOPE) && !target.classList.contains("dz-hidden-input")) enhanceFileInput(target);
     scheduleScan();
   }, true);
   document.addEventListener("drop", event => {
     if (event.target instanceof Element && event.target.closest(".dropzone")) rememberFiles(event.dataTransfer?.files);
+    if (!assistEnabled) return;
     scheduleScan();
   }, true);
 
-  function start() {
-    scan();
-    new MutationObserver(scheduleScan).observe(document.body || document.documentElement, { childList: true, subtree: true });
+  async function readInitialEnabled() {
+    if (globalThis.StudylogQuizSettingsRules && globalThis.chrome?.storage?.local) {
+      try {
+        const stored = await chrome.storage.local.get(PREFS_KEY);
+        return globalThis.StudylogQuizSettingsRules.readQuizFeaturesFromPrefs(stored?.[PREFS_KEY]).assist;
+      } catch {
+        return true;
+      }
+    }
+    return true;
   }
 
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start, { once: true });
+  async function start() {
+    assistEnabled = await readInitialEnabled();
+    assistInitialized = true;
+    if (assistEnabled) scan();
+    assistObserver = new MutationObserver(scheduleScan);
+    assistObserver.observe(document.body || document.documentElement, { childList: true, subtree: true });
+  }
+
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => { start(); }, { once: true });
   else start();
 
-  window.StudylogQuizAssist = { countChars, readZip };
+  window.StudylogQuizAssist = { countChars, readZip, setEnabled, isEnabled: () => assistEnabled };
 })();

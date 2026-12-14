@@ -34,7 +34,7 @@
   });
 
   // chrome.storage.session・sessionStorage にだけ置くキー。書き出しの対象にならない。
-  const NOT_LOCAL_KEYS = Object.freeze(["studylogMsSigninTabMarksV1", "studylogSavePermissionWindowV1", "studylogMsSigninEntryV1"]);
+  const NOT_LOCAL_KEYS = Object.freeze(["studylogMsSigninTabMarksV1", "studylogSavePermissionWindowV1", "studylogMsSigninEntryV1", "studylogQuizImportJobV1", "studylogQuizReviewCacheV1"]);
 
   const README = Object.freeze([
     "STUDYLOG-LAB（スタログ用のChrome拡張機能）が書き出したデータ。読み取り専用で、ここを書き換えても拡張機能には反映されない。",

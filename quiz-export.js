@@ -80,7 +80,7 @@
     return { pages, params };
   }
 
-  async function fetchQuestionPage(params, page) {
+  async function fetchQuestionDocument(params, page) {
     try {
       const url = new URL("/lms/", location.origin);
       url.search = new URLSearchParams({ action: "plugin_quiz_student_ajax_page_question_list", ...params, page_number: page });
@@ -90,12 +90,19 @@
       const doc = new DOMParser().parseFromString(await response.text(), "text/html");
       const form = doc.querySelector("#form-answers");
       if (!form || currentQuestionPage(form) !== page) throw new Error("異なるページ");
-      const result = readQuestions(form, page);
-      if (!result) throw new Error("問題なし");
-      return result.rows;
+      return form;
     } catch {
       throw Object.assign(new Error(`ページ ${page} の問題を取得できませんでした。再度試すか、このページを選択から外してください。`), { name: "QuizPageReadError" });
     }
+  }
+
+  async function fetchQuestionPage(params, page) {
+    const form = await fetchQuestionDocument(params, page);
+    const result = readQuestions(form, page);
+    if (!result) {
+      throw Object.assign(new Error(`ページ ${page} の問題を取得できませんでした。再度試すか、このページを選択から外してください。`), { name: "QuizPageReadError" });
+    }
+    return result.rows;
   }
 
   function linkedExplanation(cells) {
@@ -367,34 +374,66 @@
     }).catch(() => {});
   }
 
+  function findQuizTarget() {
+    const questionForm = document.querySelector("#form-answers");
+    const questionData = questionForm && readQuestions(questionForm);
+    if (questionData) return { table: questionForm, questions: true };
+    const resultTable = [...document.querySelectorAll("table")].find(table => readResults(table));
+    return resultTable ? { table: resultTable, questions: false } : null;
+  }
+
+  function ensureToolbar(table) {
+    const host = table.closest(".table-responsive") || table;
+    const prev = host.previousElementSibling;
+    if (prev?.id === "studylog-quiz-export-toolbar") return prev;
+    document.getElementById("studylog-quiz-export-toolbar")?.remove();
+    const toolbar = document.createElement("div");
+    toolbar.id = "studylog-quiz-export-toolbar";
+    // 横スクロール領域の外に置き、見出しの高さや列幅を変えずに表の直上へ揃える。
+    host.before(toolbar);
+    return toolbar;
+  }
+
+  function pruneToolbar(toolbar) {
+    if (toolbar?.isConnected && !toolbar.children.length) toolbar.remove();
+  }
+
   function clear() {
     if (!active) return;
     active.dialog?.remove();
-    active.toolbar.remove();
+    active.button?.remove();
+    pruneToolbar(active.toolbar);
     active = null;
   }
 
   function install() {
-    if (active?.table.isConnected && active.button.isConnected) return;
-    clear();
-    const questionForm = document.querySelector("#form-answers");
-    const questionData = questionForm && readQuestions(questionForm);
-    const table = questionData ? questionForm : [...document.querySelectorAll("table")].find(table => readResults(table));
-    if (table) {
-      const toolbar = document.createElement("div");
-      toolbar.id = "studylog-quiz-export-toolbar";
-      const button = document.createElement("button");
-      button.id = "studylog-quiz-export-button";
-      button.type = "button";
-      button.textContent = "CSV・Excel保存";
-      button.setAttribute("aria-haspopup", "dialog");
-      button.addEventListener("click", () => openExport(table, button, Boolean(questionData)));
-      toolbar.append(button);
-      // 横スクロール領域の外に置き、見出しの高さや列幅を変えずに表の直上へ揃える。
-      (table.closest(".table-responsive") || table).before(toolbar);
-      active = { button, toolbar, table, dialog: null };
+    const target = findQuizTarget();
+    if (!target) {
+      clear();
+      return;
     }
+    const toolbar = ensureToolbar(target.table);
+    if (active?.table === target.table && active.button.isConnected && active.toolbar === toolbar) return;
+    clear();
+    const button = document.createElement("button");
+    button.id = "studylog-quiz-export-button";
+    button.type = "button";
+    button.textContent = "CSV・Excel保存";
+    button.setAttribute("aria-haspopup", "dialog");
+    button.addEventListener("click", () => openExport(target.table, button, target.questions));
+    toolbar.append(button);
+    active = { button, toolbar, table: target.table, dialog: null };
   }
 
-  globalThis.StudylogQuizExport = { install, clear };
+  globalThis.StudylogQuizExport = {
+    install,
+    clear,
+    findQuizTarget,
+    ensureToolbar,
+    pruneToolbar,
+    cleanQuestionText,
+    currentQuestionPage,
+    questionPages,
+    fetchQuestionDocument
+  };
 })();

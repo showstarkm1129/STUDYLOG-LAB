@@ -22,7 +22,7 @@ npm install -g --install-links github:showstarkm1129/STUDYLOG-LAB && studylog-la
 
 `studylog-lab setup` は次の順に進みます。
 
-1. **書き出し先のフォルダー**：「保存の設定」で指定したフォルダーの場所を入れる（ドラッグ＆ドロップ可）。2回目からは前回の場所を使うか聞く。まだ書き出しが無ければ、できるまで待つ（Enter で待たずに進む）。
+1. **AIが読みに行くフォルダー**：拡張機能の「保存の設定」で指定したフォルダーの場所を入れる（ドラッグ＆ドロップ可）。拡張機能からはフォルダーの場所を自動で伝えられないため、ここでAI側に教えます。2回目からは前回の場所を使うか聞く。まだ書き出しが無ければ、できるまで待つ（Enter で待たずに進む）。
 2. **連携するAI**：Claude Code・Codex CLI・Antigravity CLI・Gemini CLI のうち、入っているものが「見つかりました」と出る。番号で選ぶと、そのAI自身の登録コマンド（例: `claude mcp add --scope user …`）を実行する。同じ名前の古い登録は置き換える。0 なら登録しない。
 3. **確認**：書き出しを読めるかを確かめ、課題の件数と最後に取得した日時を出す。
 
@@ -51,7 +51,7 @@ npm uninstall -g studylog-lab
 | `studylog-lab` / `studylog-lab json` | 書き出したJSONをそのまま出す |
 | `studylog-lab index` | 目次（インデックス）と読み方の注意だけを出す |
 | `studylog-lab path` | 読んでいるファイルの場所を出す |
-| `studylog-lab setup` | 対話で、書き出し先の記録とAIへの登録を行う |
+| `studylog-lab setup` | 対話で、読み取るフォルダーの記録とAIへの登録を行う |
 | `studylog-lab mcp` | 読み取り専用の MCP サーバー（stdio） |
 
 MCP の道具は2つです。

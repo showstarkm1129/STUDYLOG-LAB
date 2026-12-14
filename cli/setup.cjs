@@ -1,6 +1,6 @@
 "use strict";
 
-// studylog-lab setup：対話で、書き出し先の記録 → 書き出しを待つ → 連携するAIを選んで登録 → 読めるかの確認、までを行う。
+// studylog-lab setup：対話で、読み取るフォルダーの記録 → 書き出しを待つ → 連携するAIを選んで登録 → 読めるかの確認、までを行う。
 // AIへの登録は、利用者が選んだAIだけ、そのAI自身の登録コマンド（例: claude mcp add）で行う。AIの設定ファイルを直接書き換えない。
 // 対話しない使い方: studylog-lab setup --folder <フォルダー> --ai claude,codex --no-wait
 
@@ -125,9 +125,9 @@ async function setup(argv, io) {
     say("STUDYLOG-LAB を AI と連携します。");
     say("");
 
-    // 1. 書き出し先のフォルダー
-    say("[1/3] 書き出し先のフォルダー");
-    say("  拡張機能のダッシュボード（設定 → 保存の設定）で指定したフォルダーです。");
+    // 1. AIが読みに行くフォルダー
+    say("[1/3] AIが読みに行くフォルダー");
+    say("  拡張機能のダッシュボード（設定 → 保存の設定）で指定したフォルダーを教えてください。");
     let file = null;
     const recorded = cli.readConfig().file;
     if (options.folder) file = cli.recordTarget(cleanPathInput(options.folder));

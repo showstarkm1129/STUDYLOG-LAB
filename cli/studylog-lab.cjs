@@ -3,7 +3,7 @@
 
 // STUDYLOG-LAB の Agent向けの書き出し（studylog-lab-agent-data.json）を読むだけのコマンド。
 // 拡張機能・スタログには何も送らず、書き出しも書き換えない。setup は自分の設定ファイルを書き、選ばれたAIの登録コマンドを実行する。
-//   studylog-lab setup                          対話で、書き出し先の記録とAIへの登録を行う（cli/setup.cjs）
+//   studylog-lab setup                          対話で、読み取るフォルダーの記録とAIへの登録を行う（cli/setup.cjs）
 //   studylog-lab [json]                         書き出したJSONをそのまま出す
 //   studylog-lab index                          インデックスと読み方の注意だけを出す
 //   studylog-lab path                           読んでいるファイルの場所を出す
@@ -32,7 +32,7 @@ function readConfig() {
 // 読むファイル。環境変数 STUDYLOG_LAB_FILE があればそれを使う。
 function dataFile() {
   const file = process.env.STUDYLOG_LAB_FILE || readConfig().file;
-  if (!file) throw new UserError("書き出し先が未設定です。`studylog-lab setup <フォルダー>` で、拡張機能の「保存先を指定」のフォルダーを記録してください。");
+  if (!file) throw new UserError("読み取るフォルダーが未設定です。`studylog-lab setup` で、拡張機能の「保存の設定」で指定したフォルダーを教えてください。");
   return file;
 }
 
@@ -40,7 +40,7 @@ function load() {
   const file = dataFile();
   let text;
   try { text = fs.readFileSync(file, "utf8"); }
-  catch { throw new UserError(`${file} が見つかりません。拡張機能の「保存先を指定」でこのフォルダーを指定・許可し、スタログを一度開いてください。`); }
+  catch { throw new UserError(`${file} が見つかりません。拡張機能の「保存の設定」でこのフォルダーを指定・許可し、スタログを一度開いてください。`); }
   let data;
   try { data = JSON.parse(text); }
   catch { throw new UserError(`${file} をJSONとして読めません。`); }
@@ -246,7 +246,7 @@ function main(argv) {
     if (["-v", "--version", "version"].includes(command)) return console.log(VERSION);
     console.log([
       "使い方:",
-      "  studylog-lab setup               対話で、書き出し先の記録とAIへの登録を行う",
+      "  studylog-lab setup               対話で、読み取るフォルダーの記録とAIへの登録を行う",
       "  studylog-lab [json]              書き出したJSONをそのまま出す",
       "  studylog-lab index               インデックスと読み方の注意だけを出す",
       "  studylog-lab path                読んでいるファイルの場所を出す",

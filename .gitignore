@@ -12,3 +12,6 @@ node_modules/
 
 # ブラウザ等が出力するログ
 *.log
+
+# スクリーンショット
+/ScreenShot/

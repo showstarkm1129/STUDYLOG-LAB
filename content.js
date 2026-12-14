@@ -2029,6 +2029,22 @@
   let quizAutoSaveQueued = false;
   let quizAutoSaveRequestId = "";
   let quizAutoSaveTimeout;
+  let quizAutoSaveEnabled = true;
+  const quizAutoSaveWaiters = [];
+
+  function resolveQuizAutoSaveWaiters(result) {
+    while (quizAutoSaveWaiters.length) quizAutoSaveWaiters.shift()(result);
+  }
+
+  function setQuizAutoSaveEnabled(enabled) {
+    quizAutoSaveEnabled = Boolean(enabled);
+    if (!quizAutoSaveEnabled) {
+      clearTimeout(quizAutoSaveTimer);
+      quizAutoSaveTimer = undefined;
+      quizAutoSaveQueued = false;
+      resolveQuizAutoSaveWaiters({ ok: false, skippedByDisabled: true });
+    }
+  }
 
   function isQuizAnswerControl(target) {
     return target instanceof HTMLElement
@@ -2038,7 +2054,7 @@
 
   function startQuizAutoSave() {
     quizAutoSaveTimer = undefined;
-    if (!isQuizScreen() || !quizAutoSaveQueued || quizAutoSaveInFlight) return;
+    if (!quizAutoSaveEnabled || !isQuizScreen() || !quizAutoSaveQueued || quizAutoSaveInFlight) return;
     quizAutoSaveQueued = false;
     quizAutoSaveInFlight = true;
     quizAutoSaveRequestId = `autosave-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -2047,16 +2063,57 @@
     quizAutoSaveTimeout = window.setTimeout(() => {
       quizAutoSaveInFlight = false;
       quizAutoSaveRequestId = "";
-      if (quizAutoSaveQueued) scheduleQuizAutoSave(250);
+      if (quizAutoSaveQueued) scheduleQuizAutoSave(quizAutoSaveWaiters.length ? 20 : 250);
+      else resolveQuizAutoSaveWaiters({ ok: false, error: "保存要求がタイムアウトしました。" });
     }, 12000);
   }
 
   function scheduleQuizAutoSave(delay = 800) {
-    if (!isQuizScreen()) return;
+    if (!quizAutoSaveEnabled || !isQuizScreen()) return;
     quizAutoSaveQueued = true;
     clearTimeout(quizAutoSaveTimer);
     quizAutoSaveTimer = window.setTimeout(startQuizAutoSave, delay);
   }
+
+  function waitForPageHook(timeoutMs = 5000) {
+    if (document.documentElement?.dataset.studylogBridgeHookReady === "1") return Promise.resolve(true);
+    return new Promise((resolve) => {
+      const done = (ready) => {
+        window.clearTimeout(timer);
+        window.removeEventListener("studylog-bridge:page-hook-ready", onReady);
+        resolve(ready);
+      };
+      const onReady = () => done(true);
+      const timer = window.setTimeout(() => done(document.documentElement?.dataset.studylogBridgeHookReady === "1"), timeoutMs);
+      window.addEventListener("studylog-bridge:page-hook-ready", onReady, { once: true });
+    });
+  }
+
+  async function saveQuizNow() {
+    if (!isQuizScreen()) return { ok: false, error: "クイズ画面ではありません。" };
+    if (!quizAutoSaveEnabled) return { ok: false, skippedByDisabled: true };
+    const form = [...document.forms].find((candidate) =>
+      candidate.querySelector('[name="quiz_id"]')
+      && candidate.querySelector('[name="content_id"]')
+      && candidate.querySelector('[name="page_number"]')
+      && candidate.querySelector('[name^="question_ids["]'));
+    if (!form) return { ok: false, skippedByNoForm: true };
+    if (form.querySelector('input[type="file"]')) {
+      return { ok: false, skippedByFile: true };
+    }
+    const ready = await waitForPageHook();
+    if (!ready) return { ok: false, error: "保存機能の準備が完了しませんでした。" };
+    if (!quizAutoSaveEnabled) return { ok: false, skippedByDisabled: true };
+    return new Promise((resolve) => {
+      quizAutoSaveWaiters.push(resolve);
+      quizAutoSaveQueued = true;
+      clearTimeout(quizAutoSaveTimer);
+      quizAutoSaveTimer = undefined;
+      if (!quizAutoSaveInFlight) startQuizAutoSave();
+    });
+  }
+
+  globalThis.StudylogQuizAutoSave = { saveNow: saveQuizNow, setEnabled: setQuizAutoSaveEnabled, isEnabled: () => quizAutoSaveEnabled };
 
   function persistQuizTrace() {
     try {
@@ -2809,7 +2866,13 @@
         status: event.detail?.status,
         control: event.detail?.pageNumber ? `page=${event.detail.pageNumber}` : undefined
       });
-      if (quizAutoSaveQueued) scheduleQuizAutoSave(250);
+      if (quizAutoSaveQueued) scheduleQuizAutoSave(quizAutoSaveWaiters.length ? 20 : 250);
+      else resolveQuizAutoSaveWaiters({
+        ok: Boolean(event.detail?.ok),
+        status: event.detail?.status,
+        pageNumber: event.detail?.pageNumber,
+        error: event.detail?.error
+      });
       return;
     }
     const root = document.getElementById(QUIZ_INSPECTOR_ROOT_ID);
@@ -2867,7 +2930,12 @@
       lastQuizMode = quiz;
     }
     if (quiz) {
-      globalThis.StudylogQuizExport?.install();
+      if (globalThis.StudylogQuizSettings) globalThis.StudylogQuizSettings.sync(true);
+      else {
+        globalThis.StudylogQuizExport?.install();
+        globalThis.StudylogQuizImport?.install();
+        globalThis.StudylogQuizReview?.sync?.();
+      }
       globalThis.StudylogBulkDownload?.clear();
       if (quickMemoEditor) {
         saveQuickMemo(quickMemoEditor);
@@ -2882,8 +2950,14 @@
       return;
     }
 
-    globalThis.StudylogQuizExport?.clear();
+    if (globalThis.StudylogQuizSettings) globalThis.StudylogQuizSettings.sync(false);
+    else {
+      globalThis.StudylogQuizExport?.clear();
+      globalThis.StudylogQuizImport?.clear();
+      globalThis.StudylogQuizReview?.clear?.({ keepCache: false });
+    }
     clearTimeout(quizAutoSaveTimer);
+    resolveQuizAutoSaveWaiters({ ok: false, error: "クイズ画面を離れました。" });
     arrangeCourseSections();
     if (quickMemoEditor) quickMemoEditor.dialog.hidden = false;
     quizAutoSaveQueued = false;
@@ -3222,7 +3296,7 @@
           && (node.closest("table") === table || (table && node.contains(table)))));
       }
       const outsideCompanion = mutations.some((mutation) => {
-        const ownUi = `#${ROOT_ID}, #${QUIZ_INSPECTOR_ROOT_ID}, #${QUICK_MEMO_ROOT_ID}, #studylog-course-room-banner, #${COURSE_SIDEBAR_REOPEN_ID}, .studylog-course-sidebar-toggle, .studylog-course-sidebar-bar, .studylog-memo-button, .studylog-memo-day-bar, #studylog-bulk-download, .studylog-download-button, .studylog-download-day-bar`;
+        const ownUi = `#${ROOT_ID}, #${QUIZ_INSPECTOR_ROOT_ID}, #${QUICK_MEMO_ROOT_ID}, #studylog-course-room-banner, #${COURSE_SIDEBAR_REOPEN_ID}, .studylog-course-sidebar-toggle, .studylog-course-sidebar-bar, .studylog-memo-button, .studylog-memo-day-bar, #studylog-bulk-download, .studylog-download-button, .studylog-download-day-bar, #studylog-quiz-export, #studylog-quiz-import, #studylog-quiz-import-banner, #studylog-quiz-settings-dialog, #studylog-quiz-settings-button, #studylog-quiz-review`;
         if (mutation.target.closest?.(ownUi)) return false;
         const changedNodes = [...mutation.addedNodes, ...mutation.removedNodes];
         return !changedNodes.length || changedNodes.some((node) => !node.matches?.(ownUi));
@@ -3316,7 +3390,12 @@
       courseSections = stored[COURSE_SECTIONS_KEY] || {};
       arrangeCourseSections();
     }).catch(() => {});
-    syncPageMode(true);
+    if (globalThis.StudylogQuizSettings) {
+      if (!isQuizScreen()) syncPageMode(true);
+      globalThis.StudylogQuizSettings.load().then(() => syncPageMode(true)).catch(() => syncPageMode(true));
+    } else {
+      syncPageMode(true);
+    }
     observeCurrentPage();
     resumePendingStatusRefresh();
     window.setTimeout(() => {

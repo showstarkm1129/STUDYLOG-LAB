@@ -398,4 +398,7 @@
       return result;
     };
   }
+
+  document.documentElement.dataset.studylogBridgeHookReady = "1";
+  window.dispatchEvent(new CustomEvent("studylog-bridge:page-hook-ready"));
 })();

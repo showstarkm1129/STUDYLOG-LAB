@@ -17,6 +17,7 @@
   const DAY = 86_400_000;
   const COURSE_COLORS = ["#3157d5", "#ef6b4d", "#23865f", "#7758c9", "#c18a18", "#cb4f82", "#2787a8"];
   const PERIOD_TIMES = StudylogAttendanceWatchRules.periodTimes;
+  const QuizSettings = globalThis.StudylogQuizSettingsRules;
   const FEATURE_HELP = Object.freeze({
     "today-brief": { name: "今日のブリーフ", description: "今日の時間割にある科目だけを対象に、未完了の数・整理率・手動完了の数をまとめます。まず今日やることの量をつかむための入口です。中サイズでは、未完了が多い科目を並べ、押すと科目の詳細が開きます。" },
     "next-course": { name: "次の科目", description: "現在時刻と収集済みの時間割から、次に始まる科目を表示します。同じ科目が連続する場合はひとまとまりとして扱い、次の別科目を案内します。中サイズでは、そのあとの授業も2件まで並べます。" },
@@ -43,6 +44,7 @@
     lastPageId: "home",
     startPageId: "home",
     showPortalScheduleMemo: false,
+    quizFeatures: { ...QuizSettings.DEFAULT_QUIZ_FEATURES },
     taskView: { groups: { ...TASK_TAB_DEFAULT_GROUPS }, orders: {}, course: "", kind: "", status: "", collapsed: {} },
     attendanceWatch: {
       enabled: false,
@@ -112,6 +114,7 @@
       ...defaultPreferences,
       ...normalized,
       showPortalScheduleMemo: normalized.showPortalScheduleMemo === true,
+      quizFeatures: QuizSettings.normalizeQuizFeatures(normalized.quizFeatures),
       manualCompleted: array(normalized.manualCompleted),
       notRequired: array(normalized.notRequired),
       notRequiredExcluded: array(normalized.notRequiredExcluded),
@@ -3123,7 +3126,7 @@
     if (!snapshotReady()) return toast("書き出すデータがありません");
     const folder = await exportFolder("json");
     if (folder === undefined) return;
-    const payload = { ...state.snapshot, studylogDashboard: { schemaVersion: 4, manualCompleted: state.prefs.manualCompleted, notRequired: state.prefs.notRequired, completionIncludedCourseIds: state.prefs.completionIncludedCourseIds, layoutSchemaVersion: state.prefs.layoutSchemaVersion, customPages: state.prefs.customPages, pageOrder: state.prefs.pageOrder, lastPageId: state.prefs.lastPageId, startPageId: state.prefs.startPageId, showPortalScheduleMemo: state.prefs.showPortalScheduleMemo } };
+    const payload = { ...state.snapshot, studylogDashboard: { schemaVersion: 4, manualCompleted: state.prefs.manualCompleted, notRequired: state.prefs.notRequired, completionIncludedCourseIds: state.prefs.completionIncludedCourseIds, layoutSchemaVersion: state.prefs.layoutSchemaVersion, customPages: state.prefs.customPages, pageOrder: state.prefs.pageOrder, lastPageId: state.prefs.lastPageId, startPageId: state.prefs.startPageId, showPortalScheduleMemo: state.prefs.showPortalScheduleMemo, quizFeatures: state.prefs.quizFeatures } };
     await writeExport("json", folder, `studylog-lab-dashboard-${isoDay(new Date())}.json`, JSON.stringify(payload, null, 2));
   }
 
@@ -3150,6 +3153,7 @@
       if (parsed.studylogDashboard?.lastPageId) state.prefs.lastPageId = String(parsed.studylogDashboard.lastPageId);
       if (parsed.studylogDashboard?.startPageId) state.prefs.startPageId = String(parsed.studylogDashboard.startPageId);
       if (typeof parsed.studylogDashboard?.showPortalScheduleMemo === "boolean") state.prefs.showPortalScheduleMemo = parsed.studylogDashboard.showPortalScheduleMemo;
+      if (parsed.studylogDashboard?.quizFeatures) state.prefs.quizFeatures = parsed.studylogDashboard.quizFeatures;
       state.prefs = normalizePreferences(state.prefs);
       if (!pageExists(state.view)) state.view = state.prefs.startPageId;
       await storageSet({ [SNAPSHOT_KEY]: parsed, [PREFS_KEY]: state.prefs, [AUTO_COLLECT_STATE_KEY]: null });
@@ -3324,6 +3328,7 @@
     state.feedbackRead = stored[StudylogReportFeedback.READ_KEY] || {};
     state.prefs = normalizePreferences(stored[PREFS_KEY] || {});
     $("#show-portal-schedule-memo").checked = state.prefs.showPortalScheduleMemo;
+    syncQuizFeatureSettingsUi();
     if (!pageExists(state.view)) state.view = state.prefs.startPageId;
   }
 
@@ -3543,6 +3548,45 @@
     if (!button || button === activeFeatureInfoButton) activeFeatureInfoButton = null;
   }
 
+  function renderQuizFeatureSettingsList() {
+    const list = $("#quiz-features-list");
+    if (!list) return;
+    list.innerHTML = QuizSettings.QUIZ_FEATURE_ITEMS.map((item) => `
+      <label class="attendance-watch-toggle">
+        <input type="checkbox" data-quiz-feature="${esc(item.id)}">
+        <span><strong>${esc(item.label)}</strong><small>${esc(item.description)}</small></span>
+      </label>`).join("");
+  }
+
+  function syncQuizFeatureSettingsUi() {
+    const features = QuizSettings.normalizeQuizFeatures(state.prefs.quizFeatures);
+    const allBox = $("#quiz-features-all");
+    if (allBox) {
+      const count = QuizSettings.enabledCount(features);
+      allBox.checked = count === QuizSettings.QUIZ_FEATURE_IDS.length;
+      allBox.indeterminate = count > 0 && count < QuizSettings.QUIZ_FEATURE_IDS.length;
+    }
+    $$("[data-quiz-feature]").forEach((input) => {
+      input.checked = Boolean(features[input.dataset.quizFeature]);
+    });
+    const hideBox = $("#quiz-features-hide-controls");
+    if (hideBox) hideBox.checked = Boolean(features.hideControls);
+  }
+
+  async function updateQuizFeaturePrefs(nextFeatures, successMessage) {
+    const previous = QuizSettings.normalizeQuizFeatures(state.prefs.quizFeatures);
+    state.prefs.quizFeatures = QuizSettings.normalizeQuizFeatures(nextFeatures);
+    syncQuizFeatureSettingsUi();
+    try {
+      await savePreferences();
+      toast(successMessage);
+    } catch {
+      state.prefs.quizFeatures = previous;
+      syncQuizFeatureSettingsUi();
+      toast("設定を保存できませんでした。もう一度お試しください。");
+    }
+  }
+
   function installEvents() {
     $("#main-nav").addEventListener("click", (event) => {
       const button = event.target.closest("[data-view]");
@@ -3574,7 +3618,38 @@
     $("#open-data-dialog").addEventListener("click", openDataDialog);
     $("#open-display-settings-dialog").addEventListener("click", () => {
       $("#show-portal-schedule-memo").checked = state.prefs.showPortalScheduleMemo;
+      syncQuizFeatureSettingsUi();
       $("#display-settings-dialog").showModal();
+    });
+    renderQuizFeatureSettingsList();
+    $("#quiz-features-all").addEventListener("change", (event) => {
+      const checked = event.currentTarget.checked;
+      updateQuizFeaturePrefs(
+        QuizSettings.setAllFeatures(state.prefs.quizFeatures, checked),
+        checked ? "クイズ画面の拡張機能をすべて有効にしました" : "クイズ画面の拡張機能をすべて無効にしました"
+      );
+    });
+    $("#quiz-features-list").addEventListener("change", (event) => {
+      const input = event.target.closest("[data-quiz-feature]");
+      if (!input) return;
+      const item = QuizSettings.QUIZ_FEATURE_ITEMS.find((entry) => entry.id === input.dataset.quizFeature);
+      updateQuizFeaturePrefs(
+        { ...state.prefs.quizFeatures, [input.dataset.quizFeature]: input.checked },
+        `${item?.label || "機能"}を${input.checked ? "有効" : "無効"}にしました`
+      );
+    });
+    $("#quiz-features-hide-controls").addEventListener("change", (event) => {
+      const hidden = event.currentTarget.checked;
+      updateQuizFeaturePrefs(
+        { ...state.prefs.quizFeatures, hideControls: hidden },
+        hidden ? "クイズ画面の「表示設定」ボタンを隠しました" : "クイズ画面の「表示設定」ボタンを表示しました"
+      );
+    });
+    $("#quiz-features-exam-off").addEventListener("click", () => {
+      updateQuizFeaturePrefs(
+        QuizSettings.examDisableAll(),
+        "クイズ画面の拡張機能をすべて無効にし、画面上のボタンも隠しました"
+      );
     });
     $("#show-portal-schedule-memo").addEventListener("change", async (event) => {
       const toggle = event.currentTarget;
@@ -4019,6 +4094,7 @@
         state.prefs = normalizePreferences(changes[PREFS_KEY].newValue || {});
         dismissedElsewhere = state.prefs.notRequired.some((key) => !before.has(key));
         $("#show-portal-schedule-memo").checked = state.prefs.showPortalScheduleMemo;
+        syncQuizFeatureSettingsUi();
         if (!pageExists(state.view)) state.view = state.prefs.startPageId;
         changed = true;
       }
@@ -4050,6 +4126,7 @@
     if (pageExists(requestedView)) state.view = requestedView;
     $("#data-quality-help").innerHTML = featureInfo("data-quality");
     installEvents();
+    syncQuizFeatureSettingsUi();
     installStorageSync();
     try {
       installNotices();

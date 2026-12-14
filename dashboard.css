@@ -997,6 +997,14 @@ kbd { background: var(--surface-strong); border: 1px solid var(--line); border-r
 .attendance-watch-toggle span { display: flex; flex-direction: column; gap: 3px; }
 .attendance-watch-toggle strong { font-size: 13px; }
 .attendance-watch-toggle small { color: var(--muted); font-size: 11px; line-height: 1.6; }
+.display-settings-divider { border: 0; border-top: 1px solid var(--line); margin: 16px 0 14px; }
+.display-settings-section h3 { font-size: 14px; margin: 0; }
+.display-settings-head { align-items: center; display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; margin-bottom: 10px; }
+.display-settings-head-actions { align-items: center; display: flex; flex-wrap: wrap; gap: 8px; }
+.display-settings-all-check { align-items: center; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; display: inline-flex; font-size: 12px; font-weight: 600; gap: 6px; padding: 5px 10px; }
+.display-settings-all-check:hover { background: var(--surface-soft); }
+.display-settings-all-check input { margin: 0; }
+.display-settings-exam-button { font-size: 12px; padding: 5px 10px; }
 .attendance-watch-field { display: flex; flex-direction: column; gap: 5px; margin-top: 10px; }
 .attendance-watch-field span { color: var(--muted); font-size: 11px; }
 .attendance-watch-field input { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; color: inherit; font-size: 12px; padding: 9px 11px; }

@@ -165,6 +165,24 @@
           <input id="show-portal-schedule-memo" type="checkbox">
           <span><strong>スタログ標準のメモボタンを表示する</strong><small>カレンダーの日付・曜日の右にある、スタログ標準のメモボタンを表示します。</small></span>
         </label>
+        <hr class="display-settings-divider">
+        <div class="display-settings-section">
+          <div class="display-settings-head">
+            <h3>クイズ画面の機能</h3>
+            <div class="display-settings-head-actions">
+              <label class="display-settings-all-check">
+                <input id="quiz-features-all" type="checkbox">
+                <span>すべて選択</span>
+              </label>
+              <button class="secondary-button display-settings-exam-button" id="quiz-features-exam-off" type="button">すべて無効にして隠す</button>
+            </div>
+          </div>
+          <div id="quiz-features-list"></div>
+          <label class="attendance-watch-toggle">
+            <input id="quiz-features-hide-controls" type="checkbox">
+            <span><strong>クイズ画面上の「表示設定」ボタンも隠す（試験用）</strong><small>隠した状態でも、この「表示設定」画面からいつでも元に戻せます。</small></span>
+          </label>
+        </div>
       </div>
     </dialog>
 
@@ -313,6 +331,7 @@
     <script src="save-settings.js"></script>
     <script src="bulk-download.js"></script>
     <script src="rules/sheet-rules.js"></script>
+    <script src="rules/quiz-settings-rules.js"></script>
     <script src="quiz-bulk-export.js"></script>
     <script src="rules/notice-rules.js"></script>
     <script src="notices.js"></script>
