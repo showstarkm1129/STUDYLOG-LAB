@@ -155,44 +155,20 @@
     return parseDirectoriesFromDocument(document, context.classId, readAcademicYear(fallbackYear), "classPageDom");
   }
 
-  function parseLessonList(html, classId, academicYear, directories = []) {
-    const entries = [];
-    const doc = new DOMParser().parseFromString(html, "text/html");
-    [...doc.querySelectorAll("[directory_id], [data-directory-id], a[href*='/lms/class/'], tr")].forEach((element) => {
-      const route = parseClassLink(element.getAttribute?.("href"));
-      const directoryId = element.getAttribute?.("directory_id") || element.getAttribute?.("data-directory-id") || route.directoryId;
-      const lessonDate = dateFromLessonText(text(element), academicYear)
-        || dateFromLessonText(text(element.closest("tr")?.cells?.[0]), academicYear);
-      if (directoryId && lessonDate) entries.push({ classId, directoryId, lessonDate, dateSource: "getLessonList" });
-    });
-    // 実施単元がリンクではなく「単元名<br>単元名」の場合も、一覧の名前と厳密に照合する。
-    const normalizedTitle = value => String(value || "").normalize("NFKC").replace(/\s+/g, " ").trim();
-    for (const row of doc.querySelectorAll("tr")) {
-      const lessonDate = dateFromLessonText(text(row.cells[0]), academicYear);
-      if (!lessonDate || !row.cells[1]) continue;
-      const units = row.cells[1].cloneNode(true);
-      units.querySelectorAll("br").forEach(br => br.replaceWith("\n"));
-      for (const title of units.textContent.split("\n").map(normalizedTitle).filter(Boolean)) {
-        const matches = uniqueBy(directories.filter(item => item.classId === classId && normalizedTitle(item.title) === title), item => item.directoryId);
-        if (matches.length === 1) entries.push({ classId, directoryId: matches[0].directoryId, lessonDate, dateSource: "getLessonList" });
-      }
-    }
-    try {
-      const parsed = JSON.parse(html);
-      const visit = (value) => {
-        if (Array.isArray(value)) return value.forEach(visit);
-        if (!value || typeof value !== "object") return;
-        const directoryId = value.directory_id || value.directoryId;
-        const dateValue = value.lesson_date || value.lessonDate || value.date || value.start_date || value.startDate;
-        const lessonDate = dateValue ? dateFromLessonText(String(dateValue), academicYear) : undefined;
-        if (directoryId && lessonDate) entries.push({ classId, directoryId: String(directoryId), lessonDate, dateSource: "getLessonList" });
-        Object.values(value).forEach(visit);
-      };
-      visit(parsed);
-    } catch {
-      // HTML 断片の場合は上の DOM 抽出だけを使う。
-    }
-    return uniqueBy(entries, (entry) => `${entry.classId}:${entry.directoryId}`);
+  function storeLessonSchedule(snapshot, academicYear, classId, schedule) {
+    if (!snapshot || !schedule || !classId) return;
+    snapshot.lessonSchedules = {
+      ...(snapshot.lessonSchedules && typeof snapshot.lessonSchedules === "object" ? snapshot.lessonSchedules : {}),
+      [StudylogDateRules.scheduleKey(academicYear, classId)]: schedule
+    };
+  }
+
+  function mergeScheduleAnchors(existing, incoming, now = new Date()) {
+    const yearStart = `${StudylogAutoSyncRules.currentAcademicYear(now.getTime())}-04-01`;
+    const valid = [...array(existing), ...array(incoming)].filter((anchor) => anchor
+      && StudylogDateRules.validIsoDate(anchor.date) && anchor.date >= yearStart
+      && /^\d+$/.test(String(anchor.classId || "")) && /^\d+$/.test(String(anchor.directoryId || "")));
+    return uniqueBy(valid, (anchor) => `${anchor.date}:${anchor.period || ""}:${anchor.classId}:${anchor.directoryId}`);
   }
 
   function classifyLearningItem(value, href = "") {
@@ -541,12 +517,12 @@
       for (const [index, course] of courses.entries()) {
         onProgress(`${index + 1}/${courses.length}科目を取得中… ${course.name}`);
         try {
-          const directories = await fetchCourseDirectories(course.classId, course.academicYear);
-          const lessonDates = await fetchLessonDates(course.classId, course.academicYear, undefined, directories).catch(() => { failed += 1; return []; });
-          const incoming = mergeBy(directories, lessonDates, (item) => `${item.classId}:${item.directoryId}`)
-            .map((item) => ({ ...item, academicYear: course.academicYear }));
+          const pair = await fetchCourseLessonsPair(course.classId, course.academicYear);
+          if (pair.scheduleError) failed += 1;
+          const incoming = pair.directories.map((item) => ({ ...item, academicYear: course.academicYear }));
           const latest = await readSnapshot();
           latest.directories = mergeBy(latest.directories, incoming, (item) => `${item.academicYear}:${item.classId}:${item.directoryId}`);
+          if (pair.schedule) storeLessonSchedule(latest, course.academicYear, course.classId, pair.schedule);
           await saveSnapshot(latest);
         } catch { failed += 1; }
       }
@@ -579,9 +555,17 @@
     return unwrapAjaxHtml(await response.text());
   }
 
-  async function fetchLessonDates(classId, academicYear, signal, directories) {
+  async function fetchLessonSchedule(classId, academicYear, signal) {
     const html = await fetchText(`/portal/lmsinc/getLessonList.php?classId=${encodeURIComponent(classId)}`, signal);
-    return parseLessonList(unwrapAjaxHtml(html), classId, academicYear, directories);
+    return {
+      ...StudylogDateRules.parseLessonSchedule(unwrapAjaxHtml(html), classId, academicYear),
+      updatedAt: new Date().toISOString()
+    };
+  }
+
+  async function fetchLessonDates(classId, academicYear, signal, directories) {
+    const schedule = await fetchLessonSchedule(classId, academicYear, signal);
+    return StudylogDateRules.explicitLessonListDates(schedule, classId, directories);
   }
 
   async function fetchCourseDirectories(classId, academicYear, signal) {
@@ -596,20 +580,36 @@
     return parseDirectoriesFromDocument(doc, classId, academicYear, "courseTopHtml");
   }
 
+  // 1科目分のフォルダ一覧と授業回一覧を並行して読む。
+  async function fetchCourseLessonsPair(classId, academicYear, signal) {
+    const [dirOutcome, scheduleOutcome] = await Promise.allSettled([
+      fetchCourseDirectories(classId, academicYear, signal),
+      fetchLessonSchedule(classId, academicYear, signal)
+    ]);
+    if (dirOutcome.status === "rejected") throw dirOutcome.reason;
+    const directories = dirOutcome.value;
+    const schedule = scheduleOutcome.status === "fulfilled" ? scheduleOutcome.value : null;
+    const lessonDates = schedule ? StudylogDateRules.explicitLessonListDates(schedule, classId, directories) : [];
+    return {
+      directories: mergeBy(directories, lessonDates, (entry) => `${entry.classId}:${entry.directoryId}`),
+      schedule,
+      scheduleError: scheduleOutcome.status === "rejected" ? scheduleOutcome.reason : null
+    };
+  }
+
   async function fetchAllCourseDirectories(classIds, academicYear) {
     const entries = [];
+    const schedules = [];
     const succeededClassIds = [];
     const failedClassIds = [];
     const lessonDateFailedClassIds = [];
-    // 順番に読み取る。複数タブを開いたり並列アクセスしたりしない。
+    // 科目ごとに順番に読み取る。複数科目への一斉アクセスはしない。
     for (const classId of classIds) {
       try {
-        const directories = await fetchCourseDirectories(classId, academicYear);
-        const lessonDates = await fetchLessonDates(classId, academicYear, undefined, directories).catch(() => {
-          lessonDateFailedClassIds.push(classId);
-          return [];
-        });
-        entries.push(...mergeBy(directories, lessonDates, (entry) => `${entry.classId}:${entry.directoryId}`));
+        const pair = await fetchCourseLessonsPair(classId, academicYear);
+        if (pair.scheduleError) lessonDateFailedClassIds.push(classId);
+        if (pair.schedule) schedules.push({ classId, schedule: pair.schedule });
+        entries.push(...pair.directories);
         succeededClassIds.push(classId);
       } catch {
         // 個別科目の失敗では、他科目の収集を止めない。保存済みの授業回はそのまま残る。
@@ -618,6 +618,7 @@
     }
     return {
       entries: uniqueBy(entries, (entry) => `${entry.classId}:${entry.directoryId}`),
+      schedules,
       succeededClassIds,
       failedClassIds,
       lessonDateFailedClassIds
@@ -649,7 +650,7 @@
     // 旧版の説明本文つきエントリは、読み出し時点で端末内保存からも除去する。
     const oldItems = snapshot.directoryItems || [];
     const safeItems = oldItems.filter((item) => item.source !== "classPageDom");
-    const datesChanged = StudylogDateRules.sanitizeSnapshot(snapshot);
+    const datesChanged = StudylogDateRules.reconcileSnapshot(snapshot);
     if (safeItems.length !== oldItems.length || datesChanged) {
       snapshot.directoryItems = safeItems;
       await chrome.storage.local.set({ [STORAGE_KEY]: snapshot });
@@ -658,7 +659,7 @@
   }
 
   async function saveSnapshot(snapshot) {
-    StudylogDateRules.sanitizeSnapshot(snapshot);
+    StudylogDateRules.reconcileSnapshot(snapshot);
     await chrome.storage.local.set({ [STORAGE_KEY]: snapshot });
     startAttendanceWatchFromTop();
   }
@@ -782,6 +783,8 @@
     const directoryResult = await fetchAllCourseDirectories(classIds, academicYear);
     // 授業回は追加・更新のみ。取得に失敗した科目や、今回日付が取れなかった回の保存済み日付は残す。
     snapshot.directories = mergeBy(array(snapshot.directories), directoryResult.entries.map((item) => ({ ...item, academicYear })), (item) => `${item.academicYear}:${item.classId}:${item.directoryId}`);
+    for (const { classId, schedule } of directoryResult.schedules) storeLessonSchedule(snapshot, academicYear, classId, schedule);
+    StudylogDateRules.reconcileSnapshot(snapshot);
     snapshot.lessonListCollectedAt = collectedAt;
     snapshot.collectedClassCount = classIds.length;
     snapshot.lastCollectReport = {
@@ -960,18 +963,9 @@
     return slots.filter((slot, index) => index === 0 || String(slot.classId) !== String(slots[index - 1].classId) || Number(slot.period) !== Number(slots[index - 1].period) + 1);
   }
 
-  // 指定日の授業回フォルダ。保存済みの授業日から1つに決まらない場合は推測しない。
-  function lessonDirectoryForDate(snapshot, classId, date) {
-    if (!/^\d+$/.test(String(classId || "")) || !StudylogDateRules.validIsoDate(date)) return null;
-    const academicYear = Number(snapshot.academicYear || StudylogAutoSyncRules.currentAcademicYear());
-    const matches = array(snapshot.directories).filter((directory) => String(directory.classId) === String(classId)
-      && /^\d+$/.test(String(directory.directoryId || ""))
-      && (StudylogDateRules.validIsoDate(directory.lessonDate) ? directory.lessonDate
-        : dateFromLessonText(directory.title, Number(directory.academicYear || academicYear))) === date);
-    const ids = new Set(matches.map((directory) => String(directory.directoryId)));
-    // 同じ日付を持つ字下げされた子フォルダより、親の授業回を開く。
-    const tops = uniqueBy(matches.filter((directory) => !ids.has(String(directory.parentDirectoryId))), (directory) => String(directory.directoryId));
-    return tops.length === 1 ? String(tops[0].directoryId) : null;
+  // 指定日の授業回フォルダ。保存済みの授業日・授業回一覧・時間割リンクから決める。
+  function lessonDirectoryForDate(snapshot, classId, date, period, options) {
+    return StudylogDateRules.resolveLessonDirectory(snapshot, classId, date, period, options)?.directoryId || null;
   }
 
   function lessonHref(classId, directoryId, date) {
@@ -984,155 +978,62 @@
       ? ` data-studylog-lesson-date="${escapeHtml(date)}" data-studylog-lesson-period="${escapeHtml(period || "")}"` : "";
   }
 
-  const normalizeTitle = (value) => String(value || "").normalize("NFKC").replace(/\s+/g, " ").trim();
-
-  // 授業回一覧の行。実施日・時限の範囲・実施単元名（改行区切り）を読む。
-  function parseLessonRows(html, academicYear) {
-    const doc = new DOMParser().parseFromString(html, "text/html");
-    return [...doc.querySelectorAll("tr")].map((row) => {
-      const label = text(row.cells[0]);
-      const date = label && dateFromLessonText(label, academicYear);
-      if (!date || !row.cells[1]) return null;
-      const range = label.normalize("NFKC").match(/([1-7])\s*[~〜-]\s*([1-7])\s*限|([1-7])\s*限/);
-      const units = row.cells[1].cloneNode(true);
-      units.querySelectorAll("br").forEach((br) => br.replaceWith("\n"));
-      return {
-        date,
-        start: Number(range?.[1] || range?.[3]) || undefined,
-        end: Number(range?.[2] || range?.[3]) || undefined,
-        units: units.textContent.split("\n").map(normalizeTitle).filter(Boolean)
-      };
-    }).filter(Boolean);
-  }
-
-  // フォルダ名の先頭の回数番号（「第6回」「07 」「11_」「#6」）。日付（「11月16日」「11/17」）は番号にしない。
-  function lessonNumber(directory) {
-    const match = normalizeTitle(directory?.title).match(/^(?:第\s*(\d{1,3})\s*回|#?\s*(\d{1,3})(?=[\s_.:：、()（）-]|$))/);
-    return match ? Number(match[1] || match[2]) : null;
-  }
-
-  // 授業回として数えないフォルダ（教員用・HR・補習・連絡など）。
-  const NON_LESSON_DIRECTORY = /教員用|補習|HR|伝達|お知らせ|連絡/i;
-
-  // 時間割カレンダー（getScheduleCalendar.php）の応答から、日付とフォルダIDの組を読む。列 i は開始日 + i 日。
-  function parseScheduleAnchors(html, startDate, classId) {
-    const doc = new DOMParser().parseFromString(html, "text/html");
-    const table = doc.querySelector(".top-timetable-table-td")?.closest("table");
-    if (!table) return [];
-    return [...table.rows].flatMap((row, rowIndex) => [...row.cells].map((cell, columnIndex) => {
-      const route = parseClassLink(cell.querySelector('a[href*="/lms/class/"]')?.getAttribute("href"));
-      if (String(route.classId) !== String(classId) || !route.directoryId) return null;
-      return { date: StudylogDateRules.addDays(startDate, columnIndex), period: rowIndex + 1, directoryId: route.directoryId, source: "scheduleCalendar" };
-    }).filter((anchor) => anchor?.date));
-  }
-
-  // 保存済みの情報から、日付とフォルダIDが確実に分かる組（時間割のリンク・課題の実施日）を集める。
-  function savedLessonAnchors(snapshot, classId, academicYear) {
-    const slots = array(snapshot.timetableSlots).filter((slot) => String(slot.classId) === String(classId)
-      && /^\d+$/.test(String(slot.directoryId || "")) && StudylogDateRules.validIsoDate(slot.date))
-      .map((slot) => ({ date: slot.date, period: Number(slot.period) || undefined, directoryId: String(slot.directoryId), source: "timetable" }));
-    const reports = array(snapshot.reports).filter((report) => String(report.classId) === String(classId)
-      && /^\d+$/.test(String(report.directoryId || "")) && report.scheduledAt)
-      .map((report) => ({ date: dateFromLessonText(report.scheduledAt, academicYear), directoryId: String(report.directoryId), source: "reportDate" }))
-      .filter((anchor) => anchor.date);
-    return [...slots, ...reports];
-  }
-
-  // 授業回一覧と授業フォルダ一覧（表示順）から、指定日の授業回フォルダを決める。次の順に試す。
-  // 1. 時間割のリンク・課題の実施日で、その日のフォルダIDが分かっている
-  // 2. その日の実施単元名と同じ名前のフォルダ
-  // 3. フォルダ名に同じ日付があるフォルダ
-  // 4. フォルダ名に日付を使わない科目で実施単元が未登録の回は、最後に分かっている回（起点）から回数を進める。
-  //    フォルダ名に回数番号があれば番号で、なければ授業以外のフォルダを除いた並び順で決める。
-  function lessonDirectoryFromLists(rows, directories, date, period, academicYear, anchors = []) {
-    const rowsFor = (day, slotPeriod) => {
-      let matches = rows.map((item, index) => ({ item, index })).filter(({ item }) => item.date === day);
-      if (matches.length > 1 && slotPeriod) matches = matches.filter(({ item }) => item.start <= slotPeriod && slotPeriod <= item.end);
-      return matches.length === 1 ? matches[0] : null;
-    };
-    const { item: row, index } = rowsFor(date, period) || {};
-    const byId = new Map(directories.map((directory) => [String(directory.directoryId), directory]));
-    const exactFor = (items) => uniqueBy(items.map((anchor) => byId.get(String(anchor.directoryId))).filter(Boolean), (directory) => String(directory.directoryId));
-    const sameDay = anchors.filter((anchor) => anchor.date === date);
-    let exact = exactFor(sameDay);
-    // 同じ日に別の回がある場合だけ、時限で絞る。
-    if (exact.length > 1 && period) exact = exactFor(sameDay.filter((anchor) => !anchor.period || anchor.period === period || (row && row.start <= anchor.period && anchor.period <= row.end)));
-    if (exact.length === 1) return { directory: exact[0], method: "anchor" };
-    const directoryFor = (title) => {
-      const matches = uniqueBy(directories.filter((directory) => normalizeTitle(directory.title) === title), (directory) => String(directory.directoryId));
-      return matches.length === 1 ? matches[0] : null;
-    };
-    const unitMatch = row?.units.map(directoryFor).find(Boolean);
-    if (unitMatch) return { directory: unitMatch, method: "unit" };
-    const titleDate = (directory) => dateFromLessonText(directory.title, academicYear);
-    const dated = directories.filter((directory) => titleDate(directory) === date);
-    const datedIds = new Set(dated.map((directory) => String(directory.directoryId)));
-    const tops = uniqueBy(dated.filter((directory) => !datedIds.has(String(directory.parentDirectoryId))), (directory) => String(directory.directoryId));
-    if (tops.length === 1) return { directory: tops[0], method: "titleDate" };
-    // フォルダ名に日付を使う科目かどうか。番号などを1件だけ日付と読んでも、回数・並び順の判定を止めない。
-    if (tops.length || !row || row.units.length || directories.filter(titleDate).length >= 2) return null;
-
-    // 起点: 授業回一覧の行番号ごとに、その回の最初のフォルダと（分かれば）1回あたりのフォルダ数。
-    const known = new Map();
-    rows.forEach((item, rowIndex) => {
-      if (rowIndex >= index || !item.units.length) return;
-      const found = item.units.map(directoryFor);
-      if (found.every(Boolean)) known.set(rowIndex, { first: found[0], count: found.length });
-    });
-    for (const anchor of anchors) {
-      const directory = byId.get(String(anchor.directoryId));
-      const anchorRow = directory && rowsFor(anchor.date, anchor.period);
-      if (anchorRow && anchorRow.index < index && !known.has(anchorRow.index)) known.set(anchorRow.index, { first: directory, count: null });
-    }
-    const ordered = [...known].sort((a, b) => a[0] - b[0]);
-    if (!ordered.length) return null;
-    const [anchorIndex, anchor] = ordered.at(-1);
-    const sameParent = (directory) => String(directory.parentDirectoryId || "") === String(anchor.first.parentDirectoryId || "");
-    // 1回あたりのフォルダ数: 起点の実施単元数 → 直近の実施単元数 → 番号付きの起点2つの差 → 1
-    const numbered = ordered.filter(([, item]) => lessonNumber(item.first) !== null && sameParent(item.first)).slice(-2);
-    const fromNumbers = numbered.length === 2
-      && (lessonNumber(numbered[1][1].first) - lessonNumber(numbered[0][1].first)) / (numbered[1][0] - numbered[0][0]);
-    const step = anchor.count || ordered.map(([, item]) => item.count).filter(Boolean).at(-1)
-      || (Number.isInteger(fromNumbers) && fromNumbers > 0 ? fromNumbers : 1);
-    const lessons = index - anchorIndex;
-    const siblings = directories.filter(sameParent);
-    const anchorNumber = lessonNumber(anchor.first);
-    if (anchorNumber !== null) {
-      const wanted = anchorNumber + lessons * step;
-      const matches = siblings.filter((directory) => lessonNumber(directory) === wanted);
-      return matches.length === 1 ? { directory: matches[0], method: "number" } : null;
-    }
-    const lessonSiblings = siblings.filter((directory) => directory === anchor.first || !NON_LESSON_DIRECTORY.test(normalizeTitle(directory.title)));
-    const position = lessonSiblings.indexOf(anchor.first) + lessons * step;
-    return lessonSiblings[position] ? { directory: lessonSiblings[position], method: "order" } : null;
-  }
-
-  // 押した時点の授業回一覧・フォルダ一覧から移動先を決める。読めない場合は保存済みの授業日を使う。
-  // 実施単元・フォルダ名で決まらない場合だけ、時間割カレンダーの前日までの7日分（先週の同じ授業）を読んで起点を増やす。
+  // 保存済みで確定している授業回は通信せずに即移動する。
+  // 未取得・推定のみの回は授業回一覧とフォルダ一覧（必要なら前週の時間割）を並行取得し、結果を保存して次回以降も使い回す。
   async function resolveLessonHref(classId, date, period) {
     if (!/^\d+$/.test(String(classId || "")) || !StudylogDateRules.validIsoDate(date)) return null;
     const snapshot = await readSnapshot().catch(() => ({}));
-    const academicYear = Number(snapshot.academicYear || readAcademicYear());
+    const course = array(snapshot.courses).find((item) => String(item.classId) === String(classId));
+    const academicYear = yearOf(course, Number(snapshot.academicYear || readAcademicYear()));
     const slotPeriod = Number(period) || undefined;
-    let directoryId = null;
-    try {
-      const signal = AbortSignal.timeout(8000);
-      const lessonHtml = unwrapAjaxHtml(await fetchText(`/portal/lmsinc/getLessonList.php?classId=${encodeURIComponent(classId)}`, signal));
-      const directories = await fetchCourseDirectories(classId, academicYear, signal);
-      const rows = parseLessonRows(lessonHtml, academicYear);
-      const anchors = savedLessonAnchors(snapshot, classId, academicYear);
-      let result = lessonDirectoryFromLists(rows, directories, date, slotPeriod, academicYear, anchors);
-      if (!result || ["number", "order"].includes(result.method)) {
-        const startDate = StudylogDateRules.addDays(date, -7);
-        const scheduleHtml = await fetchText(`/portal/lmsinc/getScheduleCalendar.php?startDate=${encodeURIComponent(startDate)}`, signal).catch(() => "");
-        const scheduleAnchors = parseScheduleAnchors(scheduleHtml, startDate, classId);
-        if (scheduleAnchors.length) result = lessonDirectoryFromLists(rows, directories, date, slotPeriod, academicYear, [...anchors, ...scheduleAnchors]) || result;
-      }
-      directoryId = result?.directory.directoryId || null;
-    } catch {
-      // 通信できない場合は保存済みの情報で判定する。
+    const hasDirectories = array(snapshot.directories).some((item) => String(item.classId) === String(classId));
+    const confirmed = StudylogDateRules.resolveLessonDirectory(snapshot, classId, date, slotPeriod, { confirmedOnly: true, academicYear });
+    if (confirmed && (confirmed.method === "anchor" || hasDirectories)) {
+      return lessonHref(classId, confirmed.directoryId, date);
     }
-    directoryId ||= lessonDirectoryForDate(snapshot, classId, date);
+
+    const startDate = StudylogDateRules.addDays(date, -7);
+    const weekChecked = Boolean(startDate && array(snapshot.scheduleAnchorWeeks).includes(startDate));
+    let local = StudylogDateRules.resolveLessonDirectory(snapshot, classId, date, slotPeriod, { academicYear });
+    const scheduleFresh = hasDirectories && StudylogDateRules.isFreshLessonSchedule(snapshot, academicYear, classId);
+
+    if (!scheduleFresh || ((!local || !local.confirmed) && !weekChecked)) {
+      try {
+        const signal = AbortSignal.timeout(8000);
+        let changed = false;
+        if (!scheduleFresh) {
+          const [dirOutcome, scheduleOutcome] = await Promise.allSettled([
+            fetchCourseDirectories(classId, academicYear, signal),
+            fetchLessonSchedule(classId, academicYear, signal)
+          ]);
+          if (dirOutcome.status === "fulfilled" && dirOutcome.value.length) {
+            snapshot.directories = mergeBy(array(snapshot.directories), dirOutcome.value.map((item) => ({ ...item, academicYear })), (item) => `${item.academicYear}:${item.classId}:${item.directoryId}`);
+            changed = true;
+          }
+          if (scheduleOutcome.status === "fulfilled") {
+            storeLessonSchedule(snapshot, academicYear, classId, scheduleOutcome.value);
+            changed = true;
+          }
+          if (changed) StudylogDateRules.reconcileSnapshot(snapshot);
+        }
+        local = StudylogDateRules.resolveLessonDirectory(snapshot, classId, date, slotPeriod, { academicYear });
+        if ((!local || !local.confirmed) && startDate && !weekChecked) {
+          const scheduleHtml = await fetchText(`/portal/lmsinc/getScheduleCalendar.php?startDate=${encodeURIComponent(startDate)}`, signal).catch(() => null);
+          if (scheduleHtml !== null) {
+            const anchors = StudylogDateRules.parseScheduleAnchors(scheduleHtml, startDate);
+            snapshot.scheduleAnchors = mergeScheduleAnchors(snapshot.scheduleAnchors, anchors);
+            snapshot.scheduleAnchorWeeks = [...new Set([...array(snapshot.scheduleAnchorWeeks), startDate])].slice(-24);
+            StudylogDateRules.reconcileSnapshot(snapshot);
+            changed = true;
+            local = StudylogDateRules.resolveLessonDirectory(snapshot, classId, date, slotPeriod, { academicYear });
+          }
+        }
+        if (changed) await saveSnapshot(snapshot).catch(() => {});
+      } catch {
+        // 通信できない場合は保存済みの情報で判定する。
+      }
+    }
+    const directoryId = local?.directoryId || lessonDirectoryForDate(snapshot, classId, date, slotPeriod);
     return directoryId ? lessonHref(classId, directoryId, date) : null;
   }
 
@@ -1168,7 +1069,7 @@
     link.setAttribute("aria-disabled", String(!target));
     if (target) {
       const directoryId = /^\d+$/.test(String(target.directoryId || "")) ? target.directoryId
-        : lessonDirectoryForDate(snapshot, target.classId, target.date);
+        : lessonDirectoryForDate(snapshot, target.classId, target.date, target.period, { confirmedOnly: true });
       link.setAttribute("href", lessonHref(target.classId, directoryId, target.date));
       link.dataset.period = String(target.period || "");
       link.title = [`${label} · ${formatContextDate(target.date)} ${target.period}限 ${name}`, lessonRoomLabel([target])].filter(Boolean).join(" · ");
@@ -2242,6 +2143,20 @@
       academicYear: currentPageAcademicYear(),
       fetchDirectories: fetchCourseDirectories,
       fetchDates: fetchLessonDates,
+      fetchCourseLessons: async (classId, academicYear, signal) => {
+        const pair = await fetchCourseLessonsPair(classId, academicYear, signal);
+        const latest = await readSnapshot().catch(() => null);
+        if (latest) {
+          latest.directories = mergeBy(array(latest.directories), pair.directories.map((item) => ({ ...item, academicYear })), (item) => `${item.academicYear}:${item.classId}:${item.directoryId}`);
+          if (pair.schedule) storeLessonSchedule(latest, academicYear, classId, pair.schedule);
+          await saveSnapshot(latest).catch(() => {});
+          return {
+            directories: array(latest.directories).filter((item) => String(item.classId) === String(classId) && (!item.academicYear || Number(item.academicYear) === Number(academicYear))),
+            scheduleError: pair.scheduleError
+          };
+        }
+        return { directories: pair.directories, scheduleError: pair.scheduleError };
+      },
       fetchMaterials: (classId, directoryId, signal) => fetchAjaxHtml("glexa_ajax_class_content_list", { class_id: classId, directory_id: directoryId, view_type: "1" }, signal),
       courseName: (classId) => courseName(snapshot, classId)
     });
@@ -2358,10 +2273,9 @@
     if (plan.directoryClassId) {
       try {
         const collectedAt = new Date().toISOString();
-        const directories = await fetchCourseDirectories(plan.directoryClassId, academicYear);
-        const lessonDates = await fetchLessonDates(plan.directoryClassId, academicYear, undefined, directories).catch(() => []);
-        const merged = mergeBy(directories, lessonDates, (entry) => `${entry.classId}:${entry.directoryId}`);
-        snapshot.directories = mergeBy(snapshot.directories, merged.map((item) => ({ ...item, academicYear })), (item) => `${item.academicYear}:${item.classId}:${item.directoryId}`);
+        const pair = await fetchCourseLessonsPair(plan.directoryClassId, academicYear);
+        snapshot.directories = mergeBy(snapshot.directories, pair.directories.map((item) => ({ ...item, academicYear })), (item) => `${item.academicYear}:${item.classId}:${item.directoryId}`);
+        if (pair.schedule) storeLessonSchedule(snapshot, academicYear, plan.directoryClassId, pair.schedule);
         yearState.directoriesByClass = { ...(yearState.directoriesByClass || {}), [plan.directoryClassId]: collectedAt };
         changes.lastDirectoryCollectedAt = collectedAt;
         changes.lastDirectoryClassId = plan.directoryClassId;
@@ -2376,6 +2290,7 @@
       snapshot.sourceOrigin = location.origin;
       snapshot.collectedAt = completedAt;
       mergeCurrentPage(snapshot);
+      StudylogDateRules.reconcileSnapshot(snapshot);
       markSnapshotFreshness(snapshot, academicYear, changes);
       state.years[academicYear] = yearState;
       state.completedAt = completedAt;

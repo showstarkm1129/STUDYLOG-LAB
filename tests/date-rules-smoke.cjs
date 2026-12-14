@@ -54,6 +54,70 @@ assert.equal(snapshot.directories[0].lessonDate, "2026-09-29");
 assert.equal(snapshot.directories[1].lessonDate, undefined);
 assert.equal(snapshot.directories[2].lessonDate, "2026-09-30");
 assert.equal(rules.sanitizeSnapshot(snapshot), false, "migration is idempotent");
+
+// 時間割リンク・課題実施日・授業回一覧・起点からの回数推定を一括で授業回データに反映する。
+const reconciled = {
+  academicYear: 2026,
+  timetableSlots: [
+    { date: "2026-10-06", period: 1, classId: "100", directoryId: "1002" },
+    { date: "2026-10-01", period: 2, classId: "200", directoryId: "2001" },
+    { date: "2026-10-08", period: 2, classId: "200", directoryId: "2001" }
+  ],
+  reports: [
+    { academicYear: 2026, classId: "300", directoryId: "3001", scheduledAt: "10/12" }
+  ],
+  lessonSchedules: {
+    "2026:100": {
+      updatedAt: "2026-10-13T00:00:00.000Z",
+      rows: [
+        { date: "2026-09-29", start: 1, end: 2, units: ["01_導入", "02_環境"] },
+        { date: "2026-10-06", start: 1, end: 2, units: [] },
+        { date: "2026-10-13", start: 1, end: 2, units: [] }
+      ],
+      directDates: []
+    },
+    "2026:300": {
+      updatedAt: "2026-10-13T00:00:00.000Z",
+      rows: [
+        { date: "2026-10-12", units: [] },
+        { date: "2026-10-19", units: [] }
+      ],
+      directDates: []
+    }
+  },
+  directories: [
+    { academicYear: 2026, classId: "100", directoryId: "1000", title: "01_導入" },
+    { academicYear: 2026, classId: "100", directoryId: "1001", title: "02_環境" },
+    { academicYear: 2026, classId: "100", directoryId: "1002", title: "03_基本" },
+    { academicYear: 2026, classId: "100", directoryId: "1003", title: "04_演習" },
+    { academicYear: 2026, classId: "100", directoryId: "1004", title: "05_応用" },
+    { academicYear: 2026, classId: "100", directoryId: "1005", title: "06_課題" },
+    { academicYear: 2026, classId: "100", directoryId: "1006", parentDirectoryId: "1004", title: "配布資料" },
+    { academicYear: 2026, classId: "200", directoryId: "2001", title: "通年演習" },
+    { academicYear: 2026, classId: "300", directoryId: "3001", title: "A" },
+    { academicYear: 2026, classId: "300", directoryId: "3009", title: "教員用" },
+    { academicYear: 2026, classId: "300", directoryId: "3002", title: "B" }
+  ]
+};
+assert.equal(rules.reconcileSnapshot(reconciled), true);
+assert.equal(rules.reconcileSnapshot(reconciled), false, "reconcileSnapshot is idempotent");
+const byId = Object.fromEntries(reconciled.directories.map((item) => [item.directoryId, item]));
+assert.deepEqual([byId["1000"].lessonDate, byId["1000"].dateSource], ["2026-09-29", "getLessonList"]);
+assert.deepEqual([byId["1002"].lessonDate, byId["1002"].dateSource], ["2026-10-06", "timetable"]);
+// 1回2フォルダの科目で、時間割リンク（10/06 → 03_基本）を起点に次の 10/13 の2フォルダも両方埋まる。
+assert.deepEqual([byId["1004"].lessonDate, byId["1004"].dateSource], ["2026-10-13", "lessonSchedule"]);
+assert.deepEqual([byId["1005"].lessonDate, byId["1005"].dateSource], ["2026-10-13", "lessonSchedule"]);
+assert.equal(rules.resolveLessonDirectory(reconciled, "100", "2026-10-13")?.directoryId, "1004", "opens the first folder of a multi-folder lesson");
+assert.equal(rules.resolveLessonDirectory(reconciled, "100", "2026-10-13", undefined, { confirmedOnly: true }), null, "sequence-inferred lessons stay marked unconfirmed");
+// 複数日にまたがる時間割リンクは1つの日付に決め打ちしない。
+assert.equal(byId["2001"].lessonDate, undefined);
+// 課題の実施日とその次の回（教員用を除く並び順）も埋まる。
+assert.deepEqual([byId["3001"].lessonDate, byId["3001"].dateSource], ["2026-10-12", "reportDate"]);
+assert.deepEqual([byId["3002"].lessonDate, byId["3002"].dateSource], ["2026-10-19", "lessonSchedule"]);
+// 子フォルダは自身の日付が無ければ親の日付を受け継ぐ。
+const dirMap = new Map(reconciled.directories.map((item) => [`${item.classId}:${item.directoryId}`, item]));
+assert.equal(rules.effectiveDirectoryDate(byId["1006"], dirMap, 2026), "2026-10-13");
+
 // 端末のタイムゾーンが日本以外でも、今日・時限・年度は日本時間で決める。
 vm.runInContext(fs.readFileSync("rules/auto-sync-rules.js", "utf8"), context);
 vm.runInContext(fs.readFileSync("rules/attendance-watch-rules.js", "utf8"), context);

@@ -453,27 +453,37 @@
           const relevant = slots.filter(item => item.classId === classId && dates.has(item.date) && !isCurrentRound(item.date));
           relevant.filter(item => item.directoryId).forEach(item => targets.push(item));
           let available = directories.filter(item => item.classId === classId);
-          // カレンダーのリンクは同日の最初の単元だけの場合がある。必ず実施単元一覧で同日の全単元を確認する。
+          // カレンダーのリンクは同日の最初の単元だけの場合がある。直近に取得済みでなければ実施単元一覧で同日の全単元を確認する。
           const needsDates = [...dates].some(date => date !== "@current" && !isCurrentRound(date));
           if (needsDates) {
             try {
               if (!state.directoryCache.has(classId)) {
-                const fetched = await helpers.fetchDirectories(classId, helpers.academicYear, signal);
-                const dated = await helpers.fetchDates(classId, helpers.academicYear, signal, fetched).catch(error => {
-                  errors.push(`${helpers.courseName(classId)}: 授業日付の取得に失敗しました。${error.message}`);
-                  return [];
-                });
-                // 日付が明示された既存情報は、日付のない見出しで消さない。
-                const merged = new Map(available.map(item => [item.directoryId, item]));
-                for (const item of [...fetched, ...dated]) merged.set(item.directoryId, { ...merged.get(item.directoryId), ...Object.fromEntries(Object.entries(item).filter(([, value]) => value !== undefined)) });
-                state.directoryCache.set(classId, [...merged.values()]);
+                if (available.length && StudylogDateRules.isFreshLessonSchedule?.(snapshot, helpers.academicYear, classId)) {
+                  state.directoryCache.set(classId, available);
+                } else if (helpers.fetchCourseLessons) {
+                  const pair = await helpers.fetchCourseLessons(classId, helpers.academicYear, signal);
+                  if (pair.scheduleError) errors.push(`${helpers.courseName(classId)}: 授業日付の取得に失敗しました。${pair.scheduleError.message}`);
+                  const merged = new Map(available.map(item => [item.directoryId, item]));
+                  for (const item of pair.directories) merged.set(item.directoryId, { ...merged.get(item.directoryId), ...Object.fromEntries(Object.entries(item).filter(([, value]) => value !== undefined)) });
+                  state.directoryCache.set(classId, [...merged.values()]);
+                } else {
+                  const fetched = await helpers.fetchDirectories(classId, helpers.academicYear, signal);
+                  const dated = await helpers.fetchDates(classId, helpers.academicYear, signal, fetched).catch(error => {
+                    errors.push(`${helpers.courseName(classId)}: 授業日付の取得に失敗しました。${error.message}`);
+                    return [];
+                  });
+                  // 日付が明示された既存情報は、日付のない見出しで消さない。
+                  const merged = new Map(available.map(item => [item.directoryId, item]));
+                  for (const item of [...fetched, ...dated]) merged.set(item.directoryId, { ...merged.get(item.directoryId), ...Object.fromEntries(Object.entries(item).filter(([, value]) => value !== undefined)) });
+                  state.directoryCache.set(classId, [...merged.values()]);
+                }
               }
               available = state.directoryCache.get(classId);
             } catch (error) { errors.push(`${helpers.courseName(classId)}: 授業一覧の取得に失敗しました。${error.message}`); }
           }
           for (const date of dates) {
             if (isCurrentRound(date)) continue;
-            const matches = available.filter(item => item.lessonDate === date);
+            const matches = available.filter(item => item.lessonDate === date && StudylogDateRules.isConfirmedDateSource(item.dateSource));
             matches.forEach(item => targets.push({ ...item, date }));
             if (date === "@current" || matches.length || relevant.some(item => item.date === date && item.directoryId)) continue;
             if (slots.some(item => item.date === date) && !relevant.some(item => item.date === date)) continue;

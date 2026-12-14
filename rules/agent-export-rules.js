@@ -174,8 +174,17 @@
       }),
       dataset("lessons", "授業回", snapPath("directories"), field("directories"), {
         collectedAt: latest([...Object.values(lessons.collectedAtByYearAndClass), field("lessonListCollectedAt")]),
-        coverage: { academicYears: yearsOf(field("directories")), ...lessons },
+        coverage: {
+          academicYears: yearsOf(field("directories")),
+          datedCount: array(field("directories")).filter((item) => item?.lessonDate).length,
+          note: "lessonDate の根拠は dateSource（getLessonList・timetable・directoryTitle・reportDate が確定、lessonSchedule が起点からの回数順推定）",
+          ...lessons
+        },
         joinKey: "academicYear + classId + directoryId"
+      }),
+      dataset("lessonSchedules", "科目ごとの実施日・実施単元の一覧", snapPath("lessonSchedules"), field("lessonSchedules"), {
+        collectedAt: latest([field("lessonListCollectedAt"), ...Object.values(isPlainObject(field("lessonSchedules")) ? field("lessonSchedules") : {}).map((item) => item?.updatedAt)]),
+        joinKey: "キー「年度:classId」"
       }),
       dataset("lessonPages", "授業回ページの本文（教材一覧・お知らせ・授業内容）", `data.${LESSON_PAGES_KEY}.pages`, lessonPages, {
         collectedAt: latest(Object.values(lessonPages || {}).map((page) => page?.capturedAt)),

@@ -85,6 +85,7 @@ const snapshot = {
     const page = await context.newPage();
     await page.clock.install({ time: new Date("2026-11-11T01:00:00Z") });
     const errors = [];
+    const apiCalls = [];
     page.on("pageerror", error => errors.push(error.message));
     await context.addInitScript(() => {
       window.chrome = {
@@ -98,10 +99,17 @@ const snapshot = {
     await context.route("http://127.0.0.1/**", async route => {
       const url = new URL(route.request().url());
       if (url.pathname === "/__fixture") return route.fulfill({ json: snapshot });
-      if (url.pathname === "/portal/lmsinc/getScheduleCalendar.php") return route.fulfill({ body: scheduleCalendars[url.searchParams.get("startDate")] || "", contentType: "text/html" });
-      if (url.pathname === "/portal/lmsinc/getLessonList.php") return route.fulfill({ body: lessonLists[url.searchParams.get("classId")] || "", contentType: "text/html" });
+      if (url.pathname === "/portal/lmsinc/getScheduleCalendar.php") {
+        apiCalls.push(`schedule:${url.searchParams.get("startDate")}`);
+        return route.fulfill({ body: scheduleCalendars[url.searchParams.get("startDate")] || "", contentType: "text/html" });
+      }
+      if (url.pathname === "/portal/lmsinc/getLessonList.php") {
+        apiCalls.push(`lessons:${url.searchParams.get("classId")}`);
+        return route.fulfill({ body: lessonLists[url.searchParams.get("classId")] || "", contentType: "text/html" });
+      }
       if (url.pathname.startsWith("/lms/") && route.request().method() === "POST") {
         const body = new URLSearchParams(route.request().postData() || "");
+        if (body.get("action") === "glexa_ajax_class_directory_list") apiCalls.push(`dirs:${body.get("class_id")}`);
         const list = body.get("action") === "glexa_ajax_class_directory_list" ? directoryLists[body.get("class_id")] : "";
         return route.fulfill({ body: list || "", contentType: "text/html" });
       }
@@ -136,7 +144,11 @@ const snapshot = {
       ["#linked", "/lms/class/10171/160001/"]
     ]) {
       await visitTop();
+      apiCalls.length = 0;
       assert.equal(await clickAndRead(selector), expected, selector);
+      if (selector === "#mon" || selector === "#wed") {
+        assert.deepEqual(apiCalls, [], `${selector}: confirmed lessons in storage navigate without network fetches`);
+      }
     }
     // 時間割のリンク自体は書き換えない。
     await visitTop();
@@ -204,6 +216,21 @@ const snapshot = {
     assert.equal(new URL(popup.url()).pathname, "/lms/class/10183/150111/");
     assert.equal(new URL(page.url()).pathname, "/lms/");
     await popup.close();
+
+    // 一度解決した科目の授業回一覧・推定日付・前週カレンダーは保存され、同じタブの連続操作で再取得しない。
+    await page.evaluate(html => document.querySelector("#div-top-timetable1").outerHTML = html, weekLive);
+    apiCalls.length = 0;
+    const [inferredPopup] = await Promise.all([page.waitForEvent("popup"), page.click("#inferred", { modifiers: [newTabModifier] })]);
+    await inferredPopup.waitForURL("**/lms/class/10237/175853/**");
+    await inferredPopup.close();
+    const savedDirectories = await page.evaluate(() => window.__lessonTestState.studylogBridgeSnapshotV1.directories);
+    assert.equal(savedDirectories.find(item => item.directoryId === "175853")?.lessonDate, "2026-11-12", "inferred lesson dates are persisted to directories");
+    assert.equal(savedDirectories.find(item => item.directoryId === "175854")?.lessonDate, "2026-11-12", "both folders of a 2-folder lesson receive the lesson date");
+    apiCalls.length = 0;
+    const [cachedPopup] = await Promise.all([page.waitForEvent("popup"), page.click("#inferred", { modifiers: [newTabModifier] })]);
+    await cachedPopup.waitForURL("**/lms/class/10237/175853/**");
+    await cachedPopup.close();
+    assert.deepEqual(apiCalls, [], "freshly cached inferred lesson reuses stored schedule without refetching");
 
     assert.deepEqual(errors, []);
     console.log("timetable lesson directory browser smoke test: ok");

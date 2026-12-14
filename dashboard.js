@@ -407,8 +407,10 @@
   function reportContext(report) {
     const scheduled = parseDate(report.scheduledAt, report.academicYear);
     if (scheduled) return { date: scheduled, source: "scheduled", label: "実施日" };
-    const directory = directoryMap().get(`${report.classId}:${report.directoryId}`);
-    const lesson = parseDate(directory?.lessonDate, directory?.academicYear || report.academicYear);
+    const map = directoryMap();
+    const directory = map.get(`${report.classId}:${report.directoryId}`);
+    const effective = StudylogDateRules.effectiveDirectoryDate(directory, map, report.academicYear || state.snapshot?.academicYear);
+    const lesson = parseDate(effective || directory?.lessonDate, directory?.academicYear || report.academicYear);
     return lesson ? { date: lesson, source: "lesson", label: "授業日" } : { date: null, source: "none", label: "日付なし" };
   }
 
@@ -698,8 +700,7 @@
   }
 
   function unitExamDirectoryDate(directory) {
-    if (StudylogDateRules.validIsoDate(directory?.lessonDate)) return directory.lessonDate;
-    return StudylogDateRules.fromText(directory?.title, { academicYear: Number(directory?.academicYear || state.snapshot?.academicYear || currentAcademicYear()), compact: true }) || null;
+    return StudylogDateRules.effectiveDirectoryDate(directory, directoryMap(), state.snapshot?.academicYear || currentAcademicYear()) || null;
   }
 
   function isUnitExamTitle(value) {
@@ -854,8 +855,11 @@
     const timing = [size === "medium" ? nextCourseTiming(nextCourse) : "", `${time?.start || "時刻不明"}開始`, slot.teacherName || ""].filter(Boolean).join(" · ");
     const detail = `${slot.room ? `<strong class="widget-course-room">${esc(`${slot.room}教室`)}</strong>` : ""}<p>${esc(timing)}</p>`;
     const exam = unitExamForSlot(slot);
-    // スタログ側の拡張機能が、その日の授業回フォルダへ移動する。
-    const lesson = slot.directoryId && /^\d+$/.test(String(slot.directoryId)) ? `${encodeURIComponent(slot.directoryId)}/` : "";
+    // 確定済みの授業回があれば直接その回を開き、無ければスタログ側の拡張機能が移動する。
+    const confirmedLessonId = slot.directoryId && /^\d+$/.test(String(slot.directoryId))
+      ? String(slot.directoryId)
+      : StudylogDateRules.resolveLessonDirectory(state.snapshot, slot.classId, slot.date, slot.period, { confirmedOnly: true })?.directoryId || "";
+    const lesson = confirmedLessonId ? `${encodeURIComponent(confirmedLessonId)}/` : "";
     const query = !lesson && slot.date ? `?${new URLSearchParams({ studylogDate: slot.date, studylogPeriod: String(slot.period || ""), studylogOpenLesson: "1" })}` : "";
     const href = slot.classId ? `${PORTAL_ORIGIN}/lms/class/${encodeURIComponent(slot.classId)}/${lesson}${query}` : "";
     return `${cardHead("次の科目", "", "next-course")}<div class="widget-next-course${exam ? " is-unit-exam" : ""}"><div>${exam ? unitExamBadge() : ""}<h3>${href ? `<a class="widget-course-link" href="${esc(href)}" target="_blank" rel="noreferrer">${esc(slot.courseName || courseName(slot.classId))}</a>` : esc(slot.courseName || courseName(slot.classId))}</h3>${detail}</div><span class="widget-period">${esc(slot.period)}<small>限</small></span></div>${size === "medium" ? renderLaterCourses(slot) : ""}`;
@@ -1296,14 +1300,16 @@
     const courses = courseStats();
     const known = new Set(courses.map((course) => String(course.classId)));
     const lessons = new Map();
+    const map = directoryMap();
     courses.forEach((course) => course.directories.forEach((directory) => {
       if (!directory.directoryId || String(directory.directoryId) === "0") return;
       const classId = String(directory.classId);
       const key = lessonKey(classId, directory.directoryId);
       if (lessons.has(key)) return;
-      const date = parseDate(directory.lessonDate, directory.academicYear || course.academicYear);
+      const effective = StudylogDateRules.effectiveDirectoryDate(directory, map, directory.academicYear || course.academicYear);
+      const date = parseDate(effective || directory.lessonDate, directory.academicYear || course.academicYear);
       const days = date ? Math.round((startOfDay(date) - memoDay()) / DAY) : null;
-      lessons.set(key, { key, classId, directoryId: String(directory.directoryId), title: directory.title || "", lessonNumber: directory.lessonNumber, lessonDate: directory.lessonDate || "", archived: course.archived, context: { date }, days, bucket: dateBucket(days), reports: [] });
+      lessons.set(key, { key, classId, directoryId: String(directory.directoryId), title: directory.title || "", lessonNumber: directory.lessonNumber, lessonDate: effective || directory.lessonDate || "", archived: course.archived, context: { date }, days, bucket: dateBucket(days), reports: [] });
     }));
     array(state.snapshot?.reports).forEach((raw) => {
       const report = enrichReport(raw);
@@ -3126,7 +3132,7 @@
     try {
       const parsed = JSON.parse(await file.text());
       if (!parsed || !Array.isArray(parsed.courses) || !Array.isArray(parsed.reports)) throw new Error("STUDYLOG-LAB形式ではありません");
-      StudylogDateRules.sanitizeSnapshot(parsed);
+      StudylogDateRules.reconcileSnapshot(parsed);
       state.snapshot = parsed;
       if (Array.isArray(parsed.studylogDashboard?.manualCompleted)) {
         state.prefs.manualCompleted = parsed.studylogDashboard.manualCompleted;
@@ -3291,7 +3297,7 @@
 
   async function applyBackupRestore(backup, selected, connectionsGranted) {
     const plan = Backup.planRestore(await storageGetAll(), backup, selected);
-    if (plan.set[Backup.SNAPSHOT_KEY]) StudylogDateRules.sanitizeSnapshot(plan.set[Backup.SNAPSHOT_KEY]);
+    if (plan.set[Backup.SNAPSHOT_KEY]) StudylogDateRules.reconcileSnapshot(plan.set[Backup.SNAPSHOT_KEY]);
     if (plan.categories.includes("connections") && !connectionsGranted && plan.set[Backup.PREFS_KEY]?.attendanceWatch?.channels) {
       // 送信の権限がない連携は、送り先だけ残して通知を止めておく。サービス連携の画面から有効にし直せる。
       plan.set[Backup.PREFS_KEY].attendanceWatch.channels.slack = false;
@@ -3313,7 +3319,7 @@
   async function reloadStateFromStorage() {
     const stored = await storageGet([SNAPSHOT_KEY, PREFS_KEY, StudylogReportFeedback.STORE_KEY, StudylogReportFeedback.READ_KEY]);
     state.snapshot = stored[SNAPSHOT_KEY] || null;
-    StudylogDateRules.sanitizeSnapshot(state.snapshot);
+    StudylogDateRules.reconcileSnapshot(state.snapshot);
     state.feedbackStore = StudylogReportFeedback.normalizeStore(stored[StudylogReportFeedback.STORE_KEY]);
     state.feedbackRead = stored[StudylogReportFeedback.READ_KEY] || {};
     state.prefs = normalizePreferences(stored[PREFS_KEY] || {});
@@ -4005,7 +4011,7 @@
       let dismissedElsewhere = false;
       if (changes[SNAPSHOT_KEY]) {
         state.snapshot = changes[SNAPSHOT_KEY].newValue || null;
-        StudylogDateRules.sanitizeSnapshot(state.snapshot);
+        StudylogDateRules.reconcileSnapshot(state.snapshot);
         changed = true;
       }
       if (changes[PREFS_KEY]) {
@@ -4037,7 +4043,7 @@
     state.snapshot = stored[SNAPSHOT_KEY] || null;
     state.feedbackStore = StudylogReportFeedback.normalizeStore(stored[StudylogReportFeedback.STORE_KEY]);
     state.feedbackRead = stored[StudylogReportFeedback.READ_KEY] || {};
-    if (StudylogDateRules.sanitizeSnapshot(state.snapshot)) await storageSet({ [SNAPSHOT_KEY]: state.snapshot });
+    if (StudylogDateRules.reconcileSnapshot(state.snapshot)) await storageSet({ [SNAPSHOT_KEY]: state.snapshot });
     state.prefs = normalizePreferences(stored[PREFS_KEY] || {});
     state.view = state.prefs.startPageId;
     const requestedView = new URLSearchParams(location.search).get("view");
