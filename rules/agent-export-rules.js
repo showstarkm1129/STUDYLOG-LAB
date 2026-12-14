@@ -24,7 +24,7 @@
     [PREFS_KEY]: "ダッシュボードの設定。manualCompleted（手動完了）・notRequired（対応不要）は課題のキー（reportKey）の配列。秘密の値は除いてある",
     [FEEDBACK_KEY]: "先生からの返信（レポートの評価コメント・得点・評価日時）。items のキーは課題のキー（reportKey）",
     [FEEDBACK_READ_KEY]: "先生からの返信の既読の記録",
-    studylogCourseSectionsV1: "科目ページの各欄の開閉の状態",
+    studylogCourseSectionsV1: "科目ページの各欄・サイドメニューの開閉の状態",
     studylogLessonPagesV1: "授業回ページの本文（教材一覧・お知らせ・授業内容）。pages のキーは「年度:classId:directoryId」。保存リンクの文字と拡張機能の表示は入っていない",
     studylogAttendanceWatchStateV1: "出席確認の見張りの履歴と、受付状態の基準",
     studylogDownloadSettingsV1: "一括ダウンロードの設定",

@@ -5,6 +5,8 @@
   const PREFS_KEY = "studylogDashboardPreferencesV1";
   const COURSE_SECTIONS_KEY = "studylogCourseSectionsV1";
   const COURSE_SECTION_IDS = ["div-class-contents", "div-class-news", "div-class-syllabuses"];
+  const COURSE_SIDEBAR_STATE_KEY = "sidebar";
+  const COURSE_SIDEBAR_REOPEN_ID = "studylog-course-sidebar-reopen";
   let courseSections = {};
   const AUTO_COLLECT_STATE_KEY = "studylogBridgeAutoCollectV1";
   const AUTO_COLLECT_INTERVAL_MS = 30 * 60 * 1000;
@@ -1174,7 +1176,186 @@
     return `${room ? `<strong>${escapeHtml(room)}</strong>` : ""}${teacher ? `<small class="studylog-course-teacher">${escapeHtml(teacher)}</small>` : ""}<small>${escapeHtml(`${formatContextDate(navigation.date)} · ${navigation.current.periods.join("・")}限`)}</small>`;
   }
 
+  function directChildContaining(parent, node) {
+    let current = node;
+    while (current && current.parentElement !== parent) current = current.parentElement;
+    return current?.parentElement === parent ? current : null;
+  }
+
+  function isOwnExtensionElement(element) {
+    return Boolean(element?.closest?.(`#${ROOT_ID}, #${QUIZ_INSPECTOR_ROOT_ID}, #${QUICK_MEMO_ROOT_ID}, #studylog-bulk-download, #${COURSE_SIDEBAR_REOPEN_ID}`));
+  }
+
+  function findCourseSidebarLayout() {
+    if (isQuizScreen() || !document.body) return null;
+    const isCoursePage = ["class", "directory"].includes(pageScene());
+    const mainAnchor = COURSE_SECTION_IDS.map((id) => document.getElementById(id)).find(Boolean) || null;
+    const outsideMain = (element) => Boolean(element && !isOwnExtensionElement(element) && (!mainAnchor || !mainAnchor.contains(element)));
+    const panelHeadingByTitle = (titles) => [...document.querySelectorAll(".panel-heading")]
+      .find((heading) => outsideMain(heading) && titles.includes(text(heading).replace(/閉じる$/, "").trim()));
+
+    let sidebarAnchor = document.getElementById("div-class-directories");
+    if (!outsideMain(sidebarAnchor)) sidebarAnchor = null;
+    if (!sidebarAnchor && isCoursePage) {
+      const dirHeading = panelHeadingByTitle(["ディレクトリ"]);
+      sidebarAnchor = dirHeading?.closest(".panel") || dirHeading
+        || [...document.querySelectorAll(".li-directories, .x-directory-drag, .a-open-contents[directory_id], .a-load-contents[directory_id]")].find(outsideMain)
+        || (() => {
+          const otherHeading = panelHeadingByTitle(["他のクラス"]);
+          return otherHeading?.closest(".panel") || otherHeading || null;
+        })();
+    }
+    if (!sidebarAnchor) return null;
+
+    let container = null;
+    let sidebarCol = null;
+    let mainCol = null;
+    if (mainAnchor && !sidebarAnchor.contains(mainAnchor) && !mainAnchor.contains(sidebarAnchor)) {
+      const ancestors = new Set();
+      for (let node = sidebarAnchor.parentElement; node && node !== document.documentElement; node = node.parentElement) ancestors.add(node);
+      for (let node = mainAnchor.parentElement; node && node !== document.documentElement; node = node.parentElement) {
+        if (ancestors.has(node)) { container = node; break; }
+      }
+      if (container) {
+        sidebarCol = directChildContaining(container, sidebarAnchor);
+        mainCol = directChildContaining(container, mainAnchor);
+      }
+    } else if (sidebarAnchor.id === "div-class-directories") {
+      // 科目サブページ等で #div-class-contents が無くても、#div-class-directories の隣にメイン列があれば対象にする。
+      for (let node = sidebarAnchor, depth = 0; node && node.parentElement && node.parentElement !== document.body && depth < 5; node = node.parentElement, depth++) {
+        const siblings = [...node.parentElement.children].filter((child) => child !== node
+          && !child.matches("script, style, link, input, header, nav, footer")
+          && !isOwnExtensionElement(child)
+          && (child.matches('[class*="col-"], .div-flex-column, td, main') || child.querySelector(".panel, main, form, table")));
+        if (siblings.length === 1) {
+          container = node.parentElement;
+          sidebarCol = node;
+          mainCol = siblings[0];
+          break;
+        }
+      }
+    }
+
+    if (!container || !sidebarCol || !mainCol || sidebarCol === mainCol) return null;
+    if (sidebarCol === document.body || mainCol === document.body) return null;
+    if (sidebarCol.contains(mainCol) || mainCol.contains(sidebarCol)) return null;
+    if (sidebarCol.matches("header, nav, footer") || sidebarCol.querySelector(`#${ROOT_ID}, .navbar, .breadcrumb`)) return null;
+
+    const mainCols = [mainCol];
+    for (const id of COURSE_SECTION_IDS) {
+      const section = document.getElementById(id);
+      const col = section && container.contains(section) ? directChildContaining(container, section) : null;
+      if (col && col !== sidebarCol && !mainCols.includes(col)) mainCols.push(col);
+    }
+
+    const headings = [...sidebarCol.querySelectorAll(".panel-heading")].filter((el) => !isOwnExtensionElement(el));
+    const heading = headings.find((el) => text(el).replace(/閉じる$/, "").trim() === "ディレクトリ")
+      || sidebarAnchor.closest(".panel")?.querySelector(":scope > .panel-heading")
+      || headings[0]
+      || null;
+
+    return { container, sidebarCol, mainCols, heading };
+  }
+
+  function clearCourseSidebar() {
+    document.getElementById(COURSE_SIDEBAR_REOPEN_ID)?.remove();
+    document.querySelectorAll(".studylog-course-sidebar-toggle, .studylog-course-sidebar-bar").forEach((el) => el.remove());
+    document.querySelectorAll("[data-studylog-sidebar-layout]").forEach((el) => {
+      delete el.dataset.studylogSidebarLayout;
+      delete el.dataset.studylogSidebarCollapsed;
+    });
+    document.querySelectorAll("[data-studylog-sidebar-pane]").forEach((el) => delete el.dataset.studylogSidebarPane);
+    document.querySelectorAll("[data-studylog-sidebar-heading]").forEach((el) => delete el.dataset.studylogSidebarHeading);
+  }
+
+  function setCourseSidebarCollapsed(collapsed, { restoreFocus = false } = {}) {
+    courseSections[COURSE_SIDEBAR_STATE_KEY] = Boolean(collapsed);
+    arrangeCourseSidebar();
+    chrome.storage.local.set({ [COURSE_SECTIONS_KEY]: courseSections }).catch(() => {});
+    if (!restoreFocus) return;
+    if (collapsed) document.getElementById(COURSE_SIDEBAR_REOPEN_ID)?.focus();
+    else document.querySelector(".studylog-course-sidebar-toggle")?.focus();
+  }
+
+  function arrangeCourseSidebar() {
+    const layout = findCourseSidebarLayout();
+    if (!layout) {
+      document.getElementById(COURSE_SIDEBAR_REOPEN_ID)?.remove();
+      return;
+    }
+
+    const { container, sidebarCol, mainCols, heading } = layout;
+    document.querySelectorAll("[data-studylog-sidebar-layout]").forEach((el) => {
+      if (el !== container) {
+        delete el.dataset.studylogSidebarLayout;
+        delete el.dataset.studylogSidebarCollapsed;
+      }
+    });
+    document.querySelectorAll("[data-studylog-sidebar-pane]").forEach((el) => {
+      if (el !== sidebarCol && !mainCols.includes(el)) delete el.dataset.studylogSidebarPane;
+    });
+
+    const collapsed = courseSections[COURSE_SIDEBAR_STATE_KEY] === true;
+    if (container.dataset.studylogSidebarLayout !== "true") container.dataset.studylogSidebarLayout = "true";
+    if (container.dataset.studylogSidebarCollapsed !== String(collapsed)) container.dataset.studylogSidebarCollapsed = String(collapsed);
+    if (sidebarCol.dataset.studylogSidebarPane !== "sidebar") sidebarCol.dataset.studylogSidebarPane = "sidebar";
+    sidebarCol.id ||= "studylog-course-sidebar";
+    for (const col of mainCols) {
+      if (col.dataset.studylogSidebarPane !== "main") col.dataset.studylogSidebarPane = "main";
+    }
+
+    const toggleHost = heading || (() => {
+      let bar = sidebarCol.querySelector(":scope > .studylog-course-sidebar-bar");
+      if (!bar) {
+        bar = document.createElement("div");
+        bar.className = "studylog-course-sidebar-bar";
+        sidebarCol.prepend(bar);
+      }
+      return bar;
+    })();
+    if (heading && heading.dataset.studylogSidebarHeading !== "true") heading.dataset.studylogSidebarHeading = "true";
+
+    let closeButton = toggleHost.querySelector(".studylog-course-sidebar-toggle");
+    if (!closeButton) {
+      closeButton = document.createElement("button");
+      closeButton.type = "button";
+      closeButton.className = "studylog-course-sidebar-toggle";
+      closeButton.innerHTML = '<svg class="studylog-course-sidebar-icon" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="2"></rect><path d="M6 2.5v11M11.5 6.5L9.5 8l2 1.5"></path></svg><span>閉じる</span>';
+      closeButton.setAttribute("aria-label", "サイドメニューを閉じる");
+      closeButton.title = "サイドメニューを閉じる";
+      closeButton.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        setCourseSidebarCollapsed(true, { restoreFocus: event.detail === 0 });
+      });
+      toggleHost.append(closeButton);
+    }
+    if (closeButton.getAttribute("aria-controls") !== sidebarCol.id) closeButton.setAttribute("aria-controls", sidebarCol.id);
+    if (closeButton.getAttribute("aria-expanded") !== String(!collapsed)) closeButton.setAttribute("aria-expanded", String(!collapsed));
+
+    let reopenButton = document.getElementById(COURSE_SIDEBAR_REOPEN_ID);
+    if (!reopenButton) {
+      reopenButton = document.createElement("button");
+      reopenButton.id = COURSE_SIDEBAR_REOPEN_ID;
+      reopenButton.type = "button";
+      reopenButton.className = "studylog-course-sidebar-reopen";
+      reopenButton.innerHTML = '<svg class="studylog-course-sidebar-icon" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="2"></rect><path d="M6 2.5v11M9.5 6.5L11.5 8l-2 1.5"></path></svg><span class="studylog-course-sidebar-reopen-label">メニュー</span>';
+      reopenButton.setAttribute("aria-label", "サイドメニューを開く");
+      reopenButton.title = "サイドメニューを開く";
+      reopenButton.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        setCourseSidebarCollapsed(false, { restoreFocus: event.detail === 0 });
+      });
+      document.body.append(reopenButton);
+    }
+    if (reopenButton.getAttribute("aria-controls") !== sidebarCol.id) reopenButton.setAttribute("aria-controls", sidebarCol.id);
+    if (reopenButton.getAttribute("aria-expanded") !== String(!collapsed)) reopenButton.setAttribute("aria-expanded", String(!collapsed));
+    if (reopenButton.hidden !== !collapsed) reopenButton.hidden = !collapsed;
+  }
+
   function arrangeCourseSections() {
+    arrangeCourseSidebar();
     if (!["class", "directory"].includes(pageScene()) || isQuizScreen()) return;
     const contents = document.getElementById("div-class-contents");
     if (!contents) return;
@@ -2642,6 +2823,7 @@
         saveQuickMemo(quickMemoEditor);
         quickMemoEditor.dialog.hidden = true;
       }
+      clearCourseSidebar();
       document.querySelectorAll(".studylog-memo-button, .studylog-memo-day-bar, #studylog-course-room-banner").forEach((element) => element.remove());
       document.getElementById(ROOT_ID)?.remove();
       if (isQuizDebugMode()) installQuizInspector();
@@ -2990,7 +3172,7 @@
           && (node.closest("table") === table || (table && node.contains(table)))));
       }
       const outsideCompanion = mutations.some((mutation) => {
-        const ownUi = `#${ROOT_ID}, #${QUIZ_INSPECTOR_ROOT_ID}, #${QUICK_MEMO_ROOT_ID}, #studylog-course-room-banner, .studylog-memo-button, .studylog-memo-day-bar, #studylog-bulk-download, .studylog-download-button, .studylog-download-day-bar`;
+        const ownUi = `#${ROOT_ID}, #${QUIZ_INSPECTOR_ROOT_ID}, #${QUICK_MEMO_ROOT_ID}, #studylog-course-room-banner, #${COURSE_SIDEBAR_REOPEN_ID}, .studylog-course-sidebar-toggle, .studylog-course-sidebar-bar, .studylog-memo-button, .studylog-memo-day-bar, #studylog-bulk-download, .studylog-download-button, .studylog-download-day-bar`;
         if (mutation.target.closest?.(ownUi)) return false;
         const changedNodes = [...mutation.addedNodes, ...mutation.removedNodes];
         return !changedNodes.length || changedNodes.some((node) => !node.matches?.(ownUi));
