@@ -70,6 +70,10 @@ function buildPage(layout, classId, directoryId) {
       .layout-table td { vertical-align: top; }
       .sidebar-col { width: 280px; padding-right: 16px; }
       .main-col { width: auto; }`,
+    asyncdir: `
+      .layout-wrap { display: flex; gap: 16px; align-items: flex-start; }
+      .sidebar-col { flex: 0 0 280px; width: 280px; }
+      .main-col { flex: 1 1 auto; min-width: 0; }`,
     nosidebar: ``
   }[layout];
 
@@ -78,6 +82,7 @@ function buildPage(layout, classId, directoryId) {
     flex: `<div class="layout-wrap div-flex-columns" id="layout-root"><div class="div-flex-column sidebar-col" id="sidebar-col">${sidebarMarkup}</div><div class="div-flex-column main-col" id="main-col">${mainMarkup(directoryId)}</div></div>`,
     grid: `<div class="layout-wrap" id="layout-root"><aside id="sidebar-col">${sidebarMarkup}</aside><main id="main-col">${mainMarkup(directoryId)}</main></div>`,
     table: `<table class="layout-table"><tbody><tr id="layout-root"><td class="sidebar-col" id="sidebar-col">${sidebarMarkup}</td><td class="main-col" id="main-col">${mainMarkup(directoryId)}</td></tr></tbody></table>`,
+    asyncdir: `<div class="layout-wrap div-flex-columns" id="layout-root"><div class="div-flex-column sidebar-col" id="sidebar-col"><div id="div-class-directories">読み込み中…</div></div><div class="div-flex-column main-col" id="main-col">${mainMarkup(directoryId)}</div></div>`,
     nosidebar: `<main id="main-col">${mainMarkup(directoryId)}</main>`
   }[layout];
 
@@ -261,6 +266,18 @@ function buildPage(layout, classId, directoryId) {
       const restored = await mainCol.boundingBox();
       assert(Math.abs(restored.width - beforeMain.width) <= 2, `${layout}: main restores width`);
     }
+
+    // 2.5. Delayed AJAX load: fallback bar must be removed once the ディレクトリ panel heading arrives
+    await page.goto("http://127.0.0.1/lms/class/10183/?layout=asyncdir");
+    await closeButton.waitFor({ state: "visible" });
+    assert.equal(await closeButton.count(), 1, "only one close button before AJAX panel loads");
+    await page.evaluate((markup) => {
+      document.getElementById("div-class-directories").innerHTML = markup;
+    }, sidebarMarkup);
+    await page.waitForFunction(() => document.querySelectorAll(".studylog-course-sidebar-bar").length === 0
+      && document.querySelectorAll(".studylog-course-sidebar-toggle").length === 1
+      && Boolean(document.querySelector("#panel-directories .panel-heading .studylog-course-sidebar-toggle")));
+    assert.equal(await closeButton.count(), 1, "still only one close button after AJAX panel loads");
 
     // 3. No-sidebar page and quiz screen do not inject sidebar controls
     await page.goto("http://127.0.0.1/lms/class/10183/?layout=nosidebar");

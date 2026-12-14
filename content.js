@@ -1304,34 +1304,51 @@
       if (col.dataset.studylogSidebarPane !== "main") col.dataset.studylogSidebarPane = "main";
     }
 
-    const toggleHost = heading || (() => {
-      let bar = sidebarCol.querySelector(":scope > .studylog-course-sidebar-bar");
-      if (!bar) {
-        bar = document.createElement("div");
-        bar.className = "studylog-course-sidebar-bar";
-        sidebarCol.prepend(bar);
-      }
-      return bar;
-    })();
-    if (heading && heading.dataset.studylogSidebarHeading !== "true") heading.dataset.studylogSidebarHeading = "true";
-
-    let closeButton = toggleHost.querySelector(".studylog-course-sidebar-toggle");
-    if (!closeButton) {
-      closeButton = document.createElement("button");
-      closeButton.type = "button";
-      closeButton.className = "studylog-course-sidebar-toggle";
-      closeButton.innerHTML = '<svg class="studylog-course-sidebar-icon" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="2"></rect><path d="M6 2.5v11M11.5 6.5L9.5 8l2 1.5"></path></svg><span>閉じる</span>';
-      closeButton.setAttribute("aria-label", "サイドメニューを閉じる");
-      closeButton.title = "サイドメニューを閉じる";
-      closeButton.addEventListener("click", (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        setCourseSidebarCollapsed(true, { restoreFocus: event.detail === 0 });
+    let toggleHost = heading;
+    if (toggleHost) {
+      document.querySelectorAll(".studylog-course-sidebar-bar").forEach((el) => el.remove());
+      document.querySelectorAll("[data-studylog-sidebar-heading]").forEach((el) => {
+        if (el !== toggleHost) delete el.dataset.studylogSidebarHeading;
       });
-      toggleHost.append(closeButton);
+      if (toggleHost.dataset.studylogSidebarHeading !== "true") toggleHost.dataset.studylogSidebarHeading = "true";
+    } else if (text(sidebarCol).replace(/閉じる/g, "").trim()) {
+      toggleHost = sidebarCol.querySelector(":scope > .studylog-course-sidebar-bar");
+      if (!toggleHost) {
+        toggleHost = document.createElement("div");
+        toggleHost.className = "studylog-course-sidebar-bar";
+        sidebarCol.prepend(toggleHost);
+      }
+      document.querySelectorAll(".studylog-course-sidebar-bar").forEach((el) => {
+        if (el !== toggleHost) el.remove();
+      });
+    } else {
+      document.querySelectorAll(".studylog-course-sidebar-bar").forEach((el) => el.remove());
     }
-    if (closeButton.getAttribute("aria-controls") !== sidebarCol.id) closeButton.setAttribute("aria-controls", sidebarCol.id);
-    if (closeButton.getAttribute("aria-expanded") !== String(!collapsed)) closeButton.setAttribute("aria-expanded", String(!collapsed));
+
+    const existingToggles = [...document.querySelectorAll(".studylog-course-sidebar-toggle")];
+    let closeButton = null;
+    for (const el of existingToggles) {
+      if (toggleHost && el.parentElement === toggleHost && !closeButton) closeButton = el;
+      else el.remove();
+    }
+    if (toggleHost) {
+      if (!closeButton) {
+        closeButton = document.createElement("button");
+        closeButton.type = "button";
+        closeButton.className = "studylog-course-sidebar-toggle";
+        closeButton.innerHTML = '<svg class="studylog-course-sidebar-icon" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="2"></rect><path d="M6 2.5v11M11.5 6.5L9.5 8l2 1.5"></path></svg><span>閉じる</span>';
+        closeButton.setAttribute("aria-label", "サイドメニューを閉じる");
+        closeButton.title = "サイドメニューを閉じる";
+        closeButton.addEventListener("click", (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          setCourseSidebarCollapsed(true, { restoreFocus: event.detail === 0 });
+        });
+        toggleHost.append(closeButton);
+      }
+      if (closeButton.getAttribute("aria-controls") !== sidebarCol.id) closeButton.setAttribute("aria-controls", sidebarCol.id);
+      if (closeButton.getAttribute("aria-expanded") !== String(!collapsed)) closeButton.setAttribute("aria-expanded", String(!collapsed));
+    }
 
     let reopenButton = document.getElementById(COURSE_SIDEBAR_REOPEN_ID);
     if (!reopenButton) {
