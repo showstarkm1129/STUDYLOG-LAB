@@ -83,7 +83,7 @@
 1. コマンドを入れる（Node.js 18 以上が必要。拡張機能の zip には含まれません）
 
    ```bash
-   npm install -g github:showstarkm1129/STUDYLOG-LAB
+   npm install -g --install-links github:showstarkm1129/STUDYLOG-LAB
    ```
 
 2. 書き出し先を記録する（「保存の設定」で指定したフォルダー）
