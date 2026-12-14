@@ -103,20 +103,9 @@
       else { folder = await Folder.load() || folder; changed(); }
     }
 
-    // 許可用の小さなウィンドウを、「フォルダーを選ぶ」ボタンのすぐ下（入らなければ上）に開く。開けたら true。
+    // 許可用の小さなウィンドウを開く（置き場所は background.js が、このウィンドウの真ん中に決める）。開けたら true。
     async function openWindow() {
-      const { width, height } = { width: 420, height: 320 };
-      const rect = query("[data-pick-folder]").getBoundingClientRect();
-      const top = window.screenY + Math.max(0, window.outerHeight - window.innerHeight);
-      const minLeft = screen.availLeft ?? 0;
-      const minTop = screen.availTop ?? 0;
-      const clamp = (value, min, size, room) => Math.round(Math.min(Math.max(value, min), min + Math.max(0, room - size)));
-      const below = top + rect.bottom + 6;
-      const place = {
-        left: clamp(window.screenX + rect.right - width, minLeft, width, screen.availWidth),
-        top: clamp(below + height <= minTop + screen.availHeight ? below : top + rect.top - height - 6, minTop, height, screen.availHeight)
-      };
-      return Boolean((await send({ type: "studylog-bridge:save-settings", ...place }).catch(() => null))?.ok);
+      return Boolean((await send({ type: "studylog-bridge:save-settings" }).catch(() => null))?.ok);
     }
 
     // ウィンドウが開いている間、指定と許可を確かめ続ける。許可が出れば true。閉じられたか、中止されたら false。

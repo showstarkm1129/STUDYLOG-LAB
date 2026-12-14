@@ -114,6 +114,13 @@ const stub = "window.showDirectoryPicker = async () => (await navigator.storage.
     const permission = await opened;
     await permission.waitForURL(/save-permission\.html$/);
     const closed = permission.waitForEvent("close");
+    // 許可用のウィンドウは、スタログのウィンドウの真ん中に開く（420×320）。
+    // 画面なしの Chromium はウィンドウの大きさと横の位置を画面に合わせて変えるため、縦の位置だけ確かめる。
+    const [main, popup] = await worker.evaluate(async () => {
+      const windows = await chrome.windows.getAll();
+      return [windows.find((item) => item.type === "normal"), windows.find((item) => item.type === "popup")];
+    });
+    assert.equal(popup.top, Math.round(main.top + (main.height - 320) / 2), `the permission window is centered: ${JSON.stringify({ main, popup })}`);
     assert.equal(await permission.locator("[data-folder]").innerText(), "未指定");
     assert.equal(await permission.evaluate(() => typeof window.showDirectoryPicker), "function", "the folder picker is available in the permission window");
     // 差し替える前に、本物の選択画面がこの呼び方（操作の直後・オプション）を受け付けることを確かめる。

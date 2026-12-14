@@ -621,17 +621,20 @@ async function savePermissionWindow() {
   return null;
 }
 
-// スタログの画面が求めた位置（押したボタンのすぐ下）に置く。数値でなければ Chrome に任せる。
-function savePermissionPlacement(message) {
-  const place = {};
-  for (const key of ["left", "top"]) if (Number.isFinite(message?.[key])) place[key] = Math.round(message[key]);
-  return place;
+// 頼んだスタログのウィンドウの真ん中に置く。ウィンドウの位置が分からなければ Chrome に任せる。
+async function savePermissionPlacement(sender) {
+  const parent = Number.isInteger(sender.tab?.windowId) ? await chrome.windows.get(sender.tab.windowId).catch(() => null) : null;
+  if (![parent?.left, parent?.top, parent?.width, parent?.height].every(Number.isFinite)) return {};
+  return {
+    left: Math.round(parent.left + (parent.width - SAVE_PERMISSION_SIZE.width) / 2),
+    top: Math.round(parent.top + (parent.height - SAVE_PERMISSION_SIZE.height) / 2)
+  };
 }
 
 // 開いていればそれを前に出し、無ければ開く。続けて呼ばれても1つしか開かない。
-function openSavePermissionWindow(message, sender) {
+function openSavePermissionWindow(sender) {
   const opening = savePermissionOpening.then(async () => {
-    const place = savePermissionPlacement(message);
+    const place = await savePermissionPlacement(sender);
     const info = await savePermissionWindow();
     let windowId = info?.windowId;
     // 画面の外にかかる位置は Chrome が受け付けないため、そのときは位置を Chrome に任せる。
@@ -703,7 +706,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
   if (message?.type === "studylog-bridge:folder-cancel") SaveFolder.cancel(message.requestId);
   if (message?.type === "studylog-bridge:save-settings") {
-    openSavePermissionWindow(message, sender).then(() => sendResponse({ ok: true }), () => sendResponse({ ok: false }));
+    openSavePermissionWindow(sender).then(() => sendResponse({ ok: true }), () => sendResponse({ ok: false }));
     return true;
   }
   if (message?.type === "studylog-bridge:folder-granted" && sender.url?.startsWith(chrome.runtime.getURL("save-permission.html"))) returnFromSavePermissionWindow().catch(() => {});
