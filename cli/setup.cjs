@@ -1,8 +1,8 @@
 "use strict";
 
-// studylog-lab setup：対話で、読み取るフォルダーの記録 → 書き出しを待つ → 連携するAIを選んで登録 → 読めるかの確認、までを行う。
+// studylog-lab setup：対話で、書き出し先の記録・Chrome拡張機能との連携登録 → 書き出しを待つ → 連携するAIを選んで登録 → 読めるかの確認、までを行う。
 // AIへの登録は、利用者が選んだAIだけ、そのAI自身の登録コマンド（例: claude mcp add）で行う。AIの設定ファイルを直接書き換えない。
-// 対話しない使い方: studylog-lab setup --folder <フォルダー> --ai claude,codex --no-wait
+// 対話しない使い方: studylog-lab setup --default --ai claude,codex --no-wait
 
 const fs = require("node:fs");
 const os = require("node:os");
@@ -97,13 +97,17 @@ function lineReader(input, output) {
 }
 
 function parseArgs(argv) {
-  const options = { folder: null, ai: null, wait: true };
+  const options = { folder: null, useDefault: false, ai: null, wait: true, extensionIds: [] };
   for (let index = 0; index < argv.length; index++) {
     const arg = argv[index];
-    if (arg === "--folder") options.folder = argv[++index];
+    if (arg === "--folder" || arg === "--path") options.folder = argv[++index];
     else if (arg.startsWith("--folder=")) options.folder = arg.slice(9);
+    else if (arg.startsWith("--path=")) options.folder = arg.slice(7);
+    else if (arg === "--default") options.useDefault = true;
     else if (arg === "--ai") options.ai = argv[++index];
     else if (arg.startsWith("--ai=")) options.ai = arg.slice(5);
+    else if (arg === "--extension-id") options.extensionIds.push(...String(argv[++index] || "").split(",").map((v) => v.trim()).filter(Boolean));
+    else if (arg.startsWith("--extension-id=")) options.extensionIds.push(...arg.slice(15).split(",").map((v) => v.trim()).filter(Boolean));
     else if (arg === "--no-wait") options.wait = false;
     else if (!arg.startsWith("-") && !options.folder) options.folder = arg;
   }
@@ -125,32 +129,35 @@ async function setup(argv, io) {
     say("STUDYLOG-LAB を AI と連携します。");
     say("");
 
-    // 1. AIが読みに行くフォルダー
-    say("[1/3] AIが読みに行くフォルダー");
-    say("  拡張機能のダッシュボード（設定 → 保存の設定）で指定したフォルダーを教えてください。");
+    // 1. 書き出し先のパス
+    say("[1/3] 書き出し先のパス");
+    say("  スタログの学習データを書き出す場所を決めます（拡張機能の「保存の設定」とは独立しています）。");
     let file = null;
     const recorded = cli.readConfig().file;
     if (options.folder) file = cli.recordTarget(cleanPathInput(options.folder));
+    else if (options.useDefault) file = cli.defaultFile();
     else if (recorded && (fs.existsSync(recorded) || fs.existsSync(path.dirname(recorded)))) {
-      const answer = await ask(`  前回のフォルダーを使いますか？ ${path.dirname(recorded)} [Y/n] `);
+      const answer = await ask(`  前回の保存先を使いますか？ ${recorded} [Y/n] `);
       if (yes(answer)) file = recorded;
     }
     while (!file) {
-      const answer = await askRaw("  フォルダーの場所を入力してください（Finder・エクスプローラーからドラッグ＆ドロップできます）: ");
-      if (answer === null) throw new cli.UserError("フォルダーが入力されませんでした。`studylog-lab setup` をもう一度実行してください。");
-      if (answer.trim() === "") continue;
+      const answer = await askRaw(`  書き出し先のフォルダーまたは .json ファイルのパス（空で Enter なら ${cli.defaultFile()}）: `);
+      if (answer === null) throw new cli.UserError("書き出し先が入力されませんでした。`studylog-lab setup` をもう一度実行してください。");
+      if (answer.trim() === "") { file = cli.defaultFile(); break; }
       try { file = cli.recordTarget(cleanPathInput(answer)); }
       catch (error) { if (!(error instanceof cli.UserError)) throw error; say(`  ${error.message}`); }
     }
     cli.writeConfig({ file });
-    say(`  記録しました: ${path.dirname(file)}`);
+    const host = cli.registerNativeHost({ extensionIds: options.extensionIds });
+    say(`  記録しました: ${file}`);
+    if (host.browsers.length) say(`  Chrome拡張機能との連携を登録しました（${host.browsers.join("・")}）`);
 
     // まだ書き出しが無ければ、できるまで待つ（Enter で待たずに進む）。
     if (!fs.existsSync(file) && options.wait) {
       say("");
-      say("  このフォルダーにはまだ書き出しがありません。次を確かめてください。");
-      say("  - 拡張機能が最新か（古いと書き出しの機能がありません）");
-      say("  - ダッシュボードの「保存の設定」で、このフォルダーを指定し「保存を許可する」を押したか");
+      say("  この場所にはまだ書き出しがありません。次を確かめてください。");
+      say("  - 拡張機能が最新か（更新直後は chrome://extensions で再読み込みを1回押してください）");
+      say("  - Chrome でスタログ、または拡張機能のダッシュボードを開いたか");
       say("  書き出されるのを待っています…（Enter で待たずに進む）");
       const pending = lines.nextCancelable();
       const appeared = await new Promise((resolve) => {

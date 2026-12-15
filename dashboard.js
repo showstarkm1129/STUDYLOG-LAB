@@ -4137,6 +4137,7 @@
     updateDataSummary();
     render();
     promptNotRequired();
+    try { globalThis.chrome?.runtime?.sendMessage?.({ type: "studylog-bridge:agent-export" })?.catch?.(() => {}); } catch {}
     // 開いたまま日付が変わったら、「今日」・日付の区切りを含めて描き直す。
     let renderedDay = memoDay();
     setInterval(() => {

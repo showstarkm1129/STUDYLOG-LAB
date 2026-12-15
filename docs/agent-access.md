@@ -4,11 +4,12 @@ STUDYLOG-LAB が取得したデータ（課題・先生からの返信・時間�
 
 ## しくみ
 
-1. 拡張機能が、ダッシュボードの「保存の設定」で指定したフォルダーに `studylog-lab-agent-data.json` を書き出します。
-   - 書き出すのは、スタログを開いて取得したあとと、手動完了・対応不要・既読・メモなどを変えたとき（数秒まとめてから1回）です。フォルダーを指定・許可した直後にも書き出します。
-   - フォルダーを指定していないとき、許可が切れているときは、何も聞かずに書き出しをやめます。
+1. 拡張機能が Native Messaging（`com.studyloglab.cli`）を使って `studylog-lab` コマンドにデータを送り、CLI で設定したパスへ `studylog-lab-agent-data.json` を書き出します。
+   - 書き出すのは、スタログを開いて取得したあと、ダッシュボードを開いたとき、手動完了・対応不要・既読・メモなどを変えたとき（数秒まとめてから1回）です。
+   - `studylog-lab setup` を実行していない環境（コマンド未登録）では、何も出さずに何もしません。
+   - ダッシュボードの「保存の設定」（一括保存・クイズ保存の保存先）とは完全に独立しており、互いに干渉しません。
    - 同じファイルを毎回書き直します（連番のファイルは増えません）。
-2. `studylog-lab` コマンドがそのファイルを読み、AIに渡します。コマンドはファイルを書き換えず、どこにも送信しません。
+2. `studylog-lab` コマンドがそのファイルを読み、AIに渡します。コマンドは書き出した内容を改変せず、外部にも送信しません。
 
 ## 入れ方
 
@@ -22,7 +23,7 @@ npm install -g --install-links github:showstarkm1129/STUDYLOG-LAB && studylog-la
 
 `studylog-lab setup` は次の順に進みます。
 
-1. **AIが読みに行くフォルダー**：拡張機能の「保存の設定」で指定したフォルダーの場所を入れる（ドラッグ＆ドロップ可）。拡張機能からはフォルダーの場所を自動で伝えられないため、ここでAI側に教えます。2回目からは前回の場所を使うか聞く。まだ書き出しが無ければ、できるまで待つ（Enter で待たずに進む）。
+1. **書き出し先のパス**：書き出すフォルダーまたは `.json` ファイルのパスを入れます（ドラッグ＆ドロップ可。空で Enter なら `~/.studylog-lab/studylog-lab-agent-data.json`）。同時に Chrome 側の Native Messaging ホスト登録（`com.studyloglab.cli`）も行います。まだ書き出しが無ければ、できるまで待ちます（Enter で待たずに進む）。
 2. **連携するAI**：Claude Code・Codex CLI・Antigravity CLI・Gemini CLI のうち、入っているものが「見つかりました」と出る。番号で選ぶと、そのAI自身の登録コマンド（例: `claude mcp add --scope user …`）を実行する。同じ名前の古い登録は置き換える。0 なら登録しない。
 3. **確認**：書き出しを読めるかを確かめ、課題の件数と最後に取得した日時を出す。
 
@@ -33,7 +34,9 @@ AIの設定ファイルを直接書き換えることはありません。人が
 対話しないで行うときは、次のようにします。
 
 ```bash
-studylog-lab setup --folder <フォルダー> --ai claude,codex --no-wait
+studylog-lab setup --default --ai claude,codex --no-wait
+# または保存先を指定する:
+studylog-lab setup --folder <フォルダーまたは.jsonファイル> --ai claude,codex --no-wait
 ```
 
 `--ai` に使える名前は `claude`・`codex`・`antigravity`・`gemini` です。

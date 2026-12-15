@@ -12,8 +12,10 @@ const CLI = fs.realpathSync(path.resolve(__dirname, "..", "cli", "studylog-lab.c
 const work = fs.mkdtempSync(path.join(os.tmpdir(), "studylog-lab-setup-"));
 const bin = path.join(work, "bin");
 const home = path.join(work, "home");
+const nativeDir = path.join(work, "native-hosts");
 const folder = path.join(work, "スタログ の保存先");
 const FILE = path.join(folder, "studylog-lab-agent-data.json");
+const DEFAULT_FILE = path.join(home, "studylog-lab-agent-data.json");
 fs.mkdirSync(bin);
 fs.mkdirSync(folder);
 const log = (name) => path.join(work, `${name}.log`);
@@ -25,7 +27,7 @@ const calls = (name) => fs.existsSync(log(name)) ? fs.readFileSync(log(name), "u
 fake("claude");
 fake("agy");
 // PATH には偽の AI と sh だけを置く（本物の claude などが見つからないように）。
-const env = { ...process.env, STUDYLOG_LAB_HOME: home, PATH: `${bin}:/usr/bin:/bin` };
+const env = { ...process.env, STUDYLOG_LAB_HOME: home, STUDYLOG_LAB_NATIVE_HOSTS_DIR: nativeDir, PATH: `${bin}:/usr/bin:/bin` };
 delete env.STUDYLOG_LAB_FILE;
 
 const context = { JSON, Date, Number, TextEncoder };
@@ -68,7 +70,7 @@ function session(args = []) {
   try {
     // 1回目：フォルダーをドラッグ＆ドロップ（引用符つき）で入れ、書き出しができるのを待ち、見つかった AI をすべて登録する。
     let s = session();
-    await s.expect(/フォルダーの場所を入力してください/);
+    await s.expect(/書き出し先のフォルダーまたは \.json ファイルのパス/);
     s.answer(`'${folder}'`);
     await s.expect(/書き出されるのを待っています/);
     fs.writeFileSync(FILE, exported);
@@ -80,11 +82,13 @@ function session(args = []) {
     s.answer("");
     let result = await s.finish();
     assert.equal(result.code, 0, result.errors);
+    assert.match(result.output, /Chrome拡張機能との連携を登録しました/);
     assert.match(result.output, /Claude Code: 登録しました/);
     assert.match(result.output, /Antigravity CLI: 登録しました/);
     assert.match(result.output, /課題 3件（未対応 2件）/);
     assert.match(result.output, /完了しました/);
     assert.equal(JSON.parse(fs.readFileSync(path.join(home, "config.json"), "utf8")).file, FILE);
+    assert.ok(fs.existsSync(path.join(nativeDir, "com.studyloglab.cli.json")), "native host manifest is created");
 
     // claude は古い登録を外してから、user スコープで登録する。起動コマンドは node とこのファイルの絶対パス。
     const claude = calls("claude");
@@ -104,11 +108,11 @@ function session(args = []) {
     const replies = mcp.stdout.trim().split("\n").map((line) => JSON.parse(line));
     assert.equal(replies[1].result.structuredContent.matched, 2, mcp.stderr);
 
-    // 2回目：前回のフォルダーをそのまま使い、番号で選ぶ。入っていない AI は飛ばし、失敗した AI は理由を出す。
+    // 2回目：前回の保存先をそのまま使い、番号で選ぶ。入っていない AI は飛ばし、失敗した AI は理由を出す。
     fake("gemini", { fail: true });
     fs.rmSync(log("claude"));
     s = session();
-    await s.expect(/前回のフォルダーを使いますか？/);
+    await s.expect(/前回の保存先を使いますか？/);
     s.answer("");
     await s.expect(/連携するものの番号/);
     s.answer("x");
@@ -124,7 +128,7 @@ function session(args = []) {
 
     // 0 で連携しない。
     s = session();
-    await s.expect(/前回のフォルダーを使いますか？/);
+    await s.expect(/前回の保存先を使いますか？/);
     s.answer("y");
     await s.expect(/連携するものの番号/);
     s.answer("0");
@@ -139,28 +143,34 @@ function session(args = []) {
     assert.match(result.stdout, /連携は行いませんでした/);
     assert.equal(calls("claude").length, 0, "no answer, no registration");
 
-    // フォルダーが入力されなければ、止まって理由を言う。
+    // 書き出し先が入力されなければ、止まって理由を言う。
     fs.rmSync(path.join(home, "config.json"));
     result = spawnSync(process.execPath, [CLI, "setup"], { env, encoding: "utf8", input: "" });
     assert.equal(result.status, 1);
-    assert.match(result.stderr, /フォルダーが入力されませんでした/);
+    assert.match(result.stderr, /書き出し先が入力されませんでした/);
 
-    // 無いフォルダーは受け付けず、もう一度聞く。
+    // 空で Enter すると既定のパスが使われる。無いフォルダーは受け付けず、もう一度聞く。
     s = session();
-    await s.expect(/フォルダーの場所を入力してください/);
+    await s.expect(/書き出し先のフォルダーまたは \.json ファイルのパス/);
     s.answer(path.join(work, "無いフォルダー"));
     await s.expect(/というフォルダーはありません/);
-    s.answer(folder.replace(/ /g, "\\ "));
+    s.answer("");
     await s.expect(/記録しました/);
+    assert.match(s.output, new RegExp(DEFAULT_FILE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+    s.answer("");
     s.answer("0");
     result = await s.finish();
     assert.equal(result.code, 0);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(home, "config.json"), "utf8")).file, DEFAULT_FILE);
 
-    // 対話しない使い方。
+    // 対話しない使い方（--folder と --default）。
     result = spawnSync(process.execPath, [CLI, "setup", "--folder", folder, "--ai", "claude", "--no-wait"], { env, encoding: "utf8", input: "" });
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /Claude Code: 登録しました/);
     assert.equal(calls("claude").length, 2);
+    result = spawnSync(process.execPath, [CLI, "setup", "--default", "--ai", "none", "--no-wait"], { env, encoding: "utf8", input: "" });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(home, "config.json"), "utf8")).file, DEFAULT_FILE);
     result = spawnSync(process.execPath, [CLI, "setup", "--folder", folder, "--ai", "chatgpt"], { env, encoding: "utf8", input: "" });
     assert.equal(result.status, 1);
     assert.match(result.stderr, /知らないAIです: chatgpt/);

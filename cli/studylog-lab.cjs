@@ -1,25 +1,31 @@
 #!/usr/bin/env node
 "use strict";
 
-// STUDYLOG-LAB の Agent向けの書き出し（studylog-lab-agent-data.json）を読むだけのコマンド。
-// 拡張機能・スタログには何も送らず、書き出しも書き換えない。setup は自分の設定ファイルを書き、選ばれたAIの登録コマンドを実行する。
-//   studylog-lab setup                          対話で、読み取るフォルダーの記録とAIへの登録を行う（cli/setup.cjs）
+// STUDYLOG-LAB の Agent向けの書き出し（studylog-lab-agent-data.json）を読む・受け取るコマンド。
+// 拡張機能・スタログのページには何も送らず、書き出しも改変しない。setup は保存先と Chrome Native Messaging・AI への登録を行う。
+//   studylog-lab setup                          対話で、書き出し先の記録・Chrome連携・AIへの登録を行う（cli/setup.cjs）
 //   studylog-lab [json]                         書き出したJSONをそのまま出す
 //   studylog-lab index                          インデックスと読み方の注意だけを出す
 //   studylog-lab path                           読んでいるファイルの場所を出す
 //   studylog-lab mcp                            読み取り専用の MCP サーバー（stdio）
+//   studylog-lab native-host                    Chrome 拡張機能からの書き出しを受け取る Native Messaging ホスト
 
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const { spawnSync } = require("node:child_process");
 
 const FILENAME = "studylog-lab-agent-data.json";
 const FORMAT = "studylog-lab-agent-export";
 const SUPPORTED_FORMAT_VERSION = 1;
+const NATIVE_HOST_NAME = "com.studyloglab.cli";
+// manifest.json の固定 "key" に対応する拡張機能ID。
+const DEFAULT_EXTENSION_ID = "lokfigpomklcecmpkjlkheeidacjdfjo";
 const VERSION = require("../package.json").version;
 
 const configDir = () => path.join(process.env.STUDYLOG_LAB_HOME || path.join(os.homedir(), ".studylog-lab"));
 const configFile = () => path.join(configDir(), "config.json");
+const defaultFile = () => path.join(configDir(), FILENAME);
 const expandHome = (value) => String(value).replace(/^~(?=$|[\\/])/, os.homedir());
 
 class UserError extends Error {}
@@ -32,7 +38,7 @@ function readConfig() {
 // 読むファイル。環境変数 STUDYLOG_LAB_FILE があればそれを使う。
 function dataFile() {
   const file = process.env.STUDYLOG_LAB_FILE || readConfig().file;
-  if (!file) throw new UserError("読み取るフォルダーが未設定です。`studylog-lab setup` で、拡張機能の「保存の設定」で指定したフォルダーを教えてください。");
+  if (!file) throw new UserError("書き出し先が未設定です。`studylog-lab setup` を実行して保存先を設定してください。");
   return file;
 }
 
@@ -40,7 +46,7 @@ function load() {
   const file = dataFile();
   let text;
   try { text = fs.readFileSync(file, "utf8"); }
-  catch { throw new UserError(`${file} が見つかりません。拡張機能の「保存の設定」でこのフォルダーを指定・許可し、スタログを一度開いてください。`); }
+  catch { throw new UserError(`${file} が見つかりません。\`studylog-lab setup\` を実行したあと、Chrome でスタログ（または拡張機能のダッシュボード）を開いてください。`); }
   let data;
   try { data = JSON.parse(text); }
   catch { throw new UserError(`${file} をJSONとして読めません。`); }
@@ -127,6 +133,155 @@ function writeConfig(config) {
 // AI に登録する MCP サーバーの起動コマンド。AI が PATH を引き継がなくても動くよう、node とこのファイルの絶対パスにする。
 function serverCommand() {
   return { command: process.execPath, args: [fs.realpathSync(__filename), "mcp"] };
+}
+
+// ── Native Messaging ホスト（Chrome 拡張機能からの書き出しを受け取る） ─────────
+const isBigEndian = os.endianness() === "BE";
+const readFrameLength = (buffer) => isBigEndian ? buffer.readUInt32BE(0) : buffer.readUInt32LE(0);
+const writeFrameLength = (buffer, length) => isBigEndian ? buffer.writeUInt32BE(length, 0) : buffer.writeUInt32LE(length, 0);
+const shQuote = (value) => `'${String(value).replace(/'/g, "'\\''")}'`;
+
+function nativeHostTargets() {
+  if (process.env.STUDYLOG_LAB_NATIVE_HOSTS_DIR) {
+    return [{ label: "テスト用Chrome", dir: process.env.STUDYLOG_LAB_NATIVE_HOSTS_DIR }];
+  }
+  if (process.platform === "darwin") {
+    const support = path.join(os.homedir(), "Library", "Application Support");
+    const candidates = [
+      { label: "Google Chrome", base: path.join(support, "Google", "Chrome"), required: true },
+      { label: "Google Chrome Beta", base: path.join(support, "Google", "Chrome Beta") },
+      { label: "Google Chrome Canary", base: path.join(support, "Google", "Chrome Canary") },
+      { label: "Chromium", base: path.join(support, "Chromium") },
+      { label: "Microsoft Edge", base: path.join(support, "Microsoft Edge") },
+      { label: "Brave", base: path.join(support, "BraveSoftware", "Brave-Browser") },
+      { label: "Arc", base: path.join(support, "Arc", "User Data") },
+      { label: "Vivaldi", base: path.join(support, "Vivaldi") }
+    ];
+    return candidates
+      .filter((item) => item.required || fs.existsSync(item.base))
+      .map((item) => ({ label: item.label, dir: path.join(item.base, "NativeMessagingHosts") }));
+  }
+  if (process.platform === "linux") {
+    const config = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config");
+    const candidates = [
+      { label: "Google Chrome", base: path.join(config, "google-chrome"), required: true },
+      { label: "Google Chrome Beta", base: path.join(config, "google-chrome-beta") },
+      { label: "Google Chrome Unstable", base: path.join(config, "google-chrome-unstable") },
+      { label: "Chromium", base: path.join(config, "chromium") },
+      { label: "Microsoft Edge", base: path.join(config, "microsoft-edge") },
+      { label: "Brave", base: path.join(config, "BraveSoftware", "Brave-Browser") },
+      { label: "Vivaldi", base: path.join(config, "vivaldi") }
+    ];
+    return candidates
+      .filter((item) => item.required || fs.existsSync(item.base))
+      .map((item) => ({ label: item.label, dir: path.join(item.base, "NativeMessagingHosts") }));
+  }
+  return [];
+}
+
+function registerNativeHost({ extensionIds = [] } = {}) {
+  const dir = configDir();
+  fs.mkdirSync(dir, { recursive: true });
+  const nodePath = process.execPath;
+  const scriptPath = fs.realpathSync(__filename);
+  const customHome = process.env.STUDYLOG_LAB_HOME;
+
+  let launcher;
+  if (process.platform === "win32") {
+    launcher = path.join(dir, "native-host.cmd");
+    const envLine = customHome ? `set "STUDYLOG_LAB_HOME=${String(customHome).replace(/"/g, "")}"\r\n` : "";
+    fs.writeFileSync(launcher, `@echo off\r\n${envLine}"${nodePath}" "${scriptPath}" native-host %*\r\n`);
+  } else {
+    launcher = path.join(dir, "native-host.sh");
+    const envPrefix = customHome ? `STUDYLOG_LAB_HOME=${shQuote(customHome)} ` : "";
+    fs.writeFileSync(launcher, `#!/bin/sh\n${envPrefix}exec ${shQuote(nodePath)} ${shQuote(scriptPath)} native-host "$@"\n`);
+    fs.chmodSync(launcher, 0o755);
+  }
+
+  const ids = [...new Set([DEFAULT_EXTENSION_ID, ...extensionIds.filter(Boolean)])];
+  const manifest = {
+    name: NATIVE_HOST_NAME,
+    description: "STUDYLOG-LAB Agent Data Export Host",
+    path: launcher,
+    type: "stdio",
+    allowed_origins: ids.map((id) => `chrome-extension://${id}/`)
+  };
+  const manifestText = `${JSON.stringify(manifest, null, 2)}\n`;
+
+  const browsers = [];
+  if (process.platform === "win32" && !process.env.STUDYLOG_LAB_NATIVE_HOSTS_DIR) {
+    const manifestPath = path.join(dir, `${NATIVE_HOST_NAME}.json`);
+    fs.writeFileSync(manifestPath, manifestText);
+    const keys = [
+      { label: "Google Chrome", root: "HKCU\\Software\\Google\\Chrome", required: true },
+      { label: "Microsoft Edge", root: "HKCU\\Software\\Microsoft\\Edge" },
+      { label: "Chromium", root: "HKCU\\Software\\Chromium" },
+      { label: "Brave", root: "HKCU\\Software\\BraveSoftware\\Brave-Browser" }
+    ];
+    for (const item of keys) {
+      if (!item.required && spawnSync("reg.exe", ["query", item.root], { stdio: "ignore" }).status !== 0) continue;
+      const result = spawnSync("reg.exe", ["add", `${item.root}\\NativeMessagingHosts\\${NATIVE_HOST_NAME}`, "/ve", "/t", "REG_SZ", "/d", manifestPath, "/f"], { encoding: "utf8" });
+      if (result.status === 0) browsers.push(item.label);
+    }
+  } else {
+    for (const target of nativeHostTargets()) {
+      fs.mkdirSync(target.dir, { recursive: true });
+      fs.writeFileSync(path.join(target.dir, `${NATIVE_HOST_NAME}.json`), manifestText);
+      browsers.push(target.label);
+    }
+  }
+  return { hostName: NATIVE_HOST_NAME, launcher, browsers };
+}
+
+function writeExportFile(payload) {
+  if (!payload || typeof payload !== "object" || payload.format !== FORMAT) {
+    throw new UserError("書き出しデータの形式が正しくありません。");
+  }
+  const file = dataFile();
+  const dir = path.dirname(file);
+  fs.mkdirSync(dir, { recursive: true });
+  const text = `${JSON.stringify(payload, null, 2)}\n`;
+  const temp = path.join(dir, `.${path.basename(file)}.tmp-${process.pid}-${Date.now()}`);
+  try {
+    fs.writeFileSync(temp, text, "utf8");
+    fs.renameSync(temp, file);
+  } catch (error) {
+    try { fs.rmSync(temp, { force: true }); } catch {}
+    throw error;
+  }
+  return { ok: true, file, bytes: Buffer.byteLength(text, "utf8") };
+}
+
+function serveNativeHost() {
+  let buffer = Buffer.alloc(0);
+  const send = (value) => {
+    const body = Buffer.from(JSON.stringify(value), "utf8");
+    const header = Buffer.alloc(4);
+    writeFrameLength(header, body.length);
+    try { process.stdout.write(Buffer.concat([header, body])); } catch {}
+  };
+  process.stdout.on("error", () => {});
+  process.stdin.on("data", (chunk) => {
+    buffer = Buffer.concat([buffer, chunk]);
+    while (buffer.length >= 4) {
+      const size = readFrameLength(buffer);
+      if (size > 64 * 1024 * 1024) {
+        send({ ok: false, error: "Message too large" });
+        process.exit(1);
+        return;
+      }
+      if (buffer.length < 4 + size) break;
+      const body = buffer.subarray(4, 4 + size).toString("utf8");
+      buffer = buffer.subarray(4 + size);
+      try {
+        const message = JSON.parse(body);
+        const payload = message?.type === "export" ? message.data : message;
+        send(writeExportFile(payload));
+      } catch (error) {
+        send({ ok: false, error: String(error?.message || error) });
+      }
+    }
+  });
 }
 
 // 書き出しを読めるか、MCP と同じ道すじで確かめる。
@@ -230,9 +385,10 @@ function serveMcp() {
 function main(argv) {
   const [command = "json", ...rest] = argv;
   if (command === "mcp") return serveMcp();
+  if (command === "native-host") return serveNativeHost();
   try {
     if (command === "setup") {
-      const cli = { readConfig, writeConfig, recordTarget, serverCommand, selfCheck, UserError };
+      const cli = { readConfig, writeConfig, recordTarget, defaultFile, registerNativeHost, serverCommand, selfCheck, UserError };
       return require("./setup.cjs").setup(rest, { out: process.stdout, input: process.stdin, cli })
         .then((code) => { process.exitCode = code; }, (error) => {
           if (!(error instanceof UserError)) throw error;
@@ -246,7 +402,7 @@ function main(argv) {
     if (["-v", "--version", "version"].includes(command)) return console.log(VERSION);
     console.log([
       "使い方:",
-      "  studylog-lab setup               対話で、読み取るフォルダーの記録とAIへの登録を行う",
+      "  studylog-lab setup               対話で、書き出し先の記録・Chrome連携・AIへの登録を行う",
       "  studylog-lab [json]              書き出したJSONをそのまま出す",
       "  studylog-lab index               インデックスと読み方の注意だけを出す",
       "  studylog-lab path                読んでいるファイルの場所を出す",
@@ -261,4 +417,16 @@ function main(argv) {
 }
 
 if (require.main === module) main(process.argv.slice(2));
-module.exports = { resolvePath, readData, handleRpc, recordTarget, selfCheck };
+module.exports = {
+  resolvePath,
+  readData,
+  handleRpc,
+  recordTarget,
+  defaultFile,
+  registerNativeHost,
+  writeExportFile,
+  serveNativeHost,
+  selfCheck,
+  DEFAULT_EXTENSION_ID,
+  NATIVE_HOST_NAME
+};

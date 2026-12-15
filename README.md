@@ -79,11 +79,9 @@
 
 ## AIのAgentから読む
 
-課題・先生からの返信・時間割などを、Claude Code などのAIのAgentに読ませられます。拡張機能は、ダッシュボードの「保存の設定」で指定したフォルダーへ `studylog-lab-agent-data.json` を自動で書き出します（スタログを開いて取得したときと、手動完了・既読などを変えたとき）。フォルダーを指定していなければ何もしません。[詳しく](docs/agent-access.md)
+課題・先生からの返信・時間割などを、Claude Code などのAIのAgentに読ませられます。拡張機能から `studylog-lab` コマンドへデータを直接送り、CLI で指定したパスへ `studylog-lab-agent-data.json` を自動で書き出します（拡張機能の「保存の設定」とは独立しています）。[詳しく](docs/agent-access.md)
 
 > Agentが読んだ部分は、そのAIの提供元（Anthropic・OpenAI・Google など）に送られます。成績や先生のコメントも含まれます。
-
-準備：拡張機能を最新にし、ダッシュボードの「保存の設定」でフォルダーを指定して「保存を許可する」を押しておきます。
 
 ターミナルに次の1行を貼り付けて実行し、質問に答えます（Node.js 18 以上が必要）。
 
@@ -93,10 +91,10 @@ npm install -g --install-links github:showstarkm1129/STUDYLOG-LAB && studylog-la
 
 聞かれるのは次の2つです。
 
-1. AIが読みに行くフォルダーの場所（拡張機能の「保存の設定」で指定したフォルダー。Finder・エクスプローラーからドラッグ＆ドロップできます）
+1. 書き出し先のパス（空で Enter なら `~/.studylog-lab/studylog-lab-agent-data.json`。Finder・エクスプローラーからドラッグ＆ドロップできます）
 2. 連携するAI（Claude Code・Codex CLI・Antigravity CLI・Gemini CLI から、入っているものを選ぶ）
 
-終わったらAIを起動し直すと、AIが必要なときにスタログの課題・返信・時間割などを読みます。データは、スタログを開いて取得したときに新しくなります。連携するAIを変えるときは `studylog-lab setup` をもう一度実行します。
+終わったら Chrome でスタログ（または拡張機能のダッシュボード）を開き、AIを起動し直すと、AIが必要なときにスタログの課題・返信・時間割などを読みます。データは、スタログを開いて取得したときに新しくなります。連携するAIを変えるときは `studylog-lab setup` をもう一度実行します。
 
 ---
 

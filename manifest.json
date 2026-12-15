@@ -5,7 +5,7 @@
   "icons": { "16": "icons/studylog-lab-16.png", "32": "icons/studylog-lab-32.png", "48": "icons/studylog-lab-48.png", "128": "icons/studylog-lab-128.png" },
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAsTKMloN4iY3Bmu/jo6NWheeZ4CNqqlRPD3g4w4nzOyGxNsiGROwsOfrlPwlwVOV06yHV3w4qSc1p2UO6X/b0pcKy4TgM12SusMohd2rVbCdhiNCWCjfC5f8h0wSOiPBFT2beu3brqiLdIp5WW2Er3N9i5mLAVetwx12r84IVHLlKNI7yA/6D1moCY+uU3d2175MzezNEBiW3W3CckR64FtRoMu4jaBYfN08GlEU59d+E9sYcm8olUEvR6c9pn1rTG6r0btjpkDnUPqUxny26xbxMks7HBDM1f5HYj7xKABbQyqGxqFUJ/a+VuUZgOkFS0SFBDT895QkjRFW55Qdt1QIDAQAB",
   "description": "スタログの学習情報を表示し、自由に構成できるカスタムページをダッシュボードで確認します。",
-  "permissions": ["storage", "offscreen", "identity", "alarms", "downloads"],
+  "permissions": ["storage", "offscreen", "identity", "alarms", "downloads", "nativeMessaging"],
   "optional_permissions": ["notifications"],
   "host_permissions": ["https://portal.iwasaki.ac.jp/*"],
   "optional_host_permissions": ["https://slack.com/*", "https://hooks.slack.com/*", "https://discord.com/*"],

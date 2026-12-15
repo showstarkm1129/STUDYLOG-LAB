@@ -273,16 +273,27 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (globalThis.StudylogAgentExportRules?.affectsExport(Object.keys(changes))) scheduleAgentExport();
 });
 // ── Agent向けの書き出し ─────────
-// 学習データ・手動完了・既読などが変わったら、少し待ってから「保存先を指定」のフォルダーへ1つのJSONを書き直す。
-// フォルダーの指定・許可が無ければ何も聞かずにやめる。同期中の細かい書き込みは1回にまとめる。
+// 学習データ・手動完了・既読などが変わったら、少し待ってから Native Messaging ホスト（studylog-lab）へ送り、
+// CLI（studylog-lab setup）で指定されたパスへ 1つの JSON を書き直す。
+// ホストが未登録なら何も出さずにやめる。同期中の細かい書き込みは1回にまとめる。
+const AGENT_NATIVE_HOST = "com.studyloglab.cli";
 const AGENT_EXPORT_DELAY_MS = 3000;
 let agentExportTimer = null;
 let agentExportRunning = Promise.resolve();
 async function exportForAgents() {
   const Export = globalThis.StudylogAgentExportRules;
   const all = await chrome.storage.local.get(null);
-  const content = JSON.stringify(Export.buildExport(all, { extensionVersion: chrome.runtime.getManifest().version }), null, 2);
-  return globalThis.StudylogSaveFolder.overwrite(Export.FILENAME, content);
+  const payload = Export.buildExport(all, { extensionVersion: chrome.runtime.getManifest().version });
+  return new Promise((resolve) => {
+    try {
+      chrome.runtime.sendNativeMessage(AGENT_NATIVE_HOST, { type: "export", data: payload }, (response) => {
+        const error = chrome.runtime.lastError;
+        resolve(error ? { ok: false, reason: "native-host-unavailable", error: error.message } : (response || { ok: true }));
+      });
+    } catch (error) {
+      resolve({ ok: false, reason: "native-host-error", error: String(error?.message || error) });
+    }
+  });
 }
 function scheduleAgentExport(delay = AGENT_EXPORT_DELAY_MS) {
   clearTimeout(agentExportTimer);
@@ -537,6 +548,10 @@ function cancelDownload() {
 // File System Access API で保存していたころの共有状態は使わないため消す。
 chrome.runtime.onInstalled?.addListener(() => {
   chrome.storage.local.remove("studylogSavePermissionV1").catch(() => {});
+  scheduleAgentExport(500);
+});
+chrome.runtime.onStartup?.addListener(() => {
+  scheduleAgentExport(500);
 });
 
 // お知らせ（リポジトリの notices.json）を取りに行く。スタログやダッシュボードを開くたびに頼まれるが、

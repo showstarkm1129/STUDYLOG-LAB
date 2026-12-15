@@ -2,20 +2,28 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const vm = require("node:vm");
+const crypto = require("node:crypto");
 const assert = require("node:assert/strict");
 const { spawn, spawnSync } = require("node:child_process");
 
-// studylog-lab コマンド（setup・json・index・path）と、読み取り専用の MCP サーバーを確かめる。
+// studylog-lab コマンド（setup・json・index・path・native-host）と、読み取り専用の MCP サーバーを確かめる。
 // 書き出しは拡張機能と同じ規則（rules/agent-export-rules.js）で作る。
 const CLI = path.resolve(__dirname, "..", "cli", "studylog-lab.cjs");
 const work = fs.mkdtempSync(path.join(os.tmpdir(), "studylog-lab-cli-"));
 const home = path.join(work, "home");
+const nativeDir = path.join(work, "native-hosts");
 const folder = path.join(work, "保存先");
 fs.mkdirSync(folder);
 // PATH に本物の AI のコマンドが無いようにする（setup が登録しに行かないように）。
-const env = { ...process.env, STUDYLOG_LAB_HOME: home, PATH: "/usr/bin:/bin" };
+const env = { ...process.env, STUDYLOG_LAB_HOME: home, STUDYLOG_LAB_NATIVE_HOSTS_DIR: nativeDir, PATH: "/usr/bin:/bin" };
 delete env.STUDYLOG_LAB_FILE;
 const run = (...args) => spawnSync(process.execPath, [CLI, ...args], { env, encoding: "utf8" });
+
+// CLI の固定拡張機能IDが manifest.json の key と一致することを確かめる。
+const manifestKey = JSON.parse(fs.readFileSync(path.resolve(__dirname, "..", "manifest.json"), "utf8")).key;
+const digest = crypto.createHash("sha256").update(Buffer.from(manifestKey, "base64")).digest();
+const expectedExtensionId = [...digest.subarray(0, 16)].map((b) => String.fromCharCode(97 + (b >> 4)) + String.fromCharCode(97 + (b & 15))).join("");
+assert.equal(require(CLI).DEFAULT_EXTENSION_ID, expectedExtensionId);
 
 const context = { JSON, Date, Number, TextEncoder };
 context.globalThis = context;
@@ -38,18 +46,31 @@ const FILE = path.join(folder, "studylog-lab-agent-data.json");
     assert.equal(result.status, 1);
     assert.match(result.stderr, /setup/);
 
-    // フォルダーを記録する。まだ書き出しが無いことも伝える。
+    // フォルダーを記録し、Native Messaging ホストも登録される。まだ書き出しが無いことも伝える。
     result = run("setup", folder);
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /まだ書き出しがありません/);
     assert.equal(JSON.parse(fs.readFileSync(path.join(home, "config.json"), "utf8")).file, FILE);
     assert.equal(run("path").stdout.trim(), FILE);
+    const nativeManifest = JSON.parse(fs.readFileSync(path.join(nativeDir, "com.studyloglab.cli.json"), "utf8"));
+    assert.deepEqual(nativeManifest.allowed_origins, [`chrome-extension://${expectedExtensionId}/`]);
+    assert.ok(fs.existsSync(nativeManifest.path), "native host launcher exists");
     result = run("json");
     assert.equal(result.status, 1);
     assert.match(result.stderr, /見つかりません/);
     assert.equal(run("setup", path.join(work, "無いフォルダー")).status, 1, "a missing folder is refused");
 
-    fs.writeFileSync(FILE, JSON.stringify(exported));
+    // native-host が長さ付きメッセージで受け取った書き出しを保存することを確かめる。
+    const body = Buffer.from(JSON.stringify({ type: "export", data: exported }), "utf8");
+    const header = Buffer.alloc(4);
+    if (os.endianness() === "BE") header.writeUInt32BE(body.length, 0);
+    else header.writeUInt32LE(body.length, 0);
+    const hostResult = spawnSync(nativeManifest.path, [], { env: { PATH: "/usr/bin:/bin" }, input: Buffer.concat([header, body]) });
+    assert.equal(hostResult.status, 0, String(hostResult.stderr || ""));
+    const replyLen = os.endianness() === "BE" ? hostResult.stdout.readUInt32BE(0) : hostResult.stdout.readUInt32LE(0);
+    const reply = JSON.parse(hostResult.stdout.subarray(4, 4 + replyLen).toString("utf8"));
+    assert.equal(reply.ok, true);
+    assert.equal(reply.file, FILE);
     result = run();
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(JSON.parse(result.stdout), JSON.parse(JSON.stringify(exported)), "json prints the export as it is");
