@@ -175,6 +175,56 @@ function session(args = []) {
     assert.equal(result.status, 1);
     assert.match(result.stderr, /知らないAIです: chatgpt/);
 
+    // 実際の端末（PTY）でも、入力した半角英数字と Backspace が画面に表示され、最後まで進める。
+    if (spawnSync("python3", ["-c", "import pty"], { encoding: "utf8" }).status === 0) {
+      const ptyHome = path.join(work, "pty-home");
+      const ptyNativeDir = path.join(work, "pty-native-hosts");
+      const ptyScript = [
+        "import os, pty, select, subprocess, sys, time",
+        "master, slave = pty.openpty()",
+        "proc = subprocess.Popen(sys.argv[1:], stdin=slave, stdout=slave, stderr=slave, close_fds=True)",
+        "os.close(slave)",
+        "out = bytearray()",
+        "def read_until(marker, timeout=8.0):",
+        "    end = time.time() + timeout",
+        "    while time.time() < end:",
+        "        if marker in out: return True",
+        "        if select.select([master], [], [], 0.05)[0]:",
+        "            try:",
+        "                chunk = os.read(master, 4096)",
+        "                if not chunk: break",
+        "                out.extend(chunk)",
+        "            except OSError:",
+        "                break",
+        "    return marker in out",
+        "assert read_until('書き出し先のフォルダーまたは .json ファイルのパス'.encode('utf-8')), out.decode('utf-8', 'replace')",
+        "os.write(master, b'\\r')",
+        "assert read_until('連携するものの番号'.encode('utf-8')), out.decode('utf-8', 'replace')",
+        "os.write(master, b'9\\x7f0\\r')",
+        "assert read_until('完了しました'.encode('utf-8')), out.decode('utf-8', 'replace')",
+        "code = proc.wait(timeout=8)",
+        "while select.select([master], [], [], 0.05)[0]:",
+        "    try:",
+        "        chunk = os.read(master, 4096)",
+        "        if not chunk: break",
+        "        out.extend(chunk)",
+        "    except OSError:",
+        "        break",
+        "os.close(master)",
+        "sys.stdout.buffer.write(out)",
+        "sys.exit(code)"
+      ].join("\n");
+      const ptyResult = spawnSync("python3", ["-c", ptyScript, process.execPath, CLI, "setup", "--no-wait"], {
+        env: { ...env, STUDYLOG_LAB_HOME: ptyHome, STUDYLOG_LAB_NATIVE_HOSTS_DIR: ptyNativeDir },
+        encoding: "utf8"
+      });
+      assert.equal(ptyResult.status, 0, `${ptyResult.stderr}\n--- stdout ---\n${ptyResult.stdout}`);
+      const afterAiPrompt = ptyResult.stdout.slice(ptyResult.stdout.indexOf("連携するものの番号"));
+      const echoLine = afterAiPrompt.split(/\r?\n/)[0];
+      assert.match(echoLine, /:\s*9[\s\S]*0/, `typed digits should echo on prompt line: ${JSON.stringify(echoLine)}`);
+      assert.match(afterAiPrompt, /連携は行いませんでした/);
+    }
+
     console.log("studylog-lab setup smoke test: ok");
   } finally {
     fs.rmSync(work, { recursive: true, force: true });

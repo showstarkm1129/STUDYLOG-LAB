@@ -70,11 +70,12 @@ function cleanPathInput(value) {
 }
 
 // 1行ずつ読む。先に届いた行も取りこぼさない。入力が終わったら空の答えを返す。
-function lineReader(input, output) {
+// terminal: false にして端末側の標準エコー・行編集・IME をそのまま使う（output なしの raw mode だと入力文字が画面に出ない）。
+function lineReader(input) {
   const queue = [];
   const waiting = [];
   let ended = false;
-  const rl = readline.createInterface({ input, terminal: Boolean(input.isTTY && output.isTTY) });
+  const rl = readline.createInterface({ input, terminal: false });
   rl.on("line", (line) => { const next = waiting.shift(); if (next) next(line); else queue.push(line); });
   rl.on("close", () => { ended = true; while (waiting.length) waiting.shift()(null); });
   return {
@@ -118,7 +119,7 @@ function parseArgs(argv) {
 async function setup(argv, io) {
   const { out, input, cli } = io;
   const options = parseArgs(argv);
-  const lines = lineReader(input, out);
+  const lines = lineReader(input);
   const say = (text = "") => out.write(`${text}\n`);
   // 入力が終わっていたら null を返す（貼り付けで実行して標準入力が無いときなど）。
   const askRaw = async (question) => { out.write(question); const answer = await lines.next(); if (answer === null) out.write("\n"); return answer; };
